@@ -43,6 +43,16 @@ endif()
 add_library(rime-quickjs-deps INTERFACE)
 target_link_libraries(rime-quickjs-deps INTERFACE qjs)
 
+# Tests join the ctest run of the host project, which provides gtest and its
+# own testing setup when BUILD_TEST is on.
+if(BUILD_TEST)
+  if(TARGET GTest::gtest_main)
+    add_subdirectory(test)
+  else()
+    message(STATUS "Skipping rime-quickjs tests: GTest::gtest_main not found")
+  endif()
+endif()
+
 set(plugin_name rime-quickjs PARENT_SCOPE)
 set(plugin_objs $<TARGET_OBJECTS:rime-quickjs-objs> PARENT_SCOPE)
 set(plugin_deps ${rime_library} rime-quickjs-deps PARENT_SCOPE)
