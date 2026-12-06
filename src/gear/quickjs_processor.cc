@@ -1,26 +1,63 @@
-#include "quickjs_processor.h"
+#include "gear/quickjs_processor.h"
 
-#include <quickjspp.hpp>
+#include <rime/common.h>
+
+#include "bindings/input_spec.h"
+#include "host.h"
 
 namespace rime {
+namespace js {
+namespace {
 
-QuickJSProcessor::QuickJSProcessor(const Ticket& ticket, QuickJS* qjs)
-    : Processor(ticket), GearBase(ticket, qjs) {};
-
-ProcessResult QuickJSProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
-    try {
-        if (!handle_) return kNoop;
-        auto res = handle_->call<int>(key_event, *env_);
-        switch (res) {
-            case 0: return kRejected;
-            case 1: return kAccepted;
-            default: return kNoop;
-        }
-    } catch (const qjs::exception&) {
-        auto e = qjs_->ctx->getException();
-        LOG(ERROR) << "QuickJSProcessor::ProcessKeyEvent error(" << name_space_ << "): " << (string) e << (string) e["stack"];
+// The script returns the name of the result so that a typo is caught here
+// instead of silently becoming kNoop.
+ProcessResult ParseResult(JSContext* ctx, JSValueConst value) {
+    if (JS_IsUndefined(value) || JS_IsNull(value)) {
         return kNoop;
     }
-};
+    if (!JS_IsString(value)) {
+        throw Exception("process() must return a string", "");
+    }
+    const std::string result = ToString(ctx, value);
+    if (result == "accepted") {
+        return kAccepted;
+    }
+    if (result == "rejected") {
+        return kRejected;
+    }
+    if (result == "noop") {
+        return kNoop;
+    }
+    throw Exception("process() returned unknown result '" + result +
+                        "', expected 'accepted', 'rejected' or 'noop'",
+                    "");
+}
 
-} // namespce rime
+}  // namespace
+
+QuickJSProcessor::QuickJSProcessor(const Ticket& ticket, an<Host> host)
+    : Processor(ticket), GearBase(ticket, std::move(host)) {}
+
+ProcessResult QuickJSProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
+    if (!ready()) {
+        return kNoop;
+    }
+    Runtime::Access access(runtime());
+    JSContext* ctx = access.context();
+    try {
+        Value key_value = KeyEventToValue(ctx, key_event);
+        JSValueConst argv[] = {key_value.get()};
+        Value result = CallHandler("process", 1, argv);
+        if (result.empty()) {
+            return kNoop;
+        }
+        return ParseResult(ctx, result.get());
+    } catch (const Exception& error) {
+        LOG(ERROR) << "quickjs: processor '" << name_space_
+                   << "' failed: " << error.what() << error.stack();
+        return kNoop;
+    }
+}
+
+}  // namespace js
+}  // namespace rime

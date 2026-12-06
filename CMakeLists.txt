@@ -1,10 +1,6 @@
 cmake_minimum_required(VERSION 3.10)
 project(rime-quickjs)
 
-set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake" ${CMAKE_MODULE_PATH})
-
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
-
 option(QJS_ENABLE_INSTALL "Enable quickjs-ng installation" OFF)
 option(QJS_BUILD_LIBC "Build std/os/bjson modules into libqjs" ON)
 
@@ -24,12 +20,12 @@ add_subdirectory(deps/quickjs-ng EXCLUDE_FROM_ALL)
 unset(BUILD_SHARED_LIBS)
 
 aux_source_directory(src quickjs_src)
-aux_source_directory(src/lib quickjs_lib)
+aux_source_directory(src/lib/js quickjs_js)
+aux_source_directory(src/bindings quickjs_bindings)
 aux_source_directory(src/gear quickjs_gear)
-aux_source_directory(src/extend quickjs_extend)
-aux_source_directory(src/registry quickjs_registry)
 
-add_library(rime-quickjs-objs OBJECT ${quickjs_src} ${quickjs_lib} ${quickjs_gear} ${quickjs_extend} ${quickjs_registry})
+add_library(rime-quickjs-objs OBJECT
+  ${quickjs_src} ${quickjs_js} ${quickjs_bindings} ${quickjs_gear})
 target_link_libraries(rime-quickjs-objs PRIVATE qjs)
 target_include_directories(rime-quickjs-objs PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>

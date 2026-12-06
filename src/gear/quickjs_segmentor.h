@@ -1,19 +1,22 @@
 #pragma once
 
-#include <rime/segmentor.h>
 #include <rime/segmentation.h>
+#include <rime/segmentor.h>
 
-#include "gear_base.h"
-#include "lib/quickjs.hpp"
+#include "gear/gear_base.h"
 
 namespace rime {
+namespace js {
 
-class QuickJSSegmentor: public Segmentor, GearBase {
+// Runs the script's `segment(segmentation)`. The script describes the segments
+// to add and lets the host apply them, so it never has to know about Forward()
+// or Trim().
+class QuickJSSegmentor : public Segmentor, GearBase {
 public:
-    QuickJSSegmentor(const Ticket& ticket, QuickJS* qjs);
-    virtual ~QuickJSSegmentor() = default;
+    QuickJSSegmentor(const Ticket& ticket, an<Host> host);
 
-    virtual bool Proceed(Segmentation* Segmentation);
+    bool Proceed(Segmentation* segmentation) override;
 };
 
-} // namespace rime
+}  // namespace js
+}  // namespace rime

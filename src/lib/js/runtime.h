@@ -1,0 +1,95 @@
+#pragma once
+
+#include <quickjs.h>
+
+#include <chrono>
+#include <filesystem>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "lib/js/value.h"
+
+namespace rime {
+namespace js {
+
+// Owns the JSRuntime and its single JSContext, resolves modules on disk and
+// serialises every entry from C++ into JS.
+class Runtime {
+public:
+    Runtime();
+    ~Runtime();
+
+    Runtime(const Runtime&) = delete;
+    Runtime& operator=(const Runtime&) = delete;
+
+    JSContext* context() const { return context_; }
+    JSAtom iterator_atom() const { return iterator_atom_; }
+
+    // Directories searched for bare module specifiers, in order. Each is
+    // expected to hold `<root>/<name>.js` or `<root>/<name>/index.js`.
+    void SetSearchPaths(std::vector<std::filesystem::path> roots);
+
+    // Maps a specifier to an existing file. Returns an empty path when nothing
+    // matches, without reading anything.
+    std::filesystem::path Resolve(const std::string& specifier) const;
+
+    // Evaluates a module file once and returns its namespace. Throws on any
+    // script error, including an error thrown while the body runs.
+    Value EvaluateModule(const std::filesystem::path& file);
+
+    // Names that do not resolve to a file fall back to the exports of this
+    // namespace, so a single rime.js can still hold several components.
+    void SetLegacyNamespace(Value namespace_value);
+    // Returns an empty value when the namespace has no such export.
+    Value GetLegacyExport(const std::string& name);
+
+    // Serialises access to the context and arms the execution deadline. Every
+    // entry point from C++ into JS is wrapped in one of these.
+    class Access {
+    public:
+        explicit Access(Runtime* runtime);
+        ~Access();
+
+        Access(const Access&) = delete;
+        Access& operator=(const Access&) = delete;
+
+        JSContext* context() const { return runtime_->context(); }
+        Runtime* runtime() const { return runtime_; }
+
+    private:
+        Runtime* runtime_;
+    };
+
+private:
+    static JSModuleDef* ModuleLoader(JSContext* ctx,
+                                     const char* name,
+                                     void* opaque,
+                                     JSValueConst attributes);
+    static int Interrupt(JSRuntime* runtime, void* opaque);
+
+    JSModuleDef* LoadModule(JSContext* ctx, const char* name);
+    JSValue CompileModule(JSContext* ctx,
+                          const std::string& source,
+                          const std::string& filename);
+    // Frees a module evaluation result, throwing when the module failed either
+    // by exception or by rejecting the promise it returns.
+    void ConsumeResult(JSContext* ctx, JSValue result);
+
+    JSRuntime* runtime_ = nullptr;
+    JSContext* context_ = nullptr;
+    JSAtom iterator_atom_ = JS_ATOM_NULL;
+    std::vector<std::filesystem::path> search_paths_;
+    std::map<std::string, Value> modules_;
+    Value legacy_namespace_;
+
+    std::recursive_mutex mutex_;
+    int access_depth_ = 0;
+    bool deadline_armed_ = false;
+    std::chrono::steady_clock::time_point deadline_;
+    std::chrono::milliseconds timeout_{0};
+};
+
+}  // namespace js
+}  // namespace rime

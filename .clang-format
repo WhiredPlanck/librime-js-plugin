@@ -1,0 +1,8 @@
+# Matches the style the sources already use: four-space indents, pointers
+# bound to the type, no include reordering.
+BasedOnStyle: Chromium
+IndentWidth: 4
+AccessModifierOffset: -4
+PointerAlignment: Left
+ColumnLimit: 80
+SortIncludes: false

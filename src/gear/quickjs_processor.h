@@ -1,33 +1,21 @@
 #pragma once
 
-#include <rime/processor.h>
-#include <rime/ticket.h>
 #include <rime/key_event.h>
+#include <rime/processor.h>
 
-#include "gear_base.h"
-#include "lib/quickjs.hpp"
+#include "gear/gear_base.h"
 
 namespace rime {
+namespace js {
 
+// Runs the script's `process(key)` and maps its string result back onto the
+// engine's process result.
 class QuickJSProcessor : public Processor, GearBase {
 public:
-    QuickJSProcessor(const Ticket& ticket, QuickJS* qjs);
-    virtual ~QuickJSProcessor() = default;
+    QuickJSProcessor(const Ticket& ticket, an<Host> host);
 
     ProcessResult ProcessKeyEvent(const KeyEvent& key_event) override;
 };
 
-
-template<typename C>
-class QuickJSComponent : public C::Component {
-public:
-    explicit QuickJSComponent() {};
-    virtual ~QuickJSComponent() {};
-
-    C* Create(const Ticket& ticket) {
-        return new C(ticket, GlobalEngine);
-    }
-};
-
-}
-
+}  // namespace js
+}  // namespace rime

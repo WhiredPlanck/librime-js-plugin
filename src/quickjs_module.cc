@@ -1,96 +1,83 @@
+#include <rime/common.h>
 #include <rime/component.h>
 #include <rime/registry.h>
 #include <rime/service.h>
 #include <rime_api.h>
 
-#include "lib/quickjs.hpp"
-#include "registry/qjs_registry.h"
+#include <filesystem>
+#include <memory>
+
+#include "gear/quickjs_filter.h"
 #include "gear/quickjs_processor.h"
-#include "gear/quickjs_translator.h"
-#include "gear/quickjs_fiilter.h"
 #include "gear/quickjs_segmentor.h"
+#include "gear/quickjs_translator.h"
+#include "host.h"
+
+namespace {
 
 using namespace rime;
 
-namespace fs = std::filesystem;
+an<js::Host> g_host;
 
-QuickJS *GlobalEngine;
+template <typename T>
+class QuickJSComponent : public T::Component {
+public:
+    explicit QuickJSComponent(an<js::Host> host) : host_(std::move(host)) {}
 
-static qjs::Value eval_file(const char* filename) {
-  auto buffer = qjs::detail::readFile(filename);
-  return GlobalEngine->ctx->evalModuleNamespace(filename, buffer);
-}
+    T* Create(const Ticket& ticket) override { return new T(ticket, host_); }
 
-static void quickjs_initialize() {
-  auto ctx = GlobalEngine->ctx.get();
-  rime::quickjs::initializeRegistries(ctx);
+private:
+    an<js::Host> host_;
+};
 
-  auto &deployer(Service::instance().deployer());
-  auto jsModuleLoader = [&deployer](std::string_view filename) -> qjs::Context::ModuleData {
-    std::string name(filename);
-
-    // 1) read directly if absolute / relative paths are used
-    {
-      fs::path p{name};
-      if (p.is_absolute() || (!p.empty() && (p.native().rfind("./", 0) == 0 || p.native().rfind("../", 0) == 0))) {
-        if (auto src = qjs::detail::readFile(p)) {
-          return qjs::Context::ModuleData{ qjs::detail::toUri(p.generic_string()), std::move(*src) };
+// Components that resolve to no file fall back to named exports of rime.js, so
+// a single script can still define several of them.
+void LoadLegacyNamespace(js::Host* host) {
+    const auto& deployer = Service::instance().deployer();
+    for (const auto& directory :
+         {deployer.user_data_dir, deployer.shared_data_dir}) {
+        const auto file = directory / "rime.js";
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(file, error)) {
+            continue;
         }
-      }
+        try {
+            host->runtime()->SetLegacyNamespace(
+                host->runtime()->EvaluateModule(file));
+            LOG(INFO) << "quickjs: loaded " << file;
+        } catch (const js::Exception& error) {
+            LOG(ERROR) << "quickjs: failed to load " << file << ": "
+                       << error.what() << error.stack();
+        }
+        return;
     }
-
-    // 2) search in "js" directories
-    const auto userDir = deployer.user_data_dir;
-    const auto sharedDir = deployer.shared_data_dir;
-    std::array<fs::path, 4> paths {
-      userDir / "js" / (name + ".js"),
-      userDir / "js" / name / "index.js",
-      sharedDir / "js" / (name + ".js"),
-      sharedDir / "js" / name / "index.js"
-    };
-    for (const auto& p: paths) {
-      if (auto src = qjs::detail::readFile(p)) {
-        return qjs::Context::ModuleData{ qjs::detail::toUri(p.generic_string()), std::move(*src) };
-      }
-    }
-
-    return qjs::Context::ModuleData{ std::nullopt, std::nullopt };
-  };
-  ctx->moduleLoader = jsModuleLoader;
-
-  const auto userScript = deployer.user_data_dir / "rime.js";
-  const auto sharedScript = deployer.shared_data_dir / "rime.js";
-
-  qjs::Value ns(JS_NULL);
-  try {
-    if (fs::exists(userScript)) {
-      LOG(INFO) << "loading user JavaScript file '" << userScript << "'";
-      ns = eval_file(userScript.u8string().c_str());
-    } else if (fs::exists(sharedScript)) {
-      LOG(INFO) << "loading shared JavaScript file '" << sharedScript << "'";
-      ns = eval_file(sharedScript.u8string().c_str());
-    }
-  } catch (const qjs::exception&) {
-    auto e = ctx->getException();
-    LOG(ERROR) << "failed to load rime.js: " << (string) e << (string) e["stack"];
-  }
-  GlobalEngine->ns = std::move(ns);
 }
 
-static void rime_quickjs_initialize() {
-  LOG(INFO) << "registering components from module 'quickjs'.";
-  Registry &r = Registry::instance();
+void rime_quickjs_initialize() {
+    LOG(INFO) << "registering components from module 'quickjs'.";
 
-  GlobalEngine = new QuickJS;
-  quickjs_initialize();
+    const auto& deployer = Service::instance().deployer();
+    g_host = std::make_shared<js::Host>();
+    g_host->runtime()->SetSearchPaths(
+        {deployer.user_data_dir / "js", deployer.shared_data_dir / "js"});
+    LoadLegacyNamespace(g_host.get());
 
-  r.Register("qjs_processor", new QuickJSComponent<QuickJSProcessor>());
-  r.Register("qjs_translator", new QuickJSComponent<QuickJSTranslator>());
-  r.Register("qjs_segmentor", new QuickJSComponent<QuickJSSegmentor>());
-  r.Register("qjs_filter", new QuickJSComponent<QuickJSFilter>());
+    Registry& registry = Registry::instance();
+    registry.Register("qjs_processor",
+                      new QuickJSComponent<js::QuickJSProcessor>(g_host));
+    registry.Register("qjs_translator",
+                      new QuickJSComponent<js::QuickJSTranslator>(g_host));
+    registry.Register("qjs_segmentor",
+                      new QuickJSComponent<js::QuickJSSegmentor>(g_host));
+    registry.Register("qjs_filter",
+                      new QuickJSComponent<js::QuickJSFilter>(g_host));
 }
 
-static void rime_quickjs_finalize() {
+void rime_quickjs_finalize() {
+    LOG(INFO) << "finalizing module 'quickjs'.";
+    g_host.reset();
 }
+
+}  // namespace
 
 RIME_REGISTER_MODULE(quickjs)

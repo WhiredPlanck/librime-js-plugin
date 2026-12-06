@@ -23,7 +23,9 @@ constexpr const char* kModuleSource =
 
 // Loads the module above from memory and hands everything else to the libc
 // loader, which serves the "std" and "os" modules.
-JSModuleDef* LoadModule(JSContext* ctx, const char* module_name, void* opaque,
+JSModuleDef* LoadModule(JSContext* ctx,
+                        const char* module_name,
+                        void* opaque,
                         JSValueConst attributes) {
     if (std::strcmp(module_name, kModuleName) != 0) {
         return js_module_loader(ctx, module_name, opaque, attributes);
@@ -135,9 +137,10 @@ TEST(QuickJsRuntime, ImportsModuleThroughLoader) {
     Runtime rt;
     ASSERT_TRUE(rt.ok());
 
-    JSValue value = rt.Eval("import { greet, answer } from 'test:greeting';\n"
-                            "globalThis.result = greet('rime') + ':' + answer;",
-                            JS_EVAL_TYPE_MODULE);
+    JSValue value = rt.Eval(
+        "import { greet, answer } from 'test:greeting';\n"
+        "globalThis.result = greet('rime') + ':' + answer;",
+        JS_EVAL_TYPE_MODULE);
     ASSERT_FALSE(JS_IsException(value)) << rt.DescribeException();
     JS_FreeValue(rt.ctx(), value);
 
@@ -152,10 +155,10 @@ TEST(QuickJsRuntime, ExposesLibcModules) {
     Runtime rt;
     ASSERT_TRUE(rt.ok());
 
-    JSValue value =
-        rt.Eval("import * as std from 'std';\n"
-                "globalThis.hasStd = typeof std.open === 'function';",
-                JS_EVAL_TYPE_MODULE);
+    JSValue value = rt.Eval(
+        "import * as std from 'std';\n"
+        "globalThis.hasStd = typeof std.open === 'function';",
+        JS_EVAL_TYPE_MODULE);
     ASSERT_FALSE(JS_IsException(value)) << rt.DescribeException();
     JS_FreeValue(rt.ctx(), value);
 
@@ -184,9 +187,9 @@ TEST(QuickJsRuntime, ReportsExceptionWithStack) {
     Runtime rt;
     ASSERT_TRUE(rt.ok());
 
-    JSValue value =
-        rt.Eval("function boom() { throw new Error('sync boom'); }\n"
-                "boom();");
+    JSValue value = rt.Eval(
+        "function boom() { throw new Error('sync boom'); }\n"
+        "boom();");
     ASSERT_TRUE(JS_IsException(value));
     JS_FreeValue(rt.ctx(), value);
 
@@ -234,4 +237,4 @@ TEST(QuickJsRuntime, InterruptHandlerStopsRunawayScript) {
     EXPECT_GT(budget.ticks, 0);
 }
 
-} // namespace
+}  // namespace

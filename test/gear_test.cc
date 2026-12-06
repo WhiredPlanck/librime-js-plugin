@@ -1,0 +1,297 @@
+#include <gtest/gtest.h>
+#include <rime/candidate.h>
+#include <rime/key_event.h>
+#include <rime/segmentation.h>
+#include <rime/translation.h>
+
+#include "gear/quickjs_filter.h"
+#include "gear/quickjs_processor.h"
+#include "gear/quickjs_segmentor.h"
+#include "gear/quickjs_translator.h"
+#include "gear_fixture.h"
+
+namespace rime {
+namespace js {
+namespace test {
+namespace {
+
+TEST_F(GearTest, TranslatorStreamsCandidates) {
+    WriteModule("streaming_translator", R"(
+        export function create(env) {
+            return {
+                *translate(input, segment) {
+                    if (input !== "date") return;
+                    yield { text: "2026-01-01", comment: "date" };
+                    yield "plain";
+                },
+            };
+        })");
+
+    QuickJSTranslator translator(TicketFor("streaming_translator"), host_);
+    const Segment segment(0, 4);
+    an<Translation> translation = translator.Query("date", segment);
+    ASSERT_TRUE(translation);
+    ASSERT_FALSE(translation->exhausted());
+
+    const an<Candidate> first = translation->Peek();
+    ASSERT_TRUE(first);
+    EXPECT_EQ(first->text(), "2026-01-01");
+    EXPECT_EQ(first->comment(), "date");
+    // start and end default to the segment the script was given.
+    EXPECT_EQ(first->start(), 0U);
+    EXPECT_EQ(first->end(), 4U);
+
+    ASSERT_TRUE(translation->Next());
+    const an<Candidate> second = translation->Peek();
+    ASSERT_TRUE(second);
+    EXPECT_EQ(second->text(), "plain");
+
+    EXPECT_FALSE(translation->Next());
+    EXPECT_TRUE(translation->exhausted());
+}
+
+TEST_F(GearTest, TranslatorIgnoresNonMatchingInput) {
+    WriteModule("empty_translator", R"(
+        export function create() {
+            return { *translate() {} };
+        })");
+
+    QuickJSTranslator translator(TicketFor("empty_translator"), host_);
+    EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
+}
+
+TEST_F(GearTest, TranslatorFailureYieldsNothing) {
+    WriteModule("broken_translator", R"(
+        export function create() {
+            return {
+                *translate() { throw new Error("translator boom"); },
+            };
+        })");
+
+    QuickJSTranslator translator(TicketFor("broken_translator"), host_);
+    EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
+}
+
+TEST_F(GearTest, FilterConsumesTranslationAndAddsComment) {
+    WriteModule("marking_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield { ...candidate, comment: "marked" };
+                    }
+                },
+            };
+        })");
+
+    QuickJSFilter filter(TicketFor("marking_filter"), host_);
+    // No tagsMatch handler, so the filter applies to every segment.
+    Segment segment(0, 3);
+    EXPECT_TRUE(filter.AppliesToSegment(&segment));
+
+    CandidateList candidates;
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 3, "a"));
+    source->Append(New<SimpleCandidate>("abc", 0, 3, "b"));
+
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "a");
+    EXPECT_EQ(result->Peek()->comment(), "marked");
+
+    ASSERT_TRUE(result->Next());
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "b");
+
+    EXPECT_FALSE(result->Next());
+}
+
+TEST_F(GearTest, FilterTagsMatchDecidesAppliesToSegment) {
+    WriteModule("tag_filter", R"(
+        export function create() {
+            return {
+                tagsMatch(segment) { return segment.tags.includes("abc"); },
+                *filter(translation) { for (const c of translation) yield c; },
+            };
+        })");
+
+    QuickJSFilter filter(TicketFor("tag_filter"), host_);
+    Segment matching(0, 3);
+    matching.tags.insert("abc");
+    EXPECT_TRUE(filter.AppliesToSegment(&matching));
+
+    Segment other(0, 3);
+    other.tags.insert("number");
+    EXPECT_FALSE(filter.AppliesToSegment(&other));
+}
+
+TEST_F(GearTest, ProcessorMapsStringResults) {
+    WriteModule("key_processor", R"(
+        export function create() {
+            return {
+                process(key) {
+                    if (key.repr === "a") return "accepted";
+                    if (key.repr === "b") return "rejected";
+                    return "noop";
+                },
+            };
+        })");
+
+    QuickJSProcessor processor(TicketFor("key_processor"), host_);
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kAccepted);
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("b")), kRejected);
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("c")), kNoop);
+}
+
+TEST_F(GearTest, ProcessorRejectsUnknownResult) {
+    WriteModule("bogus_processor", R"(
+        export function create() {
+            return { process() { return "bogus"; } };
+        })");
+
+    QuickJSProcessor processor(TicketFor("bogus_processor"), host_);
+    // An invalid answer is a script bug: log it and leave the key alone.
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kNoop);
+}
+
+TEST_F(GearTest, SegmentorAppliesDeclaredSegments) {
+    WriteModule("abc_segmentor", R"(
+        export function create() {
+            return {
+                segment(segmentation) {
+                    if (segmentation.input === "abc") {
+                        return { segments: [{ start: 0, end: 3, tags: ["abc"] }] };
+                    }
+                },
+            };
+        })");
+
+    QuickJSSegmentor segmentor(TicketFor("abc_segmentor"), host_);
+    Segmentation segmentation;
+    segmentation.Reset("abc");
+    EXPECT_TRUE(segmentor.Proceed(&segmentation));
+    ASSERT_EQ(segmentation.size(), 1U);
+    EXPECT_EQ(segmentation[0].start, 0U);
+    EXPECT_EQ(segmentation[0].end, 3U);
+    EXPECT_TRUE(segmentation[0].HasTag("abc"));
+}
+
+TEST_F(GearTest, SegmentorStopsChain) {
+    WriteModule("stopping_segmentor", R"(
+        export function create() {
+            return { segment() { return { stop: true }; } };
+        })");
+
+    QuickJSSegmentor segmentor(TicketFor("stopping_segmentor"), host_);
+    Segmentation segmentation;
+    segmentation.Reset("abc");
+    EXPECT_FALSE(segmentor.Proceed(&segmentation));
+}
+
+TEST_F(GearTest, ResolvesDirectoryIndexModule) {
+    WriteFile(directory_ / "js" / "package" / "index.js", R"(
+        export function create() {
+            return { *translate() { yield { text: "from index" }; } };
+        })");
+
+    QuickJSTranslator translator(TicketFor("package"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "from index");
+}
+
+TEST_F(GearTest, FallsBackToLegacyNamespaceExport) {
+    WriteModule("rime", R"(
+        export function legacy_translator() {
+            return { *translate() { yield { text: "legacy" }; } };
+        })");
+    host_->runtime()->SetLegacyNamespace(
+        host_->runtime()->EvaluateModule(directory_ / "js" / "rime.js"));
+
+    QuickJSTranslator translator(TicketFor("legacy_translator"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "legacy");
+}
+
+TEST_F(GearTest, MissingComponentDisablesGear) {
+    QuickJSTranslator translator(TicketFor("does_not_exist"), host_);
+    EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
+}
+
+TEST_F(GearTest, DisposeRunsOnTeardown) {
+    WriteModule("disposing_translator", R"(
+        export function create(env) {
+            return {
+                *translate() {},
+                dispose() { env.engine.commitText("disposed"); },
+            };
+        })");
+
+    std::string committed;
+    engine_->sink().connect(
+        [&committed](const string& text) { committed = text; });
+    {
+        QuickJSTranslator translator(TicketFor("disposing_translator"), host_);
+    }
+    EXPECT_EQ(committed, "disposed");
+}
+
+TEST_F(GearTest, ModuleImportsRelativeSibling) {
+    WriteFile(directory_ / "js" / "helper.js", R"(
+        export function label() { return "from helper"; })");
+    WriteModule("uses_helper", R"(
+        import { label } from "./helper.js";
+        export function create() {
+            return { *translate() { yield { text: label() }; } };
+        })");
+
+    QuickJSTranslator translator(TicketFor("uses_helper"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "relative import failed";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "from helper");
+}
+
+TEST_F(GearTest, ModuleCanImportLibcModules) {
+    WriteModule("uses_std", R"(
+        import * as std from "std";
+        export function create() {
+            return { *translate() { yield { text: typeof std.open }; } };
+        })");
+
+    QuickJSTranslator translator(TicketFor("uses_std"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "std could not be imported";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "function");
+}
+
+TEST_F(GearTest, ThrowingDisposeDoesNotBreakLaterGears) {
+    WriteModule("throwing_dispose", R"(
+        export function create() {
+            return { *translate() {}, dispose() { throw new Error("dispose boom"); } };
+        })");
+    WriteModule("healthy_translator", R"(
+        export function create() {
+            return { *translate() { yield { text: "alive" }; } };
+        })");
+
+    {
+        QuickJSTranslator doomed(TicketFor("throwing_dispose"), host_);
+    }
+
+    QuickJSTranslator survivor(TicketFor("healthy_translator"), host_);
+    an<Translation> translation = survivor.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "alive");
+}
+
+}  // namespace
+}  // namespace test
+}  // namespace js
+}  // namespace rime
