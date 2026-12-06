@@ -5,9 +5,23 @@ set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake" ${CMAKE_MODULE_PATH})
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-option(QJS_ENABLE_INSTALL "" OFF)
-option(QJS_BUILD_LIBC "" ON)
-add_subdirectory(deps/quickjs-ng)
+option(QJS_ENABLE_INSTALL "Enable quickjs-ng installation" OFF)
+option(QJS_BUILD_LIBC "Build std/os/bjson modules into libqjs" ON)
+
+# quickjs-ng's CMakeLists always creates the qjs/qjsc CLI and its test
+# executables and has no option to turn them off. EXCLUDE_FROM_ALL keeps the
+# qjs library (the plugin depends on it) while dropping everything else from
+# the default build.
+#
+# Also bundle libqjs statically and PIC into the plugin: quickjs-ng derives the
+# library type from BUILD_SHARED_LIBS, which Rime sets to ON, and its
+# cmake_minimum_required predates CMP0077, so the policy default is needed for
+# the local override to be honored.
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+set(BUILD_SHARED_LIBS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_subdirectory(deps/quickjs-ng EXCLUDE_FROM_ALL)
+unset(BUILD_SHARED_LIBS)
 
 aux_source_directory(src quickjs_src)
 aux_source_directory(src/lib quickjs_lib)
