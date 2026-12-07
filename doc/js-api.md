@@ -23,14 +23,15 @@ deliberately absent:
 | `Intl` | No locale-aware formatting. Use `Date` plus your own helpers. |
 | `Temporal` | Not available yet; `Date` is the only date type. |
 | `structuredClone` | Deep-copy with `JSON.parse(JSON.stringify(value))`. |
-| `Symbol.dispose` | Dispose with a plain `dispose()` method. |
 | `AbortController` | Cancellation is not observable from a script. |
 
 Modules, classes, generators, `async` functions, `Promise`, `WeakRef` and
-`FinalizationRegistry` are all supported by the language. The host, however,
-never drains the engine's job queue and never awaits a handler result, so a
-`Promise` returned from a handler is not resolved and `async` handlers do not
-work. Write handlers as synchronous functions or generators.
+`FinalizationRegistry` are all supported by the language. Explicit resource
+management is available too: `Symbol.dispose`, `DisposableStack` and the
+`using` declaration work in your own code. The host, however, never drains the
+engine's job queue and never awaits a handler result, so a `Promise` returned
+from a handler is not resolved, `async` handlers do not work and `await using`
+is useless. Write handlers as synchronous functions or generators.
 
 ## Loading a component
 
@@ -83,9 +84,23 @@ plugin shutdown). It must be idempotent, and it must not throw; a throw is
 logged and swallowed so teardown always completes. Nothing in the host calls
 into the component afterwards.
 
-Since the engine has no `using` support, `dispose()` is a method, not
-`Symbol.dispose`. If a future engine adds the symbol, a component that defines
-`[Symbol.dispose]` instead of `dispose` will not currently be honoured.
+The handler object may name it either way:
+
+```js
+export function create() {
+  return {
+    translate() { /* ... */ },
+    dispose() { /* ... */ },              // or
+    [Symbol.dispose]() { /* ... */ },
+  };
+}
+```
+
+Both are accepted, and if a component defines both then `dispose()` is the one
+that runs, once. `Symbol.dispose` is there because the engine implements the
+standard protocol; `dispose()` is the shorter name and the one used in the
+examples. Inside a handler you can use `using` for your own resources: the host
+only calls this one teardown method when it drops the component.
 
 ## Handlers the host looks for
 
@@ -101,7 +116,7 @@ does depends on the handler:
 | `tagsMatch` | The schema's `tags` / `option` conditions decide. |
 | `process` | `"noop"`: the key goes on to later processors. |
 | `segment` | The segmentor chain continues. |
-| `dispose` | Nothing is released on the host's behalf. |
+| `dispose` / `[Symbol.dispose]` | Nothing is released on the host's behalf. |
 
 A property whose value is not a function counts as missing. That makes a
 misspelling silent: the gear behaves as if the handler were never written. To

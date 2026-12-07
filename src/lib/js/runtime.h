@@ -26,6 +26,8 @@ public:
 
     JSContext* context() const { return context_; }
     JSAtom iterator_atom() const { return iterator_atom_; }
+    // Symbol.dispose; JS_ATOM_NULL when the engine has none.
+    JSAtom dispose_atom() const { return dispose_atom_; }
 
     // Directories searched for bare module specifiers, in order. Each is
     // expected to hold `<root>/<name>.js` or `<root>/<name>/index.js`.
@@ -99,7 +101,7 @@ private:
                                      const char* name,
                                      void* opaque,
                                      JSValueConst attributes);
-    static int Interrupt(JSRuntime* runtime, void* opaque);
+    static int Interrupt(JSContext* ctx, void* opaque);
 
     JSModuleDef* LoadModule(JSContext* ctx, const char* name);
     JSValue CompileModule(JSContext* ctx,
@@ -112,6 +114,7 @@ private:
     JSRuntime* runtime_ = nullptr;
     JSContext* context_ = nullptr;
     JSAtom iterator_atom_ = JS_ATOM_NULL;
+    JSAtom dispose_atom_ = JS_ATOM_NULL;
     std::vector<std::filesystem::path> search_paths_;
     std::map<std::string, Value> modules_;
     Value shared_namespace_;

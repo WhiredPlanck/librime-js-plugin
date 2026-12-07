@@ -349,6 +349,47 @@ TEST_F(GearTest, DisposeRunsOnTeardown) {
     EXPECT_EQ(committed, "disposed");
 }
 
+TEST_F(GearTest, DisposeAcceptsSymbolDispose) {
+    // Symbol.dispose is the standard name now that the engine supports it; a
+    // component that only defines it must still be torn down.
+    WriteModule("symbol_disposing_translator", R"(
+        export function create(env) {
+            return {
+                *translate() {},
+                [Symbol.dispose]() { env.engine.commitText("symbol disposed"); },
+            };
+        })");
+
+    std::string committed;
+    engine_->sink().connect(
+        [&committed](const string& text) { committed = text; });
+    {
+        JsTranslator translator(TicketFor("symbol_disposing_translator"),
+                                host_);
+    }
+    EXPECT_EQ(committed, "symbol disposed");
+}
+
+TEST_F(GearTest, DisposePrefersPlainMethod) {
+    // With both names present only one may run, and the documented one wins.
+    WriteModule("both_disposing_translator", R"(
+        export function create(env) {
+            return {
+                *translate() {},
+                dispose() { env.engine.commitText("plain"); },
+                [Symbol.dispose]() { env.engine.commitText("symbol"); },
+            };
+        })");
+
+    std::string committed;
+    engine_->sink().connect(
+        [&committed](const string& text) { committed = text; });
+    {
+        JsTranslator translator(TicketFor("both_disposing_translator"), host_);
+    }
+    EXPECT_EQ(committed, "plain");
+}
+
 TEST_F(GearTest, ModuleImportsRelativeSibling) {
     WriteFile(directory_ / "js" / "helper.js", R"(
         export function label() { return "from helper"; })");

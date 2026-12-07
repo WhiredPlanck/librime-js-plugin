@@ -14,6 +14,20 @@ namespace js {
 
 namespace {
 
+// Resolves a well-known symbol to its atom. Returns JS_ATOM_NULL when the
+// engine does not define it, leaving no pending exception behind.
+JSAtom SymbolAtom(JSContext* ctx, JSValueConst symbol, const char* name) {
+    JSValue value = JS_GetPropertyStr(ctx, symbol, name);
+    if (JS_IsException(value)) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        return JS_ATOM_NULL;
+    }
+    JSAtom atom =
+        JS_IsSymbol(value) ? JS_ValueToAtom(ctx, value) : JS_ATOM_NULL;
+    JS_FreeValue(ctx, value);
+    return atom;
+}
+
 // Error.stack holds the call frames only, so the message comes from the error
 // itself and the two are joined.
 std::string DescribeError(JSContext* ctx, JSValueConst value) {
@@ -128,14 +142,12 @@ Runtime::Runtime() {
     InstallConsole();
 
     // The iterator protocol is identified by a well-known symbol; its atom is
-    // needed to drive script iterables from C++.
+    // needed to drive script iterables from C++. Symbol.dispose is the
+    // standard way for a component to release its own resources.
     JSValue global = JS_GetGlobalObject(context_);
     JSValue symbol = JS_GetPropertyStr(context_, global, "Symbol");
-    JSValue iterator = JS_GetPropertyStr(context_, symbol, "iterator");
-    if (!JS_IsException(iterator)) {
-        iterator_atom_ = JS_ValueToAtom(context_, iterator);
-    }
-    JS_FreeValue(context_, iterator);
+    iterator_atom_ = SymbolAtom(context_, symbol, "iterator");
+    dispose_atom_ = SymbolAtom(context_, symbol, "dispose");
     JS_FreeValue(context_, symbol);
     JS_FreeValue(context_, global);
 }
@@ -146,6 +158,9 @@ Runtime::~Runtime() {
     if (context_) {
         if (iterator_atom_ != JS_ATOM_NULL) {
             JS_FreeAtom(context_, iterator_atom_);
+        }
+        if (dispose_atom_ != JS_ATOM_NULL) {
+            JS_FreeAtom(context_, dispose_atom_);
         }
         JS_FreeContext(context_);
     }
@@ -289,7 +304,7 @@ Value Runtime::GetSharedExport(const std::string& name) {
     return GetProperty(context_, shared_namespace_.borrow(), name.c_str());
 }
 
-int Runtime::Interrupt(JSRuntime* /*runtime*/, void* opaque) {
+int Runtime::Interrupt(JSContext* /*ctx*/, void* opaque) {
     auto* self = static_cast<Runtime*>(opaque);
     if (!self->deadline_armed_) {
         return 0;

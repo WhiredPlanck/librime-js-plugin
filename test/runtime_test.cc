@@ -223,7 +223,7 @@ TEST(QuickJsRuntime, InterruptHandlerStopsRunawayScript) {
 
     JS_SetInterruptHandler(
         rt.rt(),
-        [](JSRuntime* /*rt*/, void* opaque) -> int {
+        [](JSContext* /*ctx*/, void* opaque) -> int {
             auto* budget = static_cast<Budget*>(opaque);
             return ++budget->ticks > budget->limit ? 1 : 0;
         },

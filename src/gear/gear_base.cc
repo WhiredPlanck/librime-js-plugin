@@ -18,6 +18,7 @@ constexpr const char* kHandlerNames[] = {"translate", "filter",  "tagsMatch",
                                          "process",   "segment", "dispose"};
 
 void LogHandlers(JSContext* ctx,
+                 JSAtom dispose_atom,
                  const std::string& component_name,
                  JSValueConst handlers) {
     std::string provided;
@@ -30,6 +31,16 @@ void LogHandlers(JSContext* ctx,
             provided += ", ";
         }
         provided += name;
+    }
+    // Symbol.dispose is the other way to name the teardown handler.
+    if (dispose_atom != JS_ATOM_NULL) {
+        Value handler = GetProperty(ctx, handlers, dispose_atom);
+        if (JS_IsFunction(ctx, handler.get())) {
+            if (!provided.empty()) {
+                provided += ", ";
+            }
+            provided += "[Symbol.dispose]";
+        }
     }
     if (provided.empty()) {
         LOG(WARNING) << "js: '" << component_name
@@ -108,7 +119,8 @@ void GearBase::Load(const Ticket& ticket) {
                             "' did not produce a handler object",
                         "");
     }
-    LogHandlers(ctx, component_name_, handlers_.get());
+    LogHandlers(ctx, runtime()->dispose_atom(), component_name_,
+                handlers_.get());
 }
 
 void GearBase::Dispose() {
@@ -119,7 +131,13 @@ void GearBase::Dispose() {
     Runtime::ComponentScope scope(runtime(), component_name_);
     JSContext* ctx = access.context();
     try {
+        // A plain dispose() wins; Symbol.dispose is the other accepted name.
         Value dispose = GetProperty(ctx, handlers_.get(), "dispose");
+        JSAtom dispose_atom = runtime()->dispose_atom();
+        if (!JS_IsFunction(ctx, dispose.get()) &&
+            dispose_atom != JS_ATOM_NULL) {
+            dispose = GetProperty(ctx, handlers_.get(), dispose_atom);
+        }
         if (JS_IsFunction(ctx, dispose.get())) {
             Call(ctx, dispose.get(), handlers_.get(), 0, nullptr);
         }
