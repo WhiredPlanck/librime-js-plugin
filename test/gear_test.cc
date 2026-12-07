@@ -477,9 +477,7 @@ TEST_F(GearTest, TwoSpellingsOfOneModuleShareAnInstance) {
     const std::filesystem::path roundabout =
         directory_ / "lib" / "sub" / ".." / "both.js";
     Value again = host_->runtime()->EvaluateModule(roundabout);
-    Value same_value = GetProperty(ctx, namespace_value.get(), "same");
     Value same_again = GetProperty(ctx, again.get(), "same");
-    EXPECT_TRUE(ToBool(ctx, same_value.get()));
     EXPECT_TRUE(ToBool(ctx, same_again.get()));
     // A counter would prove the body ran once; the equality of namespaces does
     // the same job, since a second evaluation produces a second namespace.

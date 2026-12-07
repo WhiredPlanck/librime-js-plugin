@@ -43,22 +43,26 @@ target_link_libraries(rime-js-deps INTERFACE qjs)
 # own testing setup when BUILD_TEST is on.
 if(BUILD_TEST)
   if(TARGET GTest::gtest_main)
-    # The tests link the plugin's classes, which are not exported from a shared
-    # rime. They therefore carry their own copy of the sources, compiled as an
-    # importer of rime: on Windows a class marked RIME_DLL in a header also
-    # exports its inline members from the DLL, so a copy compiled without
-    # RIME_IMPORTS defines them again and the link reports LNK2005.
-    add_library(rime-js-test-objs OBJECT
-      ${js_src} ${js_lib_src} ${js_bindings_src} ${js_gear_src})
-    target_link_libraries(rime-js-test-objs PRIVATE qjs)
-    target_include_directories(rime-js-test-objs PRIVATE
-      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-    )
+    # A shared rime.dll does not export the plugin's classes, so the tests link
+    # their own copy of the sources. That copy has to import rime rather than
+    # define it again: on Windows a class marked RIME_DLL in a header exports
+    # its inline members from the DLL too, and redefining them makes the link
+    # fail with LNK2005. A static rime has no such boundary, so the plugin's
+    # usual objects are reused instead of compiling everything twice.
     if(BUILD_SHARED_LIBS)
+      add_library(rime-js-test-objs OBJECT
+        ${js_src} ${js_lib_src} ${js_bindings_src} ${js_gear_src})
+      target_link_libraries(rime-js-test-objs PRIVATE qjs)
+      target_include_directories(rime-js-test-objs PRIVATE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+      )
       set_target_properties(rime-js-test-objs
         PROPERTIES
         POSITION_INDEPENDENT_CODE ON)
       target_compile_definitions(rime-js-test-objs PRIVATE RIME_IMPORTS)
+      set(rime_js_test_objects rime-js-test-objs)
+    else()
+      set(rime_js_test_objects rime-js-objs)
     endif()
 
     add_subdirectory(test)

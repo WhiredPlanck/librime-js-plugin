@@ -20,14 +20,6 @@ std::string PathArg(JSContext* ctx, JSValueConst value) {
     return ToString(ctx, value);
 }
 
-// Config::SetBool, SetDouble and SetString(string) each forward to SetItem,
-// but are not exported from a shared librime, so a plugin that resolves rime
-// through rime.dll on Windows writes the item itself. Doing it for every type
-// keeps the four setters the same shape.
-bool SetValue(Config* config, const std::string& path, an<ConfigItem> value) {
-    return config->SetItem(path, std::move(value));
-}
-
 // Absent keys read as undefined rather than false or an empty string, so a
 // script can tell "not set" from "set to the default".
 JSValue GetBool(JSContext* ctx,
@@ -156,6 +148,10 @@ JSValue IsMap(JSContext* ctx,
     });
 }
 
+// The four setters below build the ConfigValue and write it through SetItem
+// instead of calling Config::SetBool, SetDouble or SetString. Those forward to
+// SetItem as well, but are not exported from a shared librime, so a plugin
+// that links against rime.lib would not find them on Windows.
 JSValue SetBool(JSContext* ctx,
                 JSValueConst self,
                 int argc,
@@ -164,8 +160,8 @@ JSValue SetBool(JSContext* ctx,
         if (argc < 2) {
             return JS_ThrowTypeError(ctx, "setBool requires a path and value");
         }
-        return JS_NewBool(ctx,
-                          SetValue(Self(ctx, self), PathArg(ctx, argv[0]),
+        return JS_NewBool(ctx, Self(ctx, self)->SetItem(
+                                   PathArg(ctx, argv[0]),
                                    New<ConfigValue>(ToBool(ctx, argv[1]))));
     });
 }
@@ -178,8 +174,8 @@ JSValue SetInt(JSContext* ctx,
         if (argc < 2) {
             return JS_ThrowTypeError(ctx, "setInt requires a path and value");
         }
-        return JS_NewBool(ctx,
-                          SetValue(Self(ctx, self), PathArg(ctx, argv[0]),
+        return JS_NewBool(ctx, Self(ctx, self)->SetItem(
+                                   PathArg(ctx, argv[0]),
                                    New<ConfigValue>(ToInt32(ctx, argv[1]))));
     });
 }
@@ -193,8 +189,8 @@ JSValue SetDouble(JSContext* ctx,
             return JS_ThrowTypeError(ctx,
                                      "setDouble requires a path and value");
         }
-        return JS_NewBool(ctx,
-                          SetValue(Self(ctx, self), PathArg(ctx, argv[0]),
+        return JS_NewBool(ctx, Self(ctx, self)->SetItem(
+                                   PathArg(ctx, argv[0]),
                                    New<ConfigValue>(ToDouble(ctx, argv[1]))));
     });
 }
@@ -208,8 +204,8 @@ JSValue SetString(JSContext* ctx,
             return JS_ThrowTypeError(ctx,
                                      "setString requires a path and value");
         }
-        return JS_NewBool(ctx,
-                          SetValue(Self(ctx, self), PathArg(ctx, argv[0]),
+        return JS_NewBool(ctx, Self(ctx, self)->SetItem(
+                                   PathArg(ctx, argv[0]),
                                    New<ConfigValue>(ToString(ctx, argv[1]))));
     });
 }

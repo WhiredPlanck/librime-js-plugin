@@ -91,25 +91,17 @@ bool ReadFile(const std::filesystem::path& file, std::string* contents) {
     return true;
 }
 
-// Reduces a path to the one name a file has. The lexical step collapses "."
-// and ".." the same way everywhere, which weakly_canonical does not do
-// reliably on every platform when the path does not exist yet; the canonical
-// step then resolves symbolic links where it can.
+// Reduces a path to the one form a file has, so two spellings of it compare
+// equal. The textual step collapses "." and ".." first, which keeps the result
+// independent of whether the file exists; MinGW's weakly_canonical left
+// "sub/../helper.js" as it was. The canonical step then resolves symbolic links
+// where it can, and the textual form is kept when it cannot.
 std::filesystem::path CanonicalPath(const std::filesystem::path& path) {
     const std::filesystem::path normalized = path.lexically_normal();
     std::error_code error;
     const std::filesystem::path canonical =
         std::filesystem::weakly_canonical(normalized, error);
     return error ? normalized : canonical;
-}
-
-// The name a module is known by. quickjs keys modules by name and compares the
-// name it resolved an import to against the one a module was registered under,
-// so every producer of a name has to agree. Forward slashes are what the
-// normalizer produces; on Windows path::string() would give backslashes
-// instead, and the same file would then load twice.
-std::string CanonicalName(const std::filesystem::path& path) {
-    return CanonicalPath(path).generic_string();
 }
 
 // Defaults keep the plugin's behaviour unchanged; both knobs only take effect
@@ -233,13 +225,14 @@ JSModuleDef* Runtime::ModuleLoader(JSContext* ctx,
     return self->LoadModule(ctx, name);
 }
 
-// Joins a relative specifier with the importing module's directory. quickjs
-// has a default that only understands '/', so a Windows module name in native
-// form loses its directory; doing the join with std::filesystem keeps the
-// separators and the ".." segments right on every platform.
+// Joins a relative specifier with the importing module's directory. quickjs's
+// default normalizer splits the base name on '/', so a base built from a
+// Windows path, where the last separator may be '\', loses its directory.
 //
-// The result is canonical, so one file is one module however its path was
-// spelled: "./helper.js" and "./sub/../helper.js" name the same instance.
+// The result is written with forward slashes because it doubles as the name
+// quickjs registers the module under, and quickjs compares that name with the
+// one it resolved an import to. Every producer of a name has to agree, and the
+// canonical form makes two spellings of a file one module as well.
 char* Runtime::NormalizeModule(JSContext* ctx,
                                const char* base,
                                const char* name,
@@ -249,7 +242,8 @@ char* Runtime::NormalizeModule(JSContext* ctx,
     }
     const std::filesystem::path joined =
         std::filesystem::path(base).parent_path() / name;
-    return js_strdup(ctx, CanonicalName(joined).c_str());
+    const std::string text = CanonicalPath(joined).generic_string();
+    return js_strdup(ctx, text.c_str());
 }
 
 JSModuleDef* Runtime::LoadModule(JSContext* ctx, const char* name) {
@@ -308,10 +302,10 @@ void Runtime::ConsumeResult(JSContext* ctx, JSValue result) {
 
 Value Runtime::EvaluateModule(const std::filesystem::path& file) {
     Access access(this);
-    // The canonical name is what a later import of this file resolves to, so
+    // The canonical name is what an import of this file resolves to, so
     // evaluating it here and importing it from a script reach one module.
     const std::filesystem::path canonical = CanonicalPath(file);
-    const std::string key = CanonicalName(file);
+    const std::string key = canonical.generic_string();
     auto cached = modules_.find(key);
     if (cached != modules_.end()) {
         return Value::Borrow(context_, cached->second.borrow());

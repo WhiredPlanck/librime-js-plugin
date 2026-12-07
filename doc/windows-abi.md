@@ -74,15 +74,17 @@ definition in the plugin's object as well.
 ## What librime-lua needs
 
 `librime-lua` inherits `TagMatching` and uses `Config::SetBool`/`SetDouble`/
-`SetString` exactly like this plugin did. It has no CI failure because it has
-**no test executable**: `plugins/lua` has no `add_test`, and upstream's
-Windows job runs `ctest --test-dir build\test`, which contains only
-`rime_test`. It is also always built merged, so the boundary never appears.
+`SetString` exactly like this plugin did, so it needs the same symbols. It has
+no CI failure because it has **no test executable**: `plugins/lua` has no
+`add_test`, and upstream's Windows job runs `ctest --test-dir build\test`,
+which contains only `rime_test`. And on Windows the plugin is built merged
+(`build.bat` does not turn `BUILD_MERGED_PLUGINS` off), so nothing of it
+crosses the boundary. On other platforms it *is* built as a separate plugin,
+but `RIME_DLL` expands to nothing there, so no symbols are hidden.
 
-Undefined librime symbols in `rime-lua-objs` (Release, merged), compared with
-the `RIME_DLL` annotations in the headers, give 50 that a separately linked
-plugin or test would not find, plus a few overloads that the comparison missed
-because a sibling overload is exported. The ones a plugin is likely to reach:
+Undefined librime symbols in `rime-lua-objs` (Release, merged) give a list of
+what a separately linked plugin or test would have to import. The ones a plugin
+is likely to reach, each confirmed against the header:
 
 | Header | Not exported |
 | --- | --- |
@@ -94,13 +96,16 @@ because a sibling overload is exported. The ones a plugin is likely to reach:
 | `rime/schema.h` | `Schema::Schema()` |
 | `rime/module.h` | whole `ModuleManager` |
 
-Verified individually (the declaration has no `RIME_DLL` and the definition is
-out of line, so the symbol is genuinely absent from the DLL). A full audit
-needs per-overload checking: `Config::SetString` has an exported `const char*`
-overload and an unexported `const string&` one, which is exactly the kind of
-split that fails only after a refactor.
+Spot-checked by hand: each listed declaration has no `RIME_DLL` and an
+out-of-line definition, so the symbol is absent from the DLL. The list is not
+a complete audit, because matching annotations to symbols cannot tell overloads
+apart. `Config::SetString` has an exported `const char*` overload and an
+unexported `const string&` one, which breaks only when a call site's argument
+type changes. A first pass missed `ConfigValue::SetInt`, `ConfigValue::SetString`
+and `ConfigMap::Clear` the same way, because a similarly named declaration
+nearby is exported.
 
-The rest of the 50 are deep internals that only a binding which wraps
+Most of the rest are deep internals that only a binding which wraps
 everything touches: `Memory`, `Poet`, `Spans`, `Switcher`, `TableTranslator`,
 `UnityTableEncoder`, `ScriptTranslator`, `ReverseLookupDictionary`,
 `CommitHistory`, `Segment`'s own methods. `Segment` and most `translation.h`

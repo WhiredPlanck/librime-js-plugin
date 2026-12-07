@@ -1,7 +1,6 @@
 #pragma once
 
 #include <rime/filter.h>
-#include <rime/segmentation.h>
 
 #include <string>
 #include <vector>
