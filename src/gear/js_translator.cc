@@ -30,8 +30,8 @@ an<Translation> JsTranslator::Query(const string& input,
         }
         const CandidateDefaults defaults{segment.start, segment.end,
                                          name_space_};
-        an<Translation> translation =
-            New<JsTranslation>(host_, std::move(iterable), defaults);
+        an<Translation> translation = New<JsTranslation>(
+            host_, std::move(iterable), defaults, name_space_);
         if (translation->exhausted()) {
             return nullptr;
         }

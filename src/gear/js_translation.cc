@@ -9,8 +9,11 @@ namespace js {
 
 JsTranslation::JsTranslation(an<Host> host,
                              Value iterable,
-                             const CandidateDefaults& defaults)
-    : host_(std::move(host)), defaults_(defaults) {
+                             const CandidateDefaults& defaults,
+                             std::string component_name)
+    : host_(std::move(host)),
+      defaults_(defaults),
+      component_name_(std::move(component_name)) {
     Runtime::Access access(host_->runtime());
     iterator_ = std::make_unique<Iterator>(
         access.context(), host_->runtime()->iterator_atom(), iterable.get());
@@ -22,6 +25,7 @@ bool JsTranslation::Next() {
         return false;
     }
     Runtime::Access access(host_->runtime());
+    Runtime::ComponentScope scope(host_->runtime(), component_name_);
     try {
         Value item;
         if (!iterator_->Next(&item)) {

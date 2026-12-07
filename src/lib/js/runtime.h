@@ -62,11 +62,38 @@ public:
         Runtime* runtime_;
     };
 
+    // Names the component whose code is currently running, so console output
+    // can say where it came from. Scopes nest and restore the previous name.
+    // The caller holds Access.
+    class ComponentScope {
+    public:
+        ComponentScope(Runtime* runtime, std::string name);
+        ~ComponentScope();
+
+        ComponentScope(const ComponentScope&) = delete;
+        ComponentScope& operator=(const ComponentScope&) = delete;
+
+    private:
+        Runtime* runtime_;
+        std::string previous_;
+    };
+
     // Runs a full GC and reports how many bytes the runtime holds afterwards.
     // Used to check that component lifecycles release what they take.
     size_t GarbageCollect();
 
 private:
+    // Console methods differ only in the level they log at.
+    enum class ConsoleLevel { kLog, kInfo, kDebug, kWarn, kError };
+
+    static JSValue ConsoleWrite(JSContext* ctx,
+                                JSValueConst this_value,
+                                int argc,
+                                JSValueConst* argv,
+                                int magic);
+    void InstallConsole();
+    void WriteConsole(ConsoleLevel level, const std::string& text);
+
     static JSModuleDef* ModuleLoader(JSContext* ctx,
                                      const char* name,
                                      void* opaque,
@@ -87,6 +114,7 @@ private:
     std::vector<std::filesystem::path> search_paths_;
     std::map<std::string, Value> modules_;
     Value shared_namespace_;
+    std::string current_component_;
 
     std::recursive_mutex mutex_;
     int access_depth_ = 0;

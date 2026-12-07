@@ -44,6 +44,7 @@ void LogHandlers(JSContext* ctx,
 GearBase::GearBase(const Ticket& ticket, an<Host> host)
     : host_(std::move(host)), component_name_(ticket.name_space) {
     Runtime::Access access(runtime());
+    Runtime::ComponentScope scope(runtime(), component_name_);
     try {
         Load(ticket);
     } catch (const Exception& error) {
@@ -115,6 +116,7 @@ void GearBase::Dispose() {
         return;
     }
     Runtime::Access access(runtime());
+    Runtime::ComponentScope scope(runtime(), component_name_);
     JSContext* ctx = access.context();
     try {
         Value dispose = GetProperty(ctx, handlers_.get(), "dispose");
@@ -132,6 +134,7 @@ bool GearBase::HasHandler(const char* name) const {
     if (!ready()) {
         return false;
     }
+    Runtime::ComponentScope scope(runtime(), component_name_);
     Value handler = GetProperty(context(), handlers_.get(), name);
     return JS_IsFunction(context(), handler.get());
 }
@@ -140,6 +143,7 @@ Value GearBase::CallHandler(const char* name, int argc, JSValueConst* argv) {
     if (!ready()) {
         return {};
     }
+    Runtime::ComponentScope scope(runtime(), component_name_);
     JSContext* ctx = context();
     Value handler = GetProperty(ctx, handlers_.get(), name);
     if (!JS_IsFunction(ctx, handler.get())) {

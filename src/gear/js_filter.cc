@@ -55,7 +55,8 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
         if (iterable.empty()) {
             return translation;
         }
-        return New<JsTranslation>(host_, std::move(iterable), defaults);
+        return New<JsTranslation>(host_, std::move(iterable), defaults,
+                                  name_space_);
     } catch (const Exception& error) {
         LOG(ERROR) << "js: filter '" << name_space_
                    << "' failed: " << error.what() << error.stack();
@@ -64,10 +65,13 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
 }
 
 bool JsFilter::AppliesToSegment(Segment* segment) {
-    if (!ready() || !HasHandler("tagsMatch")) {
+    if (!ready()) {
         return TagsMatch(segment);
     }
     Runtime::Access access(runtime());
+    if (!HasHandler("tagsMatch")) {
+        return TagsMatch(segment);
+    }
     JSContext* ctx = access.context();
     try {
         Value segment_value = SegmentToValue(ctx, *segment);

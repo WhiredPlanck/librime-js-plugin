@@ -217,6 +217,55 @@ TEST_F(GearTest, FallsBackToSharedNamespaceExport) {
     EXPECT_EQ(translation->Peek()->text(), "from rime.js");
 }
 
+TEST_F(GearTest, ConsoleIsAvailableToComponents) {
+    WriteModule("console_translator", R"(
+        export function create() {
+            return {
+                *translate() {
+                    const methods = ["log", "info", "debug", "warn", "error"];
+                    yield {
+                        text: methods
+                            .map((name) => typeof console[name] + ":" + console[name]())
+                            .join(" "),
+                    };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("console_translator"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    // Calling each method must return undefined rather than throw.
+    EXPECT_EQ(translation->Peek()->text(),
+              "function:undefined function:undefined function:undefined "
+              "function:undefined function:undefined");
+}
+
+TEST_F(GearTest, ConsoleSurvivesAwkwardArguments) {
+    WriteModule("console_torture", R"(
+        export function create() {
+            return {
+                *translate() {
+                    const circular = {};
+                    circular.self = circular;
+                    console.log("plain", 1, true, null, undefined);
+                    console.info({ nested: [1, 2] });
+                    console.debug("debug");
+                    console.warn(Symbol("tag"));
+                    console.error(new Error("boom"));
+                    console.log(circular);
+                    console.log({ toJSON() { throw new Error("no json"); } });
+                    yield { text: "survived" };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("console_torture"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "survived");
+}
+
 TEST_F(GearTest, MissingComponentDisablesGear) {
     JsTranslator translator(TicketFor("does_not_exist"), host_);
     EXPECT_FALSE(translator.Query("x", Segment(0, 1)));

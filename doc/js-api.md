@@ -13,6 +13,8 @@ The plugin embeds quickjs-ng with the standard library modules compiled in.
 import * as std from "std";
 ```
 
+A `console` object is always available as a global; see "Logging".
+
 The engine is a compact implementation, not a browser or Node. What is
 deliberately absent:
 
@@ -130,6 +132,36 @@ or as the argument of a factory exported from `rime.js`.
 
 `env` is created per component, so two components never share it. What they do
 share is the JavaScript context itself; see "State and lifetime".
+
+## Logging
+
+`console` is a global and writes to rime's log, not to stdout, so it behaves
+the same under a daemon as in a terminal:
+
+| Method | Log level |
+| --- | --- |
+| `console.debug`, `console.info`, `console.log` | INFO |
+| `console.warn` | WARNING |
+| `console.error` | ERROR |
+
+Arguments are joined with spaces. Strings are shown as they are and other
+values as JSON, so `{ a: 1 }` reads as `{"a":1}`; a value JSON cannot represent
+(a cycle, a `toJSON` that throws) falls back to the value's own string form,
+which for a plain object is `[object Object]`.
+An `Error` prints its message followed by its stack. Each line carries the
+component name, which identifies the source when several components log:
+
+```
+js: 'date_translator': unexpected input "2000-13-01"
+```
+
+Calling a console method returns `undefined`, including for a value that cannot
+be formatted, so logging never breaks the component. It is synchronous and
+writes one log record per call: do not call it from a loop over candidates.
+
+`std.printf` is also available after `import * as std from "std"`, but it
+writes to stdout, which a daemon usually discards. `console` is the channel to
+use.
 
 ## Translators
 

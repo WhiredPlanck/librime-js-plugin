@@ -1,6 +1,7 @@
 #include "lib/js/runtime.h"
 
 #include <quickjs-libc.h>
+#include <rime/common.h>
 
 #include <cstdlib>
 #include <fstream>
@@ -12,6 +13,72 @@ namespace rime {
 namespace js {
 
 namespace {
+
+// Reads a symbol's description without letting a hostile value escape. Symbols
+// cannot be converted with ToString, which throws.
+std::string DescribeSymbol(JSContext* ctx, JSValueConst value) {
+    std::string text = "Symbol(";
+    JSValue description = JS_GetPropertyStr(ctx, value, "description");
+    if (JS_IsException(description)) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    } else if (!JS_IsUndefined(description)) {
+        text += ToString(ctx, description);
+    }
+    JS_FreeValue(ctx, description);
+    text += ')';
+    return text;
+}
+
+// Error.stack holds the call frames only, so the message comes from the error
+// itself and the two are joined.
+std::string DescribeError(JSContext* ctx, JSValueConst value) {
+    std::string text = ToString(ctx, value);
+    JSValue stack = JS_GetPropertyStr(ctx, value, "stack");
+    if (JS_IsException(stack)) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+    } else if (!JS_IsUndefined(stack)) {
+        const std::string frames = ToString(ctx, stack);
+        if (!frames.empty()) {
+            text += '\n';
+            text += frames;
+        }
+    }
+    JS_FreeValue(ctx, stack);
+    return text;
+}
+
+std::string FormatArgument(JSContext* ctx, JSValueConst value) {
+    if (JS_IsError(value)) {
+        return DescribeError(ctx, value);
+    }
+    if (JS_IsSymbol(value)) {
+        return DescribeSymbol(ctx, value);
+    }
+    // An object reads better as JSON than as "[object Object]". Values JSON
+    // cannot represent (a cycle, a BigInt, a throwing toJSON) fall back.
+    if (JS_IsObject(value) && !JS_IsFunction(ctx, value)) {
+        JSValue json = JS_JSONStringify(ctx, value, JS_UNDEFINED, JS_UNDEFINED);
+        if (JS_IsException(json)) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+        } else if (!JS_IsUndefined(json)) {
+            Value text(ctx, json);
+            return ToString(ctx, text.get());
+        } else {
+            JS_FreeValue(ctx, json);
+        }
+    }
+    return ToString(ctx, value);
+}
+
+// console.log must never break the component it is called from, so a value
+// that cannot be shown at all is reported as such instead of throwing.
+std::string FormatArgumentSafely(JSContext* ctx, JSValueConst value) {
+    try {
+        return FormatArgument(ctx, value);
+    } catch (const Exception&) {
+        return "<unprintable value>";
+    }
+}
 
 bool ReadFile(const std::filesystem::path& file, std::string* contents) {
     std::ifstream stream(file, std::ios::binary);
@@ -72,6 +139,7 @@ Runtime::Runtime() {
     }
     js_init_module_std(context_, "std");
     js_init_module_os(context_, "os");
+    InstallConsole();
 
     // The iterator protocol is identified by a well-known symbol; its atom is
     // needed to drive script iterables from C++.
@@ -269,6 +337,77 @@ size_t Runtime::GarbageCollect() {
     JSMemoryUsage usage = {};
     JS_ComputeMemoryUsage(runtime_, &usage);
     return static_cast<size_t>(usage.malloc_size);
+}
+
+Runtime::ComponentScope::ComponentScope(Runtime* runtime, std::string name)
+    : runtime_(runtime), previous_(std::move(runtime->current_component_)) {
+    runtime_->current_component_ = std::move(name);
+}
+
+Runtime::ComponentScope::~ComponentScope() {
+    runtime_->current_component_ = std::move(previous_);
+}
+
+void Runtime::InstallConsole() {
+    static const struct {
+        const char* name;
+        ConsoleLevel level;
+    } kMethods[] = {
+        {"log", ConsoleLevel::kLog},     {"info", ConsoleLevel::kInfo},
+        {"debug", ConsoleLevel::kDebug}, {"warn", ConsoleLevel::kWarn},
+        {"error", ConsoleLevel::kError},
+    };
+
+    JSValue global = JS_GetGlobalObject(context_);
+    JSValue console = JS_NewObject(context_);
+    for (const auto& method : kMethods) {
+        JS_SetPropertyStr(
+            context_, console, method.name,
+            JS_NewCFunctionMagic(context_, &Runtime::ConsoleWrite, method.name,
+                                 1, JS_CFUNC_generic_magic,
+                                 static_cast<int>(method.level)));
+    }
+    JS_SetPropertyStr(context_, global, "console", console);
+    JS_FreeValue(context_, global);
+}
+
+JSValue Runtime::ConsoleWrite(JSContext* ctx,
+                              JSValueConst /*this_value*/,
+                              int argc,
+                              JSValueConst* argv,
+                              int magic) {
+    return Guard(ctx, [&]() -> JSValue {
+        auto* self =
+            static_cast<Runtime*>(JS_GetRuntimeOpaque(JS_GetRuntime(ctx)));
+        std::string text;
+        for (int i = 0; i < argc; ++i) {
+            if (i) {
+                text += ' ';
+            }
+            text += FormatArgumentSafely(ctx, argv[i]);
+        }
+        self->WriteConsole(static_cast<ConsoleLevel>(magic), text);
+        return JS_UNDEFINED;
+    });
+}
+
+void Runtime::WriteConsole(ConsoleLevel level, const std::string& text) {
+    std::string line = "js: ";
+    if (!current_component_.empty()) {
+        line += "'" + current_component_ + "': ";
+    }
+    line += text;
+    switch (level) {
+        case ConsoleLevel::kError:
+            LOG(ERROR) << line;
+            break;
+        case ConsoleLevel::kWarn:
+            LOG(WARNING) << line;
+            break;
+        default:
+            LOG(INFO) << line;
+            break;
+    }
 }
 
 }  // namespace js

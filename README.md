@@ -84,4 +84,5 @@ code.
 
 The embedded engine has no `Intl` (an explicit decision upstream), no
 `Temporal` and no `structuredClone`, and the host does not provide a timer or a
-`Symbol.dispose` protocol. `doc/js-api.md` lists what to use instead.
+`Symbol.dispose` protocol. `console.*` is available and writes to rime's log.
+`doc/js-api.md` lists what to use instead.
