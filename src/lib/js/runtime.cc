@@ -14,27 +14,14 @@ namespace js {
 
 namespace {
 
-// Reads a symbol's description without letting a hostile value escape. Symbols
-// cannot be converted with ToString, which throws.
-std::string DescribeSymbol(JSContext* ctx, JSValueConst value) {
-    std::string text = "Symbol(";
-    JSValue description = JS_GetPropertyStr(ctx, value, "description");
-    if (JS_IsException(description)) {
-        JS_FreeValue(ctx, JS_GetException(ctx));
-    } else if (!JS_IsUndefined(description)) {
-        text += ToString(ctx, description);
-    }
-    JS_FreeValue(ctx, description);
-    text += ')';
-    return text;
-}
-
 // Error.stack holds the call frames only, so the message comes from the error
 // itself and the two are joined.
 std::string DescribeError(JSContext* ctx, JSValueConst value) {
     std::string text = ToString(ctx, value);
     JSValue stack = JS_GetPropertyStr(ctx, value, "stack");
     if (JS_IsException(stack)) {
+        // Leave no pending exception behind: quickjs treats an unconsumed one
+        // as a broken context.
         JS_FreeValue(ctx, JS_GetException(ctx));
     } else if (!JS_IsUndefined(stack)) {
         const std::string frames = ToString(ctx, stack);
@@ -51,12 +38,10 @@ std::string FormatArgument(JSContext* ctx, JSValueConst value) {
     if (JS_IsError(value)) {
         return DescribeError(ctx, value);
     }
-    if (JS_IsSymbol(value)) {
-        return DescribeSymbol(ctx, value);
-    }
     // An object reads better as JSON than as "[object Object]". Values JSON
-    // cannot represent (a cycle, a BigInt, a throwing toJSON) fall back.
-    if (JS_IsObject(value) && !JS_IsFunction(ctx, value)) {
+    // cannot represent (a cycle, a BigInt, a throwing toJSON) fall back to the
+    // value's own string form.
+    if (JS_IsObject(value)) {
         JSValue json = JS_JSONStringify(ctx, value, JS_UNDEFINED, JS_UNDEFINED);
         if (JS_IsException(json)) {
             JS_FreeValue(ctx, JS_GetException(ctx));
@@ -70,8 +55,9 @@ std::string FormatArgument(JSContext* ctx, JSValueConst value) {
     return ToString(ctx, value);
 }
 
-// console.log must never break the component it is called from, so a value
-// that cannot be shown at all is reported as such instead of throwing.
+// A value that still cannot be shown (a Symbol, a BigInt inside JSON, a
+// hostile toString) is reported rather than thrown: logging is for debugging
+// and must never be the thing that breaks a component.
 std::string FormatArgumentSafely(JSContext* ctx, JSValueConst value) {
     try {
         return FormatArgument(ctx, value);

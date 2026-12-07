@@ -20,30 +20,23 @@ namespace {
 
 #ifdef RIME_ENABLE_LOGGING
 
-// The newest log file the current test process wrote. rime names log files
-// after the app, timestamp and pid, and the gear tests set the app name to
-// "rime.js.test"; the newest such file is therefore this run's.
+// The newest log file this test process wrote; rime names log files after the
+// app, timestamp and pid, and the gear tests use the app name "rime.js.test".
 std::filesystem::path NewestInfoLog() {
     std::filesystem::path newest;
     std::filesystem::file_time_type newest_time{};
     for (const auto& directory : GetLoggingDirectories()) {
         std::error_code error;
-        for (std::filesystem::directory_iterator it(directory, error), end;
-             !error && it != end; it.increment(error)) {
-            const std::string name = it->path().filename().string();
-            const std::string suffix = ".INFO.log";
+        for (const auto& entry :
+             std::filesystem::directory_iterator(directory, error)) {
+            const std::string name = entry.path().filename().string();
             if (name.rfind("rime.js.test.", 0) != 0 ||
-                name.size() <= suffix.size() ||
-                name.compare(name.size() - suffix.size(), suffix.size(),
-                             suffix) != 0) {
+                name.find(".INFO.log") == std::string::npos) {
                 continue;
             }
-            const auto time = last_write_time(it->path(), error);
-            if (error) {
-                continue;
-            }
-            if (newest.empty() || time > newest_time) {
-                newest = it->path();
+            const auto time = entry.last_write_time(error);
+            if (!error && (newest.empty() || time > newest_time)) {
+                newest = entry.path();
                 newest_time = time;
             }
         }
@@ -262,17 +255,25 @@ TEST_F(GearTest, FallsBackToSharedNamespaceExport) {
     EXPECT_EQ(translation->Peek()->text(), "from rime.js");
 }
 
-TEST_F(GearTest, ConsoleIsAvailableToComponents) {
+TEST_F(GearTest, ConsoleIsSafeToCall) {
     WriteModule("console_translator", R"(
         export function create() {
             return {
                 *translate() {
                     const methods = ["log", "info", "debug", "warn", "error"];
-                    yield {
-                        text: methods
-                            .map((name) => typeof console[name] + ":" + console[name]())
-                            .join(" "),
-                    };
+                    const returned = methods.map(
+                        (name) => typeof console[name] + ":" + console[name]());
+                    // Values that a plain formatter would choke on must not
+                    // escape as an exception either.
+                    const circular = {};
+                    circular.self = circular;
+                    console.log("plain", 1, true, null, undefined);
+                    console.info({ nested: [1, 2] });
+                    console.warn(Symbol("tag"));
+                    console.error(new Error("boom"));
+                    console.log(circular);
+                    console.log({ toJSON() { throw new Error("no json"); } });
+                    yield { text: returned.join(" ") };
                 },
             };
         })");
@@ -280,35 +281,9 @@ TEST_F(GearTest, ConsoleIsAvailableToComponents) {
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
-    // Calling each method must return undefined rather than throw.
     EXPECT_EQ(translation->Peek()->text(),
               "function:undefined function:undefined function:undefined "
               "function:undefined function:undefined");
-}
-
-TEST_F(GearTest, ConsoleSurvivesAwkwardArguments) {
-    WriteModule("console_torture", R"(
-        export function create() {
-            return {
-                *translate() {
-                    const circular = {};
-                    circular.self = circular;
-                    console.log("plain", 1, true, null, undefined);
-                    console.info({ nested: [1, 2] });
-                    console.debug("debug");
-                    console.warn(Symbol("tag"));
-                    console.error(new Error("boom"));
-                    console.log(circular);
-                    console.log({ toJSON() { throw new Error("no json"); } });
-                    yield { text: "survived" };
-                },
-            };
-        })");
-    JsTranslator translator(TicketFor("console_torture"), host_);
-    an<Translation> translation = translator.Query("x", Segment(0, 1));
-    ASSERT_TRUE(translation);
-    ASSERT_TRUE(translation->Peek());
-    EXPECT_EQ(translation->Peek()->text(), "survived");
 }
 
 TEST_F(GearTest, ConsoleOutputReachesTheLog) {

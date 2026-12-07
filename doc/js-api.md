@@ -147,9 +147,10 @@ the same under a daemon as in a terminal:
 Arguments are joined with spaces. Strings are shown as they are and other
 values as JSON, so `{ a: 1 }` reads as `{"a":1}`; a value JSON cannot represent
 (a cycle, a `toJSON` that throws) falls back to the value's own string form,
-which for a plain object is `[object Object]`.
-An `Error` prints its message followed by its stack. Each line carries the
-component name, which identifies the source when several components log:
+which for a plain object is `[object Object]`. A value with no string form at
+all, such as a `Symbol`, prints as `<unprintable value>`. An `Error` prints its
+message followed by its stack. Each line carries the component name, which
+identifies the source when several components log:
 
 ```
 js: 'date_translator': unexpected input "2000-13-01"
