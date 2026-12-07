@@ -69,6 +69,9 @@ engine inside it; nothing else has to be installed.
 On Windows, build with `-DBUILD_MERGED_PLUGINS=ON -DENABLE_EXTERNAL_PLUGINS=OFF`
 instead. Rime cannot load external plugin libraries on Windows yet, so the
 plugin is compiled into `rime.dll` and there is no separate file to install.
+That mode also means a plugin test has to link the plugin's objects against
+`rime.lib`, which is what `doc/windows-abi.md` is about; it records the
+symbols rime does not export and what this plugin does instead.
 
 ## Installing
 
