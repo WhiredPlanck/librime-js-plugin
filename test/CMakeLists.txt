@@ -16,6 +16,7 @@ if(TARGET rime-quickjs-objs AND rime_library)
   add_executable(rime-quickjs-gear-test
     gear_test.cc
     gear_api_test.cc
+    module_test.cc
     sample_test.cc
     gear_test_main.cc)
   target_link_libraries(rime-quickjs-gear-test

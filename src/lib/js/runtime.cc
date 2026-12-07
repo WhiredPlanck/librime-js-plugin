@@ -263,5 +263,13 @@ Runtime::Access::~Access() {
     runtime_->mutex_.unlock();
 }
 
+size_t Runtime::GarbageCollect() {
+    Access access(this);
+    JS_RunGC(runtime_);
+    JSMemoryUsage usage = {};
+    JS_ComputeMemoryUsage(runtime_, &usage);
+    return static_cast<size_t>(usage.malloc_size);
+}
+
 }  // namespace js
 }  // namespace rime

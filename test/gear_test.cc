@@ -256,6 +256,88 @@ TEST_F(GearTest, ModuleImportsRelativeSibling) {
     EXPECT_EQ(translation->Peek()->text(), "from helper");
 }
 
+TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {
+    WriteModule("leak_translator", R"(
+        export function create() {
+            return {
+                *translate() {
+                    for (let i = 0; i < 3; ++i) yield { text: "c" + i };
+                },
+            };
+        })");
+    WriteModule("leak_filter", R"(
+        export function create() {
+            return {
+                tagsMatch(segment) { return segment.tags.includes("abc"); },
+                *filter(translation) {
+                    for (const candidate of translation) yield candidate;
+                },
+            };
+        })");
+    WriteModule("leak_processor", R"(
+        export function create(env) {
+            return {
+                process(key) {
+                    return env.context.getOption("no_such_option")
+                               ? "accepted" : "noop";
+                },
+            };
+        })");
+    WriteModule("leak_segmentor", R"(
+        export function create() {
+            return {
+                segment(segmentation) {
+                    if (!segmentation.input.length) return;
+                    return { segments: [{ start: 0, end: 1 }] };
+                },
+            };
+        })");
+
+    auto drain = [](an<Translation> translation) {
+        while (translation && !translation->exhausted()) {
+            translation->Peek();
+            translation->Next();
+        }
+    };
+
+    auto cycle = [&] {
+        QuickJSTranslator translator(TicketFor("leak_translator"), host_);
+        drain(translator.Query("x", Segment(0, 1)));
+
+        QuickJSFilter filter(TicketFor("leak_filter"), host_);
+        Segment segment(0, 1);
+        segment.tags.insert("abc");
+        CandidateList candidates;
+        auto source = New<FifoTranslation>();
+        source->Append(New<SimpleCandidate>("abc", 0, 1, "a"));
+        source->Append(New<SimpleCandidate>("abc", 0, 1, "bc"));
+        drain(filter.Apply(source, &candidates));
+
+        QuickJSProcessor processor(TicketFor("leak_processor"), host_);
+        processor.ProcessKeyEvent(KeyEvent("F4"));
+
+        QuickJSSegmentor segmentor(TicketFor("leak_segmentor"), host_);
+        Segmentation segmentation;
+        segmentation.Reset("2026-01-01");
+        segmentor.Proceed(&segmentation);
+    };
+
+    // The first pass loads the modules and registers what they touch; measure
+    // from there so one-time allocations are not mistaken for a leak.
+    cycle();
+    const size_t baseline = host_->runtime()->GarbageCollect();
+    for (int i = 0; i < 100; ++i) {
+        cycle();
+    }
+    const size_t after = host_->runtime()->GarbageCollect();
+
+    // Every value a component creates must be released when it is destroyed.
+    // The slack covers atom and shape caches, which the engine keeps.
+    EXPECT_LT(after, baseline + 32 * 1024)
+        << "heap grew from " << baseline << " to " << after << " bytes over "
+        << "100 component lifecycles";
+}
+
 TEST_F(GearTest, ModuleCanImportLibcModules) {
     WriteModule("uses_std", R"(
         import * as std from "std";

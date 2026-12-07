@@ -62,6 +62,10 @@ public:
         Runtime* runtime_;
     };
 
+    // Runs a full GC and reports how many bytes the runtime holds afterwards.
+    // Used to check that component lifecycles release what they take.
+    size_t GarbageCollect();
+
 private:
     static JSModuleDef* ModuleLoader(JSContext* ctx,
                                      const char* name,
