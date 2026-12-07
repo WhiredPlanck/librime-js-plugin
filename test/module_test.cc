@@ -10,7 +10,6 @@
 #include <rime/ticket.h>
 #include <rime/translation.h>
 #include <rime/translator.h>
-#include <rime_api.h>
 
 #include <filesystem>
 #include <fstream>
@@ -22,20 +21,10 @@ using namespace rime;
 class JsModuleTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        // The module is registered by the library's static initialiser. In a
-        // merged build the process environment already loaded it; otherwise
-        // this test loads it through the C API, which needs nothing rime does
-        // not export.
-        module_ = RimeFindModule("js");
-        ASSERT_TRUE(module_) << "the plugin did not register its module";
-        owned_ = Registry::instance().Find("js_translator") == nullptr;
-        if (owned_) {
-            ASSERT_TRUE(module_->initialize) << "the module has no initializer";
-            module_->initialize();
-        }
-
-        // The module resolves component names under the user data directory,
-        // which the test environment points at a scratch location.
+        // Nothing here loads the module: the host does that before any test
+        // runs. A merged build lists it in the default modules, a separate
+        // build finds the plugin library, so the test only uses what the
+        // registry already holds.
         js_dir_ = Service::instance().deployer().user_data_dir / "js";
         std::error_code error;
         std::filesystem::create_directories(js_dir_, error);
@@ -50,19 +39,11 @@ protected:
 
     void TearDown() override {
         engine_.reset();
-        // Drops the module's runtime; components hold their own reference, so
-        // this cannot pull it out from under a live component. Only unload it
-        // when this test was the one that loaded it.
-        if (owned_ && module_ && module_->finalize) {
-            module_->finalize();
-        }
         std::error_code error;
         std::filesystem::remove_all(js_dir_, error);
     }
 
     std::filesystem::path js_dir_;
-    RimeModule* module_ = nullptr;
-    bool owned_ = false;
     the<Engine> engine_;
 };
 
@@ -70,7 +51,8 @@ TEST_F(JsModuleTest, RegistersAllComponentTypes) {
     for (const char* name :
          {"js_translator", "js_filter", "js_processor", "js_segmentor"}) {
         EXPECT_TRUE(Registry::instance().Find(name) != nullptr)
-            << "component not registered: " << name;
+            << "component not registered: " << name
+            << " (was the module loaded?)";
     }
 }
 
