@@ -466,9 +466,25 @@ TEST_F(GearTest, TwoSpellingsOfOneModuleShareAnInstance) {
     Value namespace_value =
         host_->runtime()->EvaluateModule(directory_ / "lib" / "both.js");
     ASSERT_FALSE(namespace_value.empty());
-    Value same =
-        GetProperty(host_->runtime()->context(), namespace_value.get(), "same");
-    EXPECT_TRUE(ToBool(host_->runtime()->context(), same.get()));
+    JSContext* ctx = host_->runtime()->context();
+    Value same = GetProperty(ctx, namespace_value.get(), "same");
+    EXPECT_TRUE(ToBool(ctx, same.get()));
+
+    // The same goes for the module the host evaluates: two spellings of its
+    // file, one of them with "..", must yield the cached namespace rather than
+    // load the file a second time. The samples rely on this, because their
+    // directory is a compile-time path containing "..".
+    const std::filesystem::path roundabout =
+        directory_ / "lib" / "sub" / ".." / "both.js";
+    Value again = host_->runtime()->EvaluateModule(roundabout);
+    Value same_value = GetProperty(ctx, namespace_value.get(), "same");
+    Value same_again = GetProperty(ctx, again.get(), "same");
+    EXPECT_TRUE(ToBool(ctx, same_value.get()));
+    EXPECT_TRUE(ToBool(ctx, same_again.get()));
+    // A counter would prove the body ran once; the equality of namespaces does
+    // the same job, since a second evaluation produces a second namespace.
+    EXPECT_TRUE(JS_VALUE_GET_PTR(namespace_value.get()) ==
+                JS_VALUE_GET_PTR(again.get()));
 }
 
 TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {

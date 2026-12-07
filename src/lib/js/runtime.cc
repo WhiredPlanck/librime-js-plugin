@@ -91,6 +91,18 @@ bool ReadFile(const std::filesystem::path& file, std::string* contents) {
     return true;
 }
 
+// Reduces a path to the one name a file has. The lexical step collapses "."
+// and ".." the same way everywhere, which weakly_canonical does not do
+// reliably on every platform when the path does not exist yet; the canonical
+// step then resolves symbolic links where it can.
+std::filesystem::path CanonicalPath(const std::filesystem::path& path) {
+    const std::filesystem::path normalized = path.lexically_normal();
+    std::error_code error;
+    const std::filesystem::path canonical =
+        std::filesystem::weakly_canonical(normalized, error);
+    return error ? normalized : canonical;
+}
+
 // Defaults keep the plugin's behaviour unchanged; both knobs only take effect
 // when the matching environment variable is set.
 std::chrono::milliseconds TimeoutFromEnvironment() {
@@ -185,7 +197,7 @@ std::filesystem::path Runtime::Resolve(const std::string& specifier) const {
                                specifier.rfind("../", 0) == 0;
     if (explicit_path) {
         return std::filesystem::is_regular_file(given, error)
-                   ? std::filesystem::weakly_canonical(given, error)
+                   ? CanonicalPath(given)
                    : std::filesystem::path();
     }
 
@@ -197,7 +209,7 @@ std::filesystem::path Runtime::Resolve(const std::string& specifier) const {
         };
         for (const auto& candidate : candidates) {
             if (std::filesystem::is_regular_file(candidate, error)) {
-                return std::filesystem::weakly_canonical(candidate, error);
+                return CanonicalPath(candidate);
             }
         }
     }
@@ -227,12 +239,8 @@ char* Runtime::NormalizeModule(JSContext* ctx,
         return js_strdup(ctx, name);
     }
     const std::filesystem::path joined =
-        std::filesystem::path(base).parent_path() / name;
-    std::error_code error;
-    const std::filesystem::path canonical =
-        std::filesystem::weakly_canonical(joined, error);
-    const std::string text = (error ? joined : canonical).generic_string();
-    return js_strdup(ctx, text.c_str());
+        CanonicalPath(std::filesystem::path(base).parent_path() / name);
+    return js_strdup(ctx, joined.generic_string().c_str());
 }
 
 JSModuleDef* Runtime::LoadModule(JSContext* ctx, const char* name) {
@@ -288,14 +296,17 @@ void Runtime::ConsumeResult(JSContext* ctx, JSValue result) {
 
 Value Runtime::EvaluateModule(const std::filesystem::path& file) {
     Access access(this);
-    const std::string key = file.string();
+    // The canonical path is the module's name, so a file evaluated from one
+    // spelling is the same module when another spelling imports it.
+    const std::filesystem::path canonical = CanonicalPath(file);
+    const std::string key = canonical.string();
     auto cached = modules_.find(key);
     if (cached != modules_.end()) {
         return Value::Borrow(context_, cached->second.borrow());
     }
 
     std::string source;
-    if (!ReadFile(file, &source)) {
+    if (!ReadFile(canonical, &source)) {
         throw Exception("could not read module '" + key + "'", "");
     }
     JSValue module = CompileModule(context_, source, key);
