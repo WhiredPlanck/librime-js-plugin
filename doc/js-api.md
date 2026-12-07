@@ -442,6 +442,12 @@ session. Two consequences:
 - **Components live as long as the engine that created them.** They are
   destroyed on reload or shutdown, which is when `dispose()` runs.
 
+For the same reason, an `engine` (and the `context` and `schema` reached
+through it) is only valid while its component is alive. Keep the one you were
+given in your closure; do not store it in module-level state for a later
+component to use, because the native engine behind it may already be destroyed
+and such a call reads freed memory instead of failing cleanly.
+
 Calls into JavaScript are serialised by the host, and the engine's stack limit
 is refreshed on every entry, so a script may call back into the engine (for
 example `context.commit()`) without corrupting state.
