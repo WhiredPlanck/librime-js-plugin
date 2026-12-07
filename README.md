@@ -66,6 +66,18 @@ cmake --build build
 The result is `build/lib/rime-plugins/librime-js.so`, with the JavaScript
 engine inside it; nothing else has to be installed.
 
+## Installing
+
+`cmake --install build` copies the plugin to `<libdir>/rime-plugins/`, the
+directory rime scans for plugins at startup. To update an installed copy,
+replace the file and restart the input method; scripts under
+`<user data>/js/` are read at deploy time and need no reinstall.
+
+The file name and the module name have to agree: `librime-js.so` provides the
+module `js`, and rime derives the module name from the file stem. An old
+`librime-quickjs.so` left in that directory registers a second, stale module,
+so remove it when upgrading.
+
 ## Tests
 
 The tests run as part of the host project's ctest run:
