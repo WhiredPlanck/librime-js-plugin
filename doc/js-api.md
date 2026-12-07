@@ -464,3 +464,8 @@ default:
 | --- | --- |
 | `RIME_JS_TIMEOUT_MS` | aborts a call into JavaScript after this long |
 | `RIME_JS_MEMORY_MB` | caps the runtime's heap |
+
+Both are read once, when the runtime is created, and each must be a whole
+positive integer. Anything else, including a negative value or a unit suffix,
+is reported at WARNING and ignored, so a typo leaves the bound off with a line
+in the log rather than silently changing what it means.
