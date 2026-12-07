@@ -1,12 +1,87 @@
-# librime-quickjs: Extending [RIME](https://rime.im) with JavaScript scripts
-> Powered by [QuickJS](https://bellard.org/quickjs)
+# librime-quickjs: extending [RIME](https://rime.im) with JavaScript
 
 ![Build status](https://github.com/WhiredPlanck/librime-quickjs/actions/workflows/ci.yml/badge.svg)
 
-Features
-===
- - Supports extending RIME processors, segmentors, translators and filters
- - [WIP] Provides high-level programming model for translators and filters
- - Loaded dynamically as a librime plugin
+A librime plugin that lets a schema extend the engine with JavaScript. It
+supplies the same four component types as librime-lua, but the script contract
+is ES modules and plain data rather than a mirrored C++ API:
 
-See [Wiki](https://github.com/WhiredPlanck/librime-quickjs/wiki) for more infomations.
+```js
+// js/date_translator.js
+import { isoDate } from "./utils/date.js";
+
+export function create() {
+    return {
+        *translate(input, segment) {
+            if (input !== "date") return;
+            yield { text: isoDate() };
+        },
+    };
+}
+```
+
+```yaml
+# *.custom.yaml
+patch:
+  engine/translators:
+    - qjs_translator@date_translator
+```
+
+## Component types
+
+| Type | Handler | Purpose |
+| --- | --- | --- |
+| `qjs_translator` | `translate(input, segment)` | produces candidates |
+| `qjs_filter` | `filter(translation, candidates)` | rewrites candidates lazily |
+| `qjs_processor` | `process(key)` | handles raw key events |
+| `qjs_segmentor` | `segment(segmentation)` | recognises segments |
+
+The name after `@` is the module name, resolved under `<user data>/js/` and
+then `<shared data>/js/`. `rime.js` can still hold several components as named
+exports.
+
+The full contract — `env`, the four handlers, the data objects, the `rime`
+module and its `Context` / `Config` / `Schema` / `Engine` bindings, error
+behaviour and lifetime rules — is in [doc/js-api.md](doc/js-api.md). Runnable
+examples are in [sample/](sample/).
+
+## Requirements
+
+- librime with `ENABLE_EXTERNAL_PLUGINS=ON`
+- quickjs-ng, bundled as a submodule and linked statically into the plugin
+- CMake 3.10 or newer
+
+## Building
+
+The plugin is built as part of a librime tree:
+
+```bash
+git clone --recurse-submodules https://github.com/WhiredPlanck/librime-quickjs
+ln -s "$(pwd)/librime-quickjs" /path/to/librime/plugins/js-plugin
+cd /path/to/librime
+cmake -B build -DENABLE_EXTERNAL_PLUGINS=ON
+cmake --build build
+```
+
+The result is `build/lib/rime-plugins/librime-quickjs.so`, with the JavaScript
+engine inside it; nothing else has to be installed.
+
+## Tests
+
+The tests run as part of the host project's ctest run:
+
+```bash
+cmake -B build -DENABLE_EXTERNAL_PLUGINS=ON -DBUILD_TEST=ON
+cmake --build build
+ctest --test-dir build -R rime-quickjs
+```
+
+They cover the runtime, the four components against a real engine, and the
+shipped samples, so the documentation and the samples stay in step with the
+code.
+
+## Not available
+
+The embedded engine has no `Intl` (an explicit decision upstream), no
+`Temporal` and no `structuredClone`, and the host does not provide a timer or a
+`Symbol.dispose` protocol. `doc/js-api.md` lists what to use instead.

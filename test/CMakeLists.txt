@@ -16,6 +16,7 @@ if(TARGET rime-quickjs-objs AND rime_library)
   add_executable(rime-quickjs-gear-test
     gear_test.cc
     gear_api_test.cc
+    sample_test.cc
     gear_test_main.cc)
   target_link_libraries(rime-quickjs-gear-test
     PRIVATE
@@ -25,6 +26,10 @@ if(TARGET rime-quickjs-objs AND rime_library)
     GTest::gtest)
   target_include_directories(rime-quickjs-gear-test
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+  # The sample tests read the shipped samples in place.
+  target_compile_definitions(rime-quickjs-gear-test
+    PRIVATE
+    RIME_QUICKJS_SAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../sample")
   if(BUILD_SHARED_LIBS)
     target_compile_definitions(rime-quickjs-gear-test PRIVATE RIME_IMPORTS)
   endif()

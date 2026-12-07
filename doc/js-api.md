@@ -1,0 +1,345 @@
+# JavaScript component API
+
+A JavaScript component is an ES module that rime loads when a schema names it.
+This document is the contract: what the host passes in, what it expects back,
+and what a script can rely on.
+
+## Runtime baseline
+
+The plugin embeds quickjs-ng with the standard library modules compiled in.
+`std` and `os` are registered, and are imported rather than globals:
+
+```js
+import * as std from "std";
+```
+
+The engine is a compact implementation, not a browser or Node. What is
+deliberately absent:
+
+| Feature | Consequence |
+| --- | --- |
+| `Intl` | No locale-aware formatting. Use `Date` plus your own helpers. |
+| `Temporal` | Not available yet; `Date` is the only date type. |
+| `structuredClone` | Deep-copy with `JSON.parse(JSON.stringify(value))`. |
+| `Symbol.dispose` | Dispose with a plain `dispose()` method. |
+| `AbortController` | Cancellation is not observable from a script. |
+
+Modules, classes, generators, `async` functions, `Promise`, `WeakRef` and
+`FinalizationRegistry` are all supported by the language. The host, however,
+never drains the engine's job queue and never awaits a handler result, so a
+`Promise` returned from a handler is not resolved and `async` handlers do not
+work. Write handlers as synchronous functions or generators.
+
+## Loading a component
+
+The component's name comes from the schema, e.g. `qjs_translator@date_translator`
+names `date_translator`. That name is resolved in this order:
+
+1. An absolute path, `./path` or `../path`, used as is.
+2. `<user data>/js/<name>`
+3. `<user data>/js/<name>.js`
+4. `<user data>/js/<name>/index.js`
+5. The same three forms under `<shared data>/js/`.
+6. If nothing matches, the export called `<name>` in `rime.js`, taken from the
+   user data directory first and then the shared one.
+
+The module then provides the handlers in one of three shapes:
+
+```js
+// 1. Factory: the closure is the component's instance state.
+export function create(env) {
+  const cache = new Map();
+  return {
+    translate(input, segment) { /* ... */ },
+    dispose() { cache.clear(); },
+  };
+}
+
+// 2. Bare exports, for stateless components.
+export function translate(input, segment) { /* ... */ }
+
+// 3. Legacy single-file shape, in rime.js only: the export is either a
+//    factory or, if it is an object, the handlers themselves.
+export function date_translator(env) {
+  return { translate(input, segment) { /* ... */ } };
+}
+```
+
+If the module exports `create`, it is called with `env` and its return value is
+the handler object; otherwise the module namespace itself is the handler
+object. In the legacy `rime.js` case the named export may also be a function,
+which is then called with `env`.
+
+A component that fails to load, or whose `create` throws, is disabled: every
+call falls back to the neutral behaviour described below. The error, with its
+script stack, is logged once at that point.
+
+### `dispose()`
+
+Called once when the component is destroyed (engine reload, schema change,
+plugin shutdown). It must be idempotent, and it must not throw; a throw is
+logged and swallowed so teardown always completes. Nothing in the host calls
+into the component afterwards.
+
+Since the engine has no `using` support, `dispose()` is a method, not
+`Symbol.dispose`. If a future engine adds the symbol, a component that defines
+`[Symbol.dispose]` instead of `dispose` will not currently be honoured.
+
+## `env`
+
+Every component receives an object of this shape, either through `create(env)`
+or as the first argument of the legacy factory.
+
+```js
+{
+  nameSpace: "date_translator",  // the name from the schema
+  engine: Engine,                // see "rime module"
+  context: Context,              // equal to engine.context
+  schema: Schema,                // equal to engine.schema
+}
+```
+
+`env` is created per component, so two components never share it. What they do
+share is the JavaScript context itself; see "State and lifetime".
+
+## Translators
+
+```js
+export function create(env) {
+  return {
+    *translate(input, segment) {
+      if (input !== "date") return;
+      yield { text: "2026-01-01", comment: "date" };
+    },
+  };
+}
+```
+
+- `input` is the text of the segment being translated.
+- `segment` is a `SegmentInfo` (see "Data objects").
+- The return value is any iterable of `CandidateSpec` or plain strings. It is
+  consumed lazily, one candidate at a time, so a generator is the natural
+  shape and a large result set is never materialised.
+- Returning `undefined`, or yielding nothing, means "no candidates"; the next
+  translator gets its turn.
+
+`start` and `end` on a candidate default to the segment's own range, and `type`
+defaults to the component's name space, so the common case needs only `text`.
+
+## Filters
+
+```js
+export function create(env) {
+  return {
+    tagsMatch(segment) {
+      return segment.tags.includes("abc");
+    },
+    *filter(translation, candidates) {
+      for (const candidate of translation) {
+        if (candidate.text.length > 1) yield candidate;
+      }
+    },
+  };
+}
+```
+
+- `tagsMatch(segment)` is optional. Without it the filter applies to every
+  segment, which is also what the schema's `tags`/`option` conditions decide
+  before the handler is asked.
+- `filter(translation, candidates)` receives the upstream translation as a
+  lazy iterable produced by `for (const candidate of translation)`. It is
+  single-pass: read it once.
+- `candidates` is a read-only snapshot array of the candidates materialised so
+  far. Mutating it changes nothing.
+- The return value is again an iterable of `CandidateSpec` or strings. Items
+  that came from the upstream translation can be yielded back unchanged.
+- If `filter` is missing or throws, the upstream translation passes through
+  untouched.
+- Yielding nothing is a legitimate result: the filter drops every candidate.
+
+## Processors
+
+```js
+export function create(env) {
+  return {
+    process(key) {
+      if (key.repr !== "F4") return "noop";
+      const on = !env.context.getOption("simplified");
+      env.context.setOption("simplified", on);
+      return "accepted";
+    },
+  };
+}
+```
+
+- `key` is a `KeyInfo`.
+- The result is one of `"accepted"` (the key is consumed), `"rejected"` (it
+  goes back to the system) or `"noop"` (later processors may handle it).
+- Anything else, including `undefined`, is a script error: it is logged and
+  treated as `"noop"`. The string form is deliberate — a misspelled result is
+  loud instead of silently changing behaviour.
+
+## Segmentors
+
+```js
+export function create() {
+  return {
+    segment(segmentation) {
+      const match = /^\d{4}-\d{2}-\d{2}/.exec(segmentation.input);
+      if (!match) return;
+      return {
+        segments: [{ start: 0, end: match[0].length, tags: ["date"] }],
+      };
+    },
+  };
+}
+```
+
+- `segmentation` is a `SegmentationInfo`: the input and the segments found so
+  far.
+- Returning `undefined` means "nothing to say".
+- Returning an object adds its `segments`. Each entry is a `SegmentSpec`;
+  `start` defaults to the current start position, `end` to `start`.
+- The host rewinds the segmentation to each segment's `start` before adding it,
+  which is what the built-in matchers do. `forward()` and `trim()` are never
+  needed in a script.
+- `stop: true` (or returning `false`) ends the segmentor chain for this round;
+  later segmentors do not see it. Note that rime stops as soon as the segment
+  boundary advances, so most segmentors never need this.
+
+## Data objects
+
+All of these are plain objects built for the duration of the call. Writing to
+them has no effect on the composition; use the `Context` methods for that.
+
+```js
+SegmentInfo = {
+  start, end, length,           // numbers
+  tags,                         // string[]
+  status,                       // "void" | "guess" | "selected" | "confirmed"
+  selectedIndex,
+  prompt,
+}
+
+SegmentationInfo = {
+  input,                        // whole composition input
+  segments,                     // SegmentInfo[]
+  currentStart, currentEnd,
+}
+
+CandidateSpec = {
+  text,                         // required unless the item is a plain string
+  comment, preedit,
+  quality,                      // number, higher sorts first
+  type, start, end,
+}
+
+KeyInfo = {
+  repr,                         // e.g. "F4", "Shift+space"
+  keycode, modifier,            // raw values from rime
+  shift, ctrl, alt, caps, super, release,   // booleans
+}
+```
+
+A `CandidateSpec` handed to a script carries all fields. The host fills `start`,
+`end` and `type` for any field the script omits on the way back.
+
+## `rime` module
+
+```js
+import { Context, Config, Schema, Engine } from "rime";
+```
+
+The constructors exist so `instanceof` works; none of these types can be built
+from a script, because the host owns every instance.
+
+### `Schema`
+
+Own properties, read when the wrapper is created:
+
+| Property | Type |
+| --- | --- |
+| `schemaId`, `schemaName`, `selectKeys` | string |
+| `pageSize` | number |
+| `config` | `Config` |
+
+### `Config`
+
+`path` is a slash-separated path such as `"menu/page_size"`. Getters return
+`undefined` when the path is absent, so "missing" stays distinguishable from a
+default value.
+
+| Method | Result |
+| --- | --- |
+| `getBool(path)`, `getInt(path)`, `getDouble(path)`, `getString(path)` | value or `undefined` |
+| `getListSize(path)` | number |
+| `isNull(path)`, `isValue(path)`, `isList(path)`, `isMap(path)` | boolean |
+| `setBool(path, v)`, `setInt(path, v)`, `setDouble(path, v)`, `setString(path, v)` | boolean |
+
+The setters change the loaded config in memory. Writing it back to disk is not
+exposed, deliberately: a script must not be able to overwrite a user's files.
+
+### `Context`
+
+| Method | Result |
+| --- | --- |
+| `commit()` | boolean |
+| `getCommitText()` | string |
+| `isComposing()`, `hasMenu()` | boolean |
+| `getPreedit()` | `{ text, caretPos, selStart, selEnd }` |
+| `getSelectedCandidate()` | `CandidateSpec` or `null` |
+| `pushInput(text)`, `popInput(count = 1)`, `deleteInput(count = 1)` | boolean |
+| `clear()` | nothing |
+| `select(index)`, `highlight(index)` | boolean |
+| `confirmCurrentSelection()`, `deleteCurrentSelection()`, `reopenPreviousSelection()` | boolean |
+| `getOption(name)` | boolean |
+| `setOption(name, value)` | nothing |
+| `getProperty(name)` | string |
+| `setProperty(name, value)` | nothing |
+
+### `Engine`
+
+| Member | Result |
+| --- | --- |
+| `context`, `schema` | the same objects as on `env` |
+| `commitText(text)` | commits text directly |
+| `processKey(repr)` | boolean, feeds a key back into the engine |
+
+## Errors
+
+A handler that throws does not break the engine. The host logs the message and
+the script stack, then applies the neutral behaviour:
+
+| Component | Fallback |
+| --- | --- |
+| translator | no candidates |
+| filter | upstream translation passes through |
+| processor | `"noop"` |
+| segmentor | continue with the segmentation unchanged |
+| `tagsMatch` | `false`, so the filter does not apply |
+
+A candidate that is neither a string nor an object, or that has no `text`,
+aborts that translation for the rest of the round in the same way.
+
+## State and lifetime
+
+There is one JavaScript runtime per process, shared by every engine and
+session. Two consequences:
+
+- **Module top-level state is process-wide.** A `let` at module scope is shared
+  by every schema and every user session in that process. Per-component state
+  belongs in the `create` closure.
+- **Components live as long as the engine that created them.** They are
+  destroyed on reload or shutdown, which is when `dispose()` runs.
+
+Calls into JavaScript are serialised by the host, and the engine's stack limit
+is refreshed on every entry, so a script may call back into the engine (for
+example `context.commit()`) without corrupting state.
+
+Two environment variables bound the damage a script can do. Both are off by
+default:
+
+| Variable | Effect |
+| --- | --- |
+| `RIME_QUICKJS_TIMEOUT_MS` | aborts a call into JavaScript after this long |
+| `RIME_QUICKJS_MEMORY_MB` | caps the runtime's heap |
