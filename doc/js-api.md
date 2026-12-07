@@ -85,6 +85,35 @@ Since the engine has no `using` support, `dispose()` is a method, not
 `Symbol.dispose`. If a future engine adds the symbol, a component that defines
 `[Symbol.dispose]` instead of `dispose` will not currently be honoured.
 
+## Handlers the host looks for
+
+The host finds a handler by name and skips it when the component does not
+provide it. Missing is the normal case, not an error, but what the gear then
+does depends on the handler:
+
+| Handler | When the component does not provide it |
+| --- | --- |
+| `create` | The module namespace itself is the handler object. |
+| `translate` | No candidates; the next translator is asked. |
+| `filter` | The upstream translation passes through unchanged. |
+| `tagsMatch` | The schema's `tags` / `option` conditions decide. |
+| `process` | `"noop"`: the key goes on to later processors. |
+| `segment` | The segmentor chain continues. |
+| `dispose` | Nothing is released on the host's behalf. |
+
+A property whose value is not a function counts as missing. That makes a
+misspelling silent: the gear behaves as if the handler were never written. To
+make it visible, the plugin lists the handlers each component provides when
+that component is loaded:
+
+```
+js: 'drop_short_filter' provides: filter, tagsMatch
+```
+
+A component that provides none logs a warning instead, because it cannot do
+anything. Anything on the handler object beyond these names is instance state
+and is never called by the host.
+
 ## `env`
 
 Every component receives an object of this shape, either through `create(env)`

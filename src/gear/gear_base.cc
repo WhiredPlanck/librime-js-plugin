@@ -8,6 +8,39 @@
 namespace rime {
 namespace js {
 
+namespace {
+
+// Every handler name the host may look for, across the four gears. A name the
+// script leaves out is normal: the gear then uses its own behaviour. Listing
+// the ones it does provide makes a typo visible, because a misspelled handler
+// is indistinguishable from an omitted one at call time.
+constexpr const char* kHandlerNames[] = {"translate", "filter",  "tagsMatch",
+                                         "process",   "segment", "dispose"};
+
+void LogHandlers(JSContext* ctx,
+                 const std::string& component_name,
+                 JSValueConst handlers) {
+    std::string provided;
+    for (const char* name : kHandlerNames) {
+        Value handler = GetProperty(ctx, handlers, name);
+        if (!JS_IsFunction(ctx, handler.get())) {
+            continue;
+        }
+        if (!provided.empty()) {
+            provided += ", ";
+        }
+        provided += name;
+    }
+    if (provided.empty()) {
+        LOG(WARNING) << "js: '" << component_name
+                     << "' provides no handlers and will do nothing";
+        return;
+    }
+    LOG(INFO) << "js: '" << component_name << "' provides: " << provided;
+}
+
+}  // namespace
+
 GearBase::GearBase(const Ticket& ticket, an<Host> host)
     : host_(std::move(host)), component_name_(ticket.name_space) {
     Runtime::Access access(runtime());
@@ -74,6 +107,7 @@ void GearBase::Load(const Ticket& ticket) {
                             "' did not produce a handler object",
                         "");
     }
+    LogHandlers(ctx, component_name_, handlers_.get());
 }
 
 void GearBase::Dispose() {
