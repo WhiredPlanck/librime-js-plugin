@@ -2,7 +2,7 @@
 #include <rime/context.h>
 #include <rime/segmentation.h>
 
-#include "gear/quickjs_translator.h"
+#include "gear/js_translator.h"
 #include "gear_fixture.h"
 
 namespace rime {
@@ -35,7 +35,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             return { *translate() { yield { text: "types ok" }; } };
         })");
 
-    QuickJSTranslator translator(TicketFor("typed_translator"), host_);
+    JsTranslator translator(TicketFor("typed_translator"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation) << "module failed to load or threw";
     ASSERT_TRUE(translation->Peek());
@@ -55,7 +55,7 @@ TEST_F(GearTest, ContextReportsCompositionState) {
             };
         })");
 
-    QuickJSTranslator translator(TicketFor("state_translator"), host_);
+    JsTranslator translator(TicketFor("state_translator"), host_);
     engine_->context()->PushInput("ab");
     an<Translation> translation = translator.Query("x", Segment(0, 2));
     ASSERT_TRUE(translation);

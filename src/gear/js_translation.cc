@@ -32,7 +32,7 @@ bool JsTranslation::Next() {
             CandidateFromValue(access.context(), item.get(), defaults_);
         return true;
     } catch (const Exception& error) {
-        LOG(ERROR) << "quickjs: translation error: " << error.what()
+        LOG(ERROR) << "js: translation error: " << error.what()
                    << error.stack();
         set_exhausted(true);
         return false;

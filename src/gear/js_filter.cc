@@ -1,4 +1,4 @@
-#include "gear/quickjs_filter.h"
+#include "gear/js_filter.h"
 
 #include <rime/candidate.h>
 #include <rime/common.h>
@@ -25,11 +25,11 @@ CandidateDefaults DefaultsFrom(const an<Translation>& translation,
 
 }  // namespace
 
-QuickJSFilter::QuickJSFilter(const Ticket& ticket, an<Host> host)
+JsFilter::JsFilter(const Ticket& ticket, an<Host> host)
     : Filter(ticket), TagMatching(ticket), GearBase(ticket, std::move(host)) {}
 
-an<Translation> QuickJSFilter::Apply(an<Translation> translation,
-                                     CandidateList* candidates) {
+an<Translation> JsFilter::Apply(an<Translation> translation,
+                                CandidateList* candidates) {
     if (!ready()) {
         return translation;
     }
@@ -57,13 +57,13 @@ an<Translation> QuickJSFilter::Apply(an<Translation> translation,
         }
         return New<JsTranslation>(host_, std::move(iterable), defaults);
     } catch (const Exception& error) {
-        LOG(ERROR) << "quickjs: filter '" << name_space_
+        LOG(ERROR) << "js: filter '" << name_space_
                    << "' failed: " << error.what() << error.stack();
         return translation;
     }
 }
 
-bool QuickJSFilter::AppliesToSegment(Segment* segment) {
+bool JsFilter::AppliesToSegment(Segment* segment) {
     if (!ready() || !HasHandler("tagsMatch")) {
         return TagsMatch(segment);
     }
@@ -75,7 +75,7 @@ bool QuickJSFilter::AppliesToSegment(Segment* segment) {
         Value result = CallHandler("tagsMatch", 1, argv);
         return ToBool(ctx, result.get());
     } catch (const Exception& error) {
-        LOG(ERROR) << "quickjs: tagsMatch of '" << name_space_
+        LOG(ERROR) << "js: tagsMatch of '" << name_space_
                    << "' failed: " << error.what() << error.stack();
         return false;
     }

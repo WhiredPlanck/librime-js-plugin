@@ -14,9 +14,8 @@ GearBase::GearBase(const Ticket& ticket, an<Host> host)
     try {
         Load(ticket);
     } catch (const Exception& error) {
-        LOG(ERROR) << "quickjs: cannot load component '" << component_name_
-                   << "' (" << ticket.klass << "): " << error.what()
-                   << error.stack();
+        LOG(ERROR) << "js: cannot load component '" << component_name_ << "' ("
+                   << ticket.klass << "): " << error.what() << error.stack();
         handlers_.Reset();
     }
 }
@@ -89,7 +88,7 @@ void GearBase::Dispose() {
             Call(ctx, dispose.get(), handlers_.get(), 0, nullptr);
         }
     } catch (const Exception& error) {
-        LOG(ERROR) << "quickjs: dispose of '" << component_name_
+        LOG(ERROR) << "js: dispose of '" << component_name_
                    << "' failed: " << error.what() << error.stack();
     }
     handlers_.Reset();

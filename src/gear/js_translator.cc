@@ -1,4 +1,4 @@
-#include "gear/quickjs_translator.h"
+#include "gear/js_translator.h"
 
 #include <rime/common.h>
 
@@ -10,11 +10,11 @@
 namespace rime {
 namespace js {
 
-QuickJSTranslator::QuickJSTranslator(const Ticket& ticket, an<Host> host)
+JsTranslator::JsTranslator(const Ticket& ticket, an<Host> host)
     : Translator(ticket), GearBase(ticket, std::move(host)) {}
 
-an<Translation> QuickJSTranslator::Query(const string& input,
-                                         const Segment& segment) {
+an<Translation> JsTranslator::Query(const string& input,
+                                    const Segment& segment) {
     if (!ready()) {
         return nullptr;
     }
@@ -37,7 +37,7 @@ an<Translation> QuickJSTranslator::Query(const string& input,
         }
         return translation;
     } catch (const Exception& error) {
-        LOG(ERROR) << "quickjs: translator '" << name_space_
+        LOG(ERROR) << "js: translator '" << name_space_
                    << "' failed: " << error.what() << error.stack();
         return nullptr;
     }

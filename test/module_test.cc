@@ -20,13 +20,13 @@ namespace {
 
 using namespace rime;
 
-class QuickJSModuleTest : public ::testing::Test {
+class JsModuleTest : public ::testing::Test {
 protected:
     void SetUp() override {
         ModuleManager::instance().LoadModule(
             ModuleManager::instance().Find("core"));
 
-        module_ = ModuleManager::instance().Find("quickjs");
+        module_ = ModuleManager::instance().Find("js");
         ASSERT_TRUE(module_) << "the plugin did not register its module";
         ModuleManager::instance().LoadModule(module_);
 
@@ -60,16 +60,16 @@ protected:
     the<Engine> engine_;
 };
 
-TEST_F(QuickJSModuleTest, RegistersAllComponentTypes) {
+TEST_F(JsModuleTest, RegistersAllComponentTypes) {
     for (const char* name :
-         {"qjs_translator", "qjs_filter", "qjs_processor", "qjs_segmentor"}) {
+         {"js_translator", "js_filter", "js_processor", "js_segmentor"}) {
         EXPECT_TRUE(Registry::instance().Find(name) != nullptr)
             << "component not registered: " << name;
     }
 }
 
-TEST_F(QuickJSModuleTest, CreatesAWorkingComponent) {
-    Translator::Component* component = Translator::Require("qjs_translator");
+TEST_F(JsModuleTest, CreatesAWorkingComponent) {
+    Translator::Component* component = Translator::Require("js_translator");
     ASSERT_TRUE(component);
 
     the<Translator> translator(
@@ -82,8 +82,8 @@ TEST_F(QuickJSModuleTest, CreatesAWorkingComponent) {
     EXPECT_EQ(translation->Peek()->text(), "via registry");
 }
 
-TEST_F(QuickJSModuleTest, UnknownComponentIsDisabled) {
-    Translator::Component* component = Translator::Require("qjs_translator");
+TEST_F(JsModuleTest, UnknownComponentIsDisabled) {
+    Translator::Component* component = Translator::Require("js_translator");
     ASSERT_TRUE(component);
 
     the<Translator> translator(

@@ -4,10 +4,10 @@
 #include <rime/segmentation.h>
 #include <rime/translation.h>
 
-#include "gear/quickjs_filter.h"
-#include "gear/quickjs_processor.h"
-#include "gear/quickjs_segmentor.h"
-#include "gear/quickjs_translator.h"
+#include "gear/js_filter.h"
+#include "gear/js_processor.h"
+#include "gear/js_segmentor.h"
+#include "gear/js_translator.h"
 #include "gear_fixture.h"
 
 namespace rime {
@@ -27,7 +27,7 @@ TEST_F(GearTest, TranslatorStreamsCandidates) {
             };
         })");
 
-    QuickJSTranslator translator(TicketFor("streaming_translator"), host_);
+    JsTranslator translator(TicketFor("streaming_translator"), host_);
     const Segment segment(0, 4);
     an<Translation> translation = translator.Query("date", segment);
     ASSERT_TRUE(translation);
@@ -56,7 +56,7 @@ TEST_F(GearTest, TranslatorIgnoresNonMatchingInput) {
             return { *translate() {} };
         })");
 
-    QuickJSTranslator translator(TicketFor("empty_translator"), host_);
+    JsTranslator translator(TicketFor("empty_translator"), host_);
     EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
 }
 
@@ -68,7 +68,7 @@ TEST_F(GearTest, TranslatorFailureYieldsNothing) {
             };
         })");
 
-    QuickJSTranslator translator(TicketFor("broken_translator"), host_);
+    JsTranslator translator(TicketFor("broken_translator"), host_);
     EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
 }
 
@@ -84,7 +84,7 @@ TEST_F(GearTest, FilterConsumesTranslationAndAddsComment) {
             };
         })");
 
-    QuickJSFilter filter(TicketFor("marking_filter"), host_);
+    JsFilter filter(TicketFor("marking_filter"), host_);
     // No tagsMatch handler, so the filter applies to every segment.
     Segment segment(0, 3);
     EXPECT_TRUE(filter.AppliesToSegment(&segment));
@@ -116,7 +116,7 @@ TEST_F(GearTest, FilterTagsMatchDecidesAppliesToSegment) {
             };
         })");
 
-    QuickJSFilter filter(TicketFor("tag_filter"), host_);
+    JsFilter filter(TicketFor("tag_filter"), host_);
     Segment matching(0, 3);
     matching.tags.insert("abc");
     EXPECT_TRUE(filter.AppliesToSegment(&matching));
@@ -138,7 +138,7 @@ TEST_F(GearTest, ProcessorMapsStringResults) {
             };
         })");
 
-    QuickJSProcessor processor(TicketFor("key_processor"), host_);
+    JsProcessor processor(TicketFor("key_processor"), host_);
     EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kAccepted);
     EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("b")), kRejected);
     EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("c")), kNoop);
@@ -150,7 +150,7 @@ TEST_F(GearTest, ProcessorRejectsUnknownResult) {
             return { process() { return "bogus"; } };
         })");
 
-    QuickJSProcessor processor(TicketFor("bogus_processor"), host_);
+    JsProcessor processor(TicketFor("bogus_processor"), host_);
     // An invalid answer is a script bug: log it and leave the key alone.
     EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kNoop);
 }
@@ -167,7 +167,7 @@ TEST_F(GearTest, SegmentorAppliesDeclaredSegments) {
             };
         })");
 
-    QuickJSSegmentor segmentor(TicketFor("abc_segmentor"), host_);
+    JsSegmentor segmentor(TicketFor("abc_segmentor"), host_);
     Segmentation segmentation;
     segmentation.Reset("abc");
     EXPECT_TRUE(segmentor.Proceed(&segmentation));
@@ -183,7 +183,7 @@ TEST_F(GearTest, SegmentorStopsChain) {
             return { segment() { return { stop: true }; } };
         })");
 
-    QuickJSSegmentor segmentor(TicketFor("stopping_segmentor"), host_);
+    JsSegmentor segmentor(TicketFor("stopping_segmentor"), host_);
     Segmentation segmentation;
     segmentation.Reset("abc");
     EXPECT_FALSE(segmentor.Proceed(&segmentation));
@@ -195,7 +195,7 @@ TEST_F(GearTest, ResolvesDirectoryIndexModule) {
             return { *translate() { yield { text: "from index" }; } };
         })");
 
-    QuickJSTranslator translator(TicketFor("package"), host_);
+    JsTranslator translator(TicketFor("package"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
@@ -210,7 +210,7 @@ TEST_F(GearTest, FallsBackToLegacyNamespaceExport) {
     host_->runtime()->SetLegacyNamespace(
         host_->runtime()->EvaluateModule(directory_ / "js" / "rime.js"));
 
-    QuickJSTranslator translator(TicketFor("legacy_translator"), host_);
+    JsTranslator translator(TicketFor("legacy_translator"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
@@ -218,7 +218,7 @@ TEST_F(GearTest, FallsBackToLegacyNamespaceExport) {
 }
 
 TEST_F(GearTest, MissingComponentDisablesGear) {
-    QuickJSTranslator translator(TicketFor("does_not_exist"), host_);
+    JsTranslator translator(TicketFor("does_not_exist"), host_);
     EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
 }
 
@@ -235,7 +235,7 @@ TEST_F(GearTest, DisposeRunsOnTeardown) {
     engine_->sink().connect(
         [&committed](const string& text) { committed = text; });
     {
-        QuickJSTranslator translator(TicketFor("disposing_translator"), host_);
+        JsTranslator translator(TicketFor("disposing_translator"), host_);
     }
     EXPECT_EQ(committed, "disposed");
 }
@@ -249,7 +249,7 @@ TEST_F(GearTest, ModuleImportsRelativeSibling) {
             return { *translate() { yield { text: label() }; } };
         })");
 
-    QuickJSTranslator translator(TicketFor("uses_helper"), host_);
+    JsTranslator translator(TicketFor("uses_helper"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation) << "relative import failed";
     ASSERT_TRUE(translation->Peek());
@@ -301,10 +301,10 @@ TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {
     };
 
     auto cycle = [&] {
-        QuickJSTranslator translator(TicketFor("leak_translator"), host_);
+        JsTranslator translator(TicketFor("leak_translator"), host_);
         drain(translator.Query("x", Segment(0, 1)));
 
-        QuickJSFilter filter(TicketFor("leak_filter"), host_);
+        JsFilter filter(TicketFor("leak_filter"), host_);
         Segment segment(0, 1);
         segment.tags.insert("abc");
         CandidateList candidates;
@@ -313,10 +313,10 @@ TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {
         source->Append(New<SimpleCandidate>("abc", 0, 1, "bc"));
         drain(filter.Apply(source, &candidates));
 
-        QuickJSProcessor processor(TicketFor("leak_processor"), host_);
+        JsProcessor processor(TicketFor("leak_processor"), host_);
         processor.ProcessKeyEvent(KeyEvent("F4"));
 
-        QuickJSSegmentor segmentor(TicketFor("leak_segmentor"), host_);
+        JsSegmentor segmentor(TicketFor("leak_segmentor"), host_);
         Segmentation segmentation;
         segmentation.Reset("2026-01-01");
         segmentor.Proceed(&segmentation);
@@ -345,7 +345,7 @@ TEST_F(GearTest, ModuleCanImportLibcModules) {
             return { *translate() { yield { text: typeof std.open }; } };
         })");
 
-    QuickJSTranslator translator(TicketFor("uses_std"), host_);
+    JsTranslator translator(TicketFor("uses_std"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation) << "std could not be imported";
     ASSERT_TRUE(translation->Peek());
@@ -363,10 +363,10 @@ TEST_F(GearTest, ThrowingDisposeDoesNotBreakLaterGears) {
         })");
 
     {
-        QuickJSTranslator doomed(TicketFor("throwing_dispose"), host_);
+        JsTranslator doomed(TicketFor("throwing_dispose"), host_);
     }
 
-    QuickJSTranslator survivor(TicketFor("healthy_translator"), host_);
+    JsTranslator survivor(TicketFor("healthy_translator"), host_);
     an<Translation> translation = survivor.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());

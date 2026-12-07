@@ -1,4 +1,4 @@
-# librime-quickjs: extending [RIME](https://rime.im) with JavaScript
+# librime-js: extending [RIME](https://rime.im) with JavaScript
 
 ![Build status](https://github.com/WhiredPlanck/librime-quickjs/actions/workflows/ci.yml/badge.svg)
 
@@ -24,17 +24,17 @@ export function create() {
 # *.custom.yaml
 patch:
   engine/translators:
-    - qjs_translator@date_translator
+    - js_translator@date_translator
 ```
 
 ## Component types
 
 | Type | Handler | Purpose |
 | --- | --- | --- |
-| `qjs_translator` | `translate(input, segment)` | produces candidates |
-| `qjs_filter` | `filter(translation, candidates)` | rewrites candidates lazily |
-| `qjs_processor` | `process(key)` | handles raw key events |
-| `qjs_segmentor` | `segment(segmentation)` | recognises segments |
+| `js_translator` | `translate(input, segment)` | produces candidates |
+| `js_filter` | `filter(translation, candidates)` | rewrites candidates lazily |
+| `js_processor` | `process(key)` | handles raw key events |
+| `js_segmentor` | `segment(segmentation)` | recognises segments |
 
 The name after `@` is the module name, resolved under `<user data>/js/` and
 then `<shared data>/js/`. `rime.js` can still hold several components as named
@@ -63,7 +63,7 @@ cmake -B build -DENABLE_EXTERNAL_PLUGINS=ON
 cmake --build build
 ```
 
-The result is `build/lib/rime-plugins/librime-quickjs.so`, with the JavaScript
+The result is `build/lib/rime-plugins/librime-js.so`, with the JavaScript
 engine inside it; nothing else has to be installed.
 
 ## Tests
@@ -73,7 +73,7 @@ The tests run as part of the host project's ctest run:
 ```bash
 cmake -B build -DENABLE_EXTERNAL_PLUGINS=ON -DBUILD_TEST=ON
 cmake --build build
-ctest --test-dir build -R rime-quickjs
+ctest --test-dir build -R rime-js
 ```
 
 They cover the runtime, the four components against a real engine, and the

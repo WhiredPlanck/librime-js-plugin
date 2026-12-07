@@ -7,10 +7,10 @@
 #include <filesystem>
 #include <memory>
 
-#include "gear/quickjs_filter.h"
-#include "gear/quickjs_processor.h"
-#include "gear/quickjs_segmentor.h"
-#include "gear/quickjs_translator.h"
+#include "gear/js_filter.h"
+#include "gear/js_processor.h"
+#include "gear/js_segmentor.h"
+#include "gear/js_translator.h"
 #include "host.h"
 
 namespace {
@@ -20,9 +20,9 @@ using namespace rime;
 an<js::Host> g_host;
 
 template <typename T>
-class QuickJSComponent : public T::Component {
+class JsComponent : public T::Component {
 public:
-    explicit QuickJSComponent(an<js::Host> host) : host_(std::move(host)) {}
+    explicit JsComponent(an<js::Host> host) : host_(std::move(host)) {}
 
     T* Create(const Ticket& ticket) override { return new T(ticket, host_); }
 
@@ -44,17 +44,17 @@ void LoadLegacyNamespace(js::Host* host) {
         try {
             host->runtime()->SetLegacyNamespace(
                 host->runtime()->EvaluateModule(file));
-            LOG(INFO) << "quickjs: loaded " << file;
+            LOG(INFO) << "js: loaded " << file;
         } catch (const js::Exception& error) {
-            LOG(ERROR) << "quickjs: failed to load " << file << ": "
-                       << error.what() << error.stack();
+            LOG(ERROR) << "js: failed to load " << file << ": " << error.what()
+                       << error.stack();
         }
         return;
     }
 }
 
-void rime_quickjs_initialize() {
-    LOG(INFO) << "registering components from module 'quickjs'.";
+void rime_js_initialize() {
+    LOG(INFO) << "registering components from module 'js'.";
 
     const auto& deployer = Service::instance().deployer();
     g_host = std::make_shared<js::Host>();
@@ -63,21 +63,18 @@ void rime_quickjs_initialize() {
     LoadLegacyNamespace(g_host.get());
 
     Registry& registry = Registry::instance();
-    registry.Register("qjs_processor",
-                      new QuickJSComponent<js::QuickJSProcessor>(g_host));
-    registry.Register("qjs_translator",
-                      new QuickJSComponent<js::QuickJSTranslator>(g_host));
-    registry.Register("qjs_segmentor",
-                      new QuickJSComponent<js::QuickJSSegmentor>(g_host));
-    registry.Register("qjs_filter",
-                      new QuickJSComponent<js::QuickJSFilter>(g_host));
+    registry.Register("js_processor", new JsComponent<js::JsProcessor>(g_host));
+    registry.Register("js_translator",
+                      new JsComponent<js::JsTranslator>(g_host));
+    registry.Register("js_segmentor", new JsComponent<js::JsSegmentor>(g_host));
+    registry.Register("js_filter", new JsComponent<js::JsFilter>(g_host));
 }
 
-void rime_quickjs_finalize() {
-    LOG(INFO) << "finalizing module 'quickjs'.";
+void rime_js_finalize() {
+    LOG(INFO) << "finalizing module 'js'.";
     g_host.reset();
 }
 
 }  // namespace
 
-RIME_REGISTER_MODULE(quickjs)
+RIME_REGISTER_MODULE(js)

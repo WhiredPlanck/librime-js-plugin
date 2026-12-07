@@ -11,9 +11,9 @@ namespace js {
 
 // Runs the script's `translate(input, segment)` and streams the candidates it
 // yields.
-class QuickJSTranslator : public Translator, GearBase {
+class JsTranslator : public Translator, GearBase {
 public:
-    QuickJSTranslator(const Ticket& ticket, an<Host> host);
+    JsTranslator(const Ticket& ticket, an<Host> host);
 
     an<Translation> Query(const string& input, const Segment& segment) override;
 };

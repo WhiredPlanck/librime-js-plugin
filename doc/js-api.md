@@ -32,7 +32,7 @@ work. Write handlers as synchronous functions or generators.
 
 ## Loading a component
 
-The component's name comes from the schema, e.g. `qjs_translator@date_translator`
+The component's name comes from the schema, e.g. `js_translator@date_translator`
 names `date_translator`. That name is resolved in this order:
 
 1. An absolute path, `./path` or `../path`, used as is.
@@ -341,5 +341,5 @@ default:
 
 | Variable | Effect |
 | --- | --- |
-| `RIME_QUICKJS_TIMEOUT_MS` | aborts a call into JavaScript after this long |
-| `RIME_QUICKJS_MEMORY_MB` | caps the runtime's heap |
+| `RIME_JS_TIMEOUT_MS` | aborts a call into JavaScript after this long |
+| `RIME_JS_MEMORY_MB` | caps the runtime's heap |

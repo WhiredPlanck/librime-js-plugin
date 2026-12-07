@@ -1,4 +1,4 @@
-#include "gear/quickjs_processor.h"
+#include "gear/js_processor.h"
 
 #include <rime/common.h>
 
@@ -35,10 +35,10 @@ ProcessResult ParseResult(JSContext* ctx, JSValueConst value) {
 
 }  // namespace
 
-QuickJSProcessor::QuickJSProcessor(const Ticket& ticket, an<Host> host)
+JsProcessor::JsProcessor(const Ticket& ticket, an<Host> host)
     : Processor(ticket), GearBase(ticket, std::move(host)) {}
 
-ProcessResult QuickJSProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
+ProcessResult JsProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
     if (!ready()) {
         return kNoop;
     }
@@ -53,7 +53,7 @@ ProcessResult QuickJSProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
         }
         return ParseResult(ctx, result.get());
     } catch (const Exception& error) {
-        LOG(ERROR) << "quickjs: processor '" << name_space_
+        LOG(ERROR) << "js: processor '" << name_space_
                    << "' failed: " << error.what() << error.stack();
         return kNoop;
     }

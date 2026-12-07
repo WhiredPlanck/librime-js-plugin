@@ -27,7 +27,7 @@ bool ReadFile(const std::filesystem::path& file, std::string* contents) {
 // Defaults keep the plugin's behaviour unchanged; both knobs only take effect
 // when the matching environment variable is set.
 std::chrono::milliseconds TimeoutFromEnvironment() {
-    const char* value = std::getenv("RIME_QUICKJS_TIMEOUT_MS");
+    const char* value = std::getenv("RIME_JS_TIMEOUT_MS");
     if (!value) {
         return std::chrono::milliseconds(0);
     }
@@ -35,7 +35,7 @@ std::chrono::milliseconds TimeoutFromEnvironment() {
 }
 
 size_t MemoryLimitFromEnvironment() {
-    const char* value = std::getenv("RIME_QUICKJS_MEMORY_MB");
+    const char* value = std::getenv("RIME_JS_MEMORY_MB");
     if (!value) {
         return 0;
     }

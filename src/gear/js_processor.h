@@ -10,9 +10,9 @@ namespace js {
 
 // Runs the script's `process(key)` and maps its string result back onto the
 // engine's process result.
-class QuickJSProcessor : public Processor, GearBase {
+class JsProcessor : public Processor, GearBase {
 public:
-    QuickJSProcessor(const Ticket& ticket, an<Host> host);
+    JsProcessor(const Ticket& ticket, an<Host> host);
 
     ProcessResult ProcessKeyEvent(const KeyEvent& key_event) override;
 };

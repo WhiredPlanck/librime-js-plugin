@@ -1,4 +1,4 @@
-#include "gear/quickjs_segmentor.h"
+#include "gear/js_segmentor.h"
 
 #include <rime/common.h>
 
@@ -67,10 +67,10 @@ void ApplySegments(JSContext* ctx,
 
 }  // namespace
 
-QuickJSSegmentor::QuickJSSegmentor(const Ticket& ticket, an<Host> host)
+JsSegmentor::JsSegmentor(const Ticket& ticket, an<Host> host)
     : Segmentor(ticket), GearBase(ticket, std::move(host)) {}
 
-bool QuickJSSegmentor::Proceed(Segmentation* segmentation) {
+bool JsSegmentor::Proceed(Segmentation* segmentation) {
     if (!ready()) {
         return true;
     }
@@ -97,7 +97,7 @@ bool QuickJSSegmentor::Proceed(Segmentation* segmentation) {
         Value stop = GetProperty(ctx, result.get(), "stop");
         return JS_IsUndefined(stop.get()) || !ToBool(ctx, stop.get());
     } catch (const Exception& error) {
-        LOG(ERROR) << "quickjs: segmentor '" << name_space_
+        LOG(ERROR) << "js: segmentor '" << name_space_
                    << "' failed: " << error.what() << error.stack();
         return true;
     }

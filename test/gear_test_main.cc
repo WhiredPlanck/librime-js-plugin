@@ -15,8 +15,8 @@ class RimeEnvironment : public testing::Environment {
 public:
     void SetUp() override {
         std::error_code error;
-        const auto dir = std::filesystem::temp_directory_path(error) /
-                         "rime-quickjs-test-env";
+        const auto dir =
+            std::filesystem::temp_directory_path(error) / "rime-js-test-env";
         std::filesystem::create_directories(dir, error);
         g_data_dir = dir.string();
 
@@ -25,7 +25,7 @@ public:
         traits.user_data_dir = g_data_dir.c_str();
         traits.prebuilt_data_dir = g_data_dir.c_str();
         traits.staging_dir = g_data_dir.c_str();
-        traits.app_name = "rime.quickjs.test";
+        traits.app_name = "rime.js.test";
         g_traits = traits;
         rime_get_api()->setup(&g_traits);
     }
