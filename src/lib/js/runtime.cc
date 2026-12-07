@@ -103,11 +103,11 @@ std::filesystem::path CanonicalPath(const std::filesystem::path& path) {
     return error ? normalized : canonical;
 }
 
-// The name a module is registered under. quickjs keys modules by name, and it
-// compares the name it resolved an import to with the name a loader has
-// registered, so both have to be spelled the same way. Forward slashes are the
-// form the normalizer produces, and on Windows they differ from what
-// path::string() gives, which would make the same file load twice.
+// The name a module is known by. quickjs keys modules by name and compares the
+// name it resolved an import to against the one a module was registered under,
+// so every producer of a name has to agree. Forward slashes are what the
+// normalizer produces; on Windows path::string() would give backslashes
+// instead, and the same file would then load twice.
 std::string CanonicalName(const std::filesystem::path& path) {
     return CanonicalPath(path).generic_string();
 }
@@ -308,8 +308,8 @@ void Runtime::ConsumeResult(JSContext* ctx, JSValue result) {
 
 Value Runtime::EvaluateModule(const std::filesystem::path& file) {
     Access access(this);
-    // The canonical path is the module's name, so a file evaluated from one
-    // spelling is the same module when another spelling imports it.
+    // The canonical name is what a later import of this file resolves to, so
+    // evaluating it here and importing it from a script reach one module.
     const std::filesystem::path canonical = CanonicalPath(file);
     const std::string key = CanonicalName(file);
     auto cached = modules_.find(key);
