@@ -22,13 +22,17 @@ using namespace rime;
 class JsModuleTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        // The module is registered by the library's static initialiser; load
-        // it through the C API so this test needs nothing rime does not
-        // export. The core components were registered process-wide.
+        // The module is registered by the library's static initialiser. In a
+        // merged build the process environment already loaded it; otherwise
+        // this test loads it through the C API, which needs nothing rime does
+        // not export.
         module_ = RimeFindModule("js");
         ASSERT_TRUE(module_) << "the plugin did not register its module";
-        ASSERT_TRUE(module_->initialize) << "the module has no initializer";
-        module_->initialize();
+        owned_ = Registry::instance().Find("js_translator") == nullptr;
+        if (owned_) {
+            ASSERT_TRUE(module_->initialize) << "the module has no initializer";
+            module_->initialize();
+        }
 
         // The module resolves component names under the user data directory,
         // which the test environment points at a scratch location.
@@ -47,8 +51,9 @@ protected:
     void TearDown() override {
         engine_.reset();
         // Drops the module's runtime; components hold their own reference, so
-        // this cannot pull it out from under a live component.
-        if (module_ && module_->finalize) {
+        // this cannot pull it out from under a live component. Only unload it
+        // when this test was the one that loaded it.
+        if (owned_ && module_ && module_->finalize) {
             module_->finalize();
         }
         std::error_code error;
@@ -57,6 +62,7 @@ protected:
 
     std::filesystem::path js_dir_;
     RimeModule* module_ = nullptr;
+    bool owned_ = false;
     the<Engine> engine_;
 };
 
