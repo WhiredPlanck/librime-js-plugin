@@ -145,6 +145,20 @@ TEST_F(GearTest, RimeModuleMembersAreCallable) {
                         }
                     }
 
+                    // The four setters above must store the value they were
+                    // given, not merely report success.
+                    const roundTrips = [
+                        ["smoke/a", config.getBool("smoke/a"), true],
+                        ["smoke/b", config.getInt("smoke/b"), 1],
+                        ["smoke/c", config.getDouble("smoke/c"), 1.5],
+                        ["smoke/d", config.getString("smoke/d"), "x"],
+                    ];
+                    for (const [path, actual, expected] of roundTrips) {
+                        if (actual !== expected) {
+                            failures.push(`${path} read back as ${actual}`);
+                        }
+                    }
+
                     yield { text: failures.length ? failures.join("; ") : "ok" };
                 },
             };

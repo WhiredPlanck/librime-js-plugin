@@ -38,9 +38,12 @@ std::vector<std::string> TagsFromSchema(const Ticket& ticket) {
     }
     if (an<ConfigList> list =
             ticket.schema->config()->GetList(ticket.name_space + "/tags")) {
-        for (auto& item : *list) {
-            if (Is<ConfigValue>(item)) {
-                tags.push_back(As<ConfigValue>(item)->str());
+        // size() and GetAt() are exported; begin()/end() are not, so the list
+        // is walked by index.
+        tags.reserve(list->size());
+        for (size_t i = 0; i < list->size(); ++i) {
+            if (an<ConfigValue> value = As<ConfigValue>(list->GetAt(i))) {
+                tags.push_back(value->str());
             }
         }
     }
