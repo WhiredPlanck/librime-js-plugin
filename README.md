@@ -49,7 +49,8 @@ bindings, error behaviour and lifetime rules — is in
 
 - librime with `ENABLE_EXTERNAL_PLUGINS=ON` (not needed on Windows, see below)
 - quickjs-ng, bundled as a submodule and linked statically into the plugin
-- CMake 3.10 or newer
+- CMake 3.25 or newer, which is what librime itself requires; the plugin's own
+  `cmake_minimum_required` is lower because it is only ever a subdirectory
 
 ## Building
 
