@@ -54,6 +54,11 @@ names `date_translator`. That name is resolved in this order:
 6. If nothing matches, the export called `<name>` in `rime.js`, taken from the
    user data directory first and then the shared one.
 
+A relative import inside a module, such as `./utils/date.js`, is resolved
+against the file that imports it. Module names are canonical, so two spellings
+of one file, `./helper.js` and `./sub/../helper.js`, are one module and share
+its state.
+
 The module then provides the handlers in one of three shapes:
 
 ```js
