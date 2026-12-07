@@ -34,5 +34,18 @@ if(TARGET rime-js-objs AND rime_library)
   if(BUILD_SHARED_LIBS)
     target_compile_definitions(rime-js-gear-test PRIVATE RIME_IMPORTS)
   endif()
+  # Without this MSVC reads sources in the system code page, and the sample
+  # tests compare against UTF-8 literals.
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(rime-js-gear-test PRIVATE /utf-8)
+  endif()
+  # Windows does not look for rime.dll next to a test run from another
+  # directory, so put it where the executable can find it.
+  if(WIN32 AND BUILD_SHARED_LIBS)
+    add_custom_command(TARGET rime-js-gear-test POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:${rime_library}>
+        $<TARGET_FILE_DIR:rime-js-gear-test>)
+  endif()
   add_test(NAME rime-js-gear-test COMMAND rime-js-gear-test)
 endif()
