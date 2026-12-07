@@ -11,6 +11,7 @@
 #include "gear/js_segmentor.h"
 #include "gear/js_translator.h"
 #include "gear_fixture.h"
+#include "lib/js/value.h"
 
 #include <fstream>
 #include <sstream>
@@ -432,6 +433,42 @@ TEST_F(GearTest, ModuleImportsRelativeSibling) {
     ASSERT_TRUE(translation) << "relative import failed";
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "from helper");
+}
+
+TEST_F(GearTest, ModuleImportsFromSubdirectory) {
+    WriteFile(directory_ / "js" / "lib" / "text.js", R"(
+        export const phrase = "from lib";)");
+    WriteModule("uses_lib", R"(
+        import { phrase } from "./lib/text.js";
+        export function create() {
+            return { *translate() { yield { text: phrase }; } };
+        })");
+
+    JsTranslator translator(TicketFor("uses_lib"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "subdirectory import failed";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "from lib");
+}
+
+// Two spellings of the same file have to be one module: quickjs caches by
+// name, so a normalizer that leaves the text alone evaluates it twice.
+TEST_F(GearTest, TwoSpellingsOfOneModuleShareAnInstance) {
+    std::error_code error;
+    std::filesystem::create_directories(directory_ / "lib" / "sub", error);
+    WriteFile(directory_ / "lib" / "helper.js", R"(
+        export const token = {};)");
+    WriteFile(directory_ / "lib" / "both.js", R"(
+        import { token as plain } from "./helper.js";
+        import { token as indirect } from "./sub/../helper.js";
+        export const same = plain === indirect;)");
+
+    Value namespace_value =
+        host_->runtime()->EvaluateModule(directory_ / "lib" / "both.js");
+    ASSERT_FALSE(namespace_value.empty());
+    Value same =
+        GetProperty(host_->runtime()->context(), namespace_value.get(), "same");
+    EXPECT_TRUE(ToBool(host_->runtime()->context(), same.get()));
 }
 
 TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {

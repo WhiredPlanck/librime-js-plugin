@@ -101,6 +101,10 @@ private:
                                      const char* name,
                                      void* opaque,
                                      JSValueConst attributes);
+    static char* NormalizeModule(JSContext* ctx,
+                                 const char* base,
+                                 const char* name,
+                                 void* opaque);
     static int Interrupt(JSContext* ctx, void* opaque);
 
     JSModuleDef* LoadModule(JSContext* ctx, const char* name);

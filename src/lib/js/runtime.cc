@@ -127,8 +127,8 @@ Runtime::Runtime() {
     // The libc modules keep per-runtime state; their handlers must exist before
     // any of them is imported.
     js_std_init_handlers(runtime_);
-    JS_SetModuleLoaderFunc2(runtime_, nullptr, &Runtime::ModuleLoader, nullptr,
-                            nullptr);
+    JS_SetModuleLoaderFunc2(runtime_, &Runtime::NormalizeModule,
+                            &Runtime::ModuleLoader, nullptr, nullptr);
 
     context_ = JS_NewContext(runtime_);
     if (!context_) {
@@ -210,6 +210,29 @@ JSModuleDef* Runtime::ModuleLoader(JSContext* ctx,
                                    JSValueConst /*attributes*/) {
     auto* self = static_cast<Runtime*>(JS_GetRuntimeOpaque(JS_GetRuntime(ctx)));
     return self->LoadModule(ctx, name);
+}
+
+// Joins a relative specifier with the importing module's directory. quickjs
+// has a default that only understands '/', so a Windows module name in native
+// form loses its directory; doing the join with std::filesystem keeps the
+// separators and the ".." segments right on every platform.
+//
+// The result is canonical, so one file is one module however its path was
+// spelled: "./helper.js" and "./sub/../helper.js" name the same instance.
+char* Runtime::NormalizeModule(JSContext* ctx,
+                               const char* base,
+                               const char* name,
+                               void* /*opaque*/) {
+    if (name[0] != '.') {
+        return js_strdup(ctx, name);
+    }
+    const std::filesystem::path joined =
+        std::filesystem::path(base).parent_path() / name;
+    std::error_code error;
+    const std::filesystem::path canonical =
+        std::filesystem::weakly_canonical(joined, error);
+    const std::string text = (error ? joined : canonical).generic_string();
+    return js_strdup(ctx, text.c_str());
 }
 
 JSModuleDef* Runtime::LoadModule(JSContext* ctx, const char* name) {
