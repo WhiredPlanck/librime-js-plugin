@@ -103,6 +103,15 @@ std::filesystem::path CanonicalPath(const std::filesystem::path& path) {
     return error ? normalized : canonical;
 }
 
+// The name a module is registered under. quickjs keys modules by name, and it
+// compares the name it resolved an import to with the name a loader has
+// registered, so both have to be spelled the same way. Forward slashes are the
+// form the normalizer produces, and on Windows they differ from what
+// path::string() gives, which would make the same file load twice.
+std::string CanonicalName(const std::filesystem::path& path) {
+    return CanonicalPath(path).generic_string();
+}
+
 // Defaults keep the plugin's behaviour unchanged; both knobs only take effect
 // when the matching environment variable is set.
 std::chrono::milliseconds TimeoutFromEnvironment() {
@@ -239,8 +248,8 @@ char* Runtime::NormalizeModule(JSContext* ctx,
         return js_strdup(ctx, name);
     }
     const std::filesystem::path joined =
-        CanonicalPath(std::filesystem::path(base).parent_path() / name);
-    return js_strdup(ctx, joined.generic_string().c_str());
+        std::filesystem::path(base).parent_path() / name;
+    return js_strdup(ctx, CanonicalName(joined).c_str());
 }
 
 JSModuleDef* Runtime::LoadModule(JSContext* ctx, const char* name) {
@@ -255,7 +264,10 @@ JSModuleDef* Runtime::LoadModule(JSContext* ctx, const char* name) {
                                file.string().c_str());
         return nullptr;
     }
-    JSValue module = CompileModule(ctx, source, file.string());
+    // Named by the specifier the engine resolved, not by the file: quickjs
+    // looks a module up by the name it resolved and compares it with the name
+    // the module was registered under, so the two have to be one string.
+    JSValue module = CompileModule(ctx, source, name);
     if (JS_IsException(module)) {
         return nullptr;
     }
@@ -299,7 +311,7 @@ Value Runtime::EvaluateModule(const std::filesystem::path& file) {
     // The canonical path is the module's name, so a file evaluated from one
     // spelling is the same module when another spelling imports it.
     const std::filesystem::path canonical = CanonicalPath(file);
-    const std::string key = canonical.string();
+    const std::string key = CanonicalName(file);
     auto cached = modules_.find(key);
     if (cached != modules_.end()) {
         return Value::Borrow(context_, cached->second.borrow());
