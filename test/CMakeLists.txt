@@ -12,7 +12,7 @@ add_test(NAME rime-js-test COMMAND rime-js-test)
 # The gear tests drive the four components against a real engine. rime_library
 # names the core target, which is created after this directory, so it cannot be
 # probed with TARGET here.
-if(TARGET rime-js-objs AND rime_library)
+if(TARGET rime-js-test-objs AND rime_library)
   add_executable(rime-js-gear-test
     gear_test.cc
     gear_api_test.cc
@@ -21,7 +21,7 @@ if(TARGET rime-js-objs AND rime_library)
     gear_test_main.cc)
   target_link_libraries(rime-js-gear-test
     PRIVATE
-    rime-js-objs
+    rime-js-test-objs
     rime-js-deps
     ${rime_library}
     GTest::gtest)

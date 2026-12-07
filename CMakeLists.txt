@@ -43,6 +43,24 @@ target_link_libraries(rime-js-deps INTERFACE qjs)
 # own testing setup when BUILD_TEST is on.
 if(BUILD_TEST)
   if(TARGET GTest::gtest_main)
+    # The tests link the plugin's classes, which are not exported from a shared
+    # rime. They therefore carry their own copy of the sources, compiled as an
+    # importer of rime: on Windows a class marked RIME_DLL in a header also
+    # exports its inline members from the DLL, so a copy compiled without
+    # RIME_IMPORTS defines them again and the link reports LNK2005.
+    add_library(rime-js-test-objs OBJECT
+      ${js_src} ${js_lib_src} ${js_bindings_src} ${js_gear_src})
+    target_link_libraries(rime-js-test-objs PRIVATE qjs)
+    target_include_directories(rime-js-test-objs PRIVATE
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+    )
+    if(BUILD_SHARED_LIBS)
+      set_target_properties(rime-js-test-objs
+        PROPERTIES
+        POSITION_INDEPENDENT_CODE ON)
+      target_compile_definitions(rime-js-test-objs PRIVATE RIME_IMPORTS)
+    endif()
+
     add_subdirectory(test)
   else()
     message(STATUS "Skipping rime-js tests: GTest::gtest_main not found")
