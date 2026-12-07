@@ -156,8 +156,9 @@ js: 'date_translator': unexpected input "2000-13-01"
 ```
 
 Calling a console method returns `undefined`, including for a value that cannot
-be formatted, so logging never breaks the component. It is synchronous and
-writes one log record per call: do not call it from a loop over candidates.
+be formatted, so a stray value in a debug line cannot break a component. It is
+synchronous and writes one log record per call: do not call it from a loop over
+candidates.
 
 `std.printf` is also available after `import * as std from "std"`, but it
 writes to stdout, which a daemon usually discards. `console` is the channel to

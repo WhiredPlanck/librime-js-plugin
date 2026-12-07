@@ -83,8 +83,9 @@ public:
     size_t GarbageCollect();
 
 private:
-    // Console methods differ only in the level they log at.
-    enum class ConsoleLevel { kLog, kInfo, kDebug, kWarn, kError };
+    // Console methods differ only in the level they log at. The engine has no
+    // debug level, so debug/info/log share one.
+    enum class ConsoleLevel { kInfo, kWarn, kError };
 
     static JSValue ConsoleWrite(JSContext* ctx,
                                 JSValueConst this_value,

@@ -10,10 +10,55 @@
 #include "gear/js_translator.h"
 #include "gear_fixture.h"
 
+#include <fstream>
+#include <sstream>
+
 namespace rime {
 namespace js {
 namespace test {
 namespace {
+
+#ifdef RIME_ENABLE_LOGGING
+
+// The newest log file the current test process wrote. rime names log files
+// after the app, timestamp and pid, and the gear tests set the app name to
+// "rime.js.test"; the newest such file is therefore this run's.
+std::filesystem::path NewestInfoLog() {
+    std::filesystem::path newest;
+    std::filesystem::file_time_type newest_time{};
+    for (const auto& directory : GetLoggingDirectories()) {
+        std::error_code error;
+        for (std::filesystem::directory_iterator it(directory, error), end;
+             !error && it != end; it.increment(error)) {
+            const std::string name = it->path().filename().string();
+            const std::string suffix = ".INFO.log";
+            if (name.rfind("rime.js.test.", 0) != 0 ||
+                name.size() <= suffix.size() ||
+                name.compare(name.size() - suffix.size(), suffix.size(),
+                             suffix) != 0) {
+                continue;
+            }
+            const auto time = last_write_time(it->path(), error);
+            if (error) {
+                continue;
+            }
+            if (newest.empty() || time > newest_time) {
+                newest = it->path();
+                newest_time = time;
+            }
+        }
+    }
+    return newest;
+}
+
+std::string ReadFile(const std::filesystem::path& file) {
+    std::ifstream stream(file);
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    return buffer.str();
+}
+
+#endif  // RIME_ENABLE_LOGGING
 
 TEST_F(GearTest, TranslatorStreamsCandidates) {
     WriteModule("streaming_translator", R"(
@@ -264,6 +309,46 @@ TEST_F(GearTest, ConsoleSurvivesAwkwardArguments) {
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "survived");
+}
+
+TEST_F(GearTest, ConsoleOutputReachesTheLog) {
+#ifdef RIME_ENABLE_LOGGING
+    WriteModule("console_logged", R"(
+        export function create() {
+            return {
+                *translate() {
+                    console.log("formatted", { nested: [1, 2] });
+                    console.error(new Error("logged boom"));
+                    // A warning flushes every sink, so the lines above are on
+                    // disk by the time this returns.
+                    console.warn("flush");
+                    yield { text: "ok" };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("console_logged"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+
+    const std::filesystem::path log = NewestInfoLog();
+    if (log.empty()) {
+        GTEST_SKIP() << "no rime log directory to read back from";
+    }
+    const std::string content = ReadFile(log);
+    // Both the component name and the formatting are part of the contract, so
+    // the test reads them back from rime's own log rather than trusting that
+    // the call happened.
+    EXPECT_NE(
+        content.find("js: 'console_logged': formatted {\"nested\":[1,2]}"),
+        std::string::npos)
+        << content;
+    EXPECT_NE(content.find("js: 'console_logged': Error: logged boom"),
+              std::string::npos)
+        << content;
+#else
+    GTEST_SKIP() << "logging is disabled in this build";
+#endif
 }
 
 TEST_F(GearTest, MissingComponentDisablesGear) {

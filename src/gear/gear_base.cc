@@ -134,6 +134,9 @@ bool GearBase::HasHandler(const char* name) const {
     if (!ready()) {
         return false;
     }
+    // Reads a property, so it needs the runtime like any other call; taking it
+    // here keeps the check safe to call from anywhere.
+    Runtime::Access access(runtime());
     Runtime::ComponentScope scope(runtime(), component_name_);
     Value handler = GetProperty(context(), handlers_.get(), name);
     return JS_IsFunction(context(), handler.get());

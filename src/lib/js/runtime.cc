@@ -353,8 +353,8 @@ void Runtime::InstallConsole() {
         const char* name;
         ConsoleLevel level;
     } kMethods[] = {
-        {"log", ConsoleLevel::kLog},     {"info", ConsoleLevel::kInfo},
-        {"debug", ConsoleLevel::kDebug}, {"warn", ConsoleLevel::kWarn},
+        {"log", ConsoleLevel::kInfo},    {"info", ConsoleLevel::kInfo},
+        {"debug", ConsoleLevel::kInfo},  {"warn", ConsoleLevel::kWarn},
         {"error", ConsoleLevel::kError},
     };
 
@@ -404,7 +404,7 @@ void Runtime::WriteConsole(ConsoleLevel level, const std::string& text) {
         case ConsoleLevel::kWarn:
             LOG(WARNING) << line;
             break;
-        default:
+        case ConsoleLevel::kInfo:
             LOG(INFO) << line;
             break;
     }
