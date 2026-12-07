@@ -48,4 +48,7 @@ if(rime_js_test_objects AND rime_library)
         $<TARGET_FILE_DIR:rime-js-gear-test>)
   endif()
   add_test(NAME rime-js-gear-test COMMAND rime-js-gear-test)
+  # One of the tests runs a script until the execution timeout interrupts it,
+  # so a timeout that stops working would hang the run instead of failing it.
+  set_tests_properties(rime-js-gear-test PROPERTIES TIMEOUT 600)
 endif()

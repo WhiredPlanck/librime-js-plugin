@@ -485,6 +485,123 @@ TEST_F(GearTest, TwoSpellingsOfOneModuleShareAnInstance) {
                 JS_VALUE_GET_PTR(again.get()));
 }
 
+// The environment variables that bound a script are read when a Runtime is
+// created, so a test has to set one before building its own Host. The host in
+// the fixture was already built without it.
+class EnvironmentVariable {
+public:
+    EnvironmentVariable(const char* name, const char* value) : name_(name) {
+#ifdef _WIN32
+        _putenv_s(name_.c_str(), value);
+#else
+        setenv(name_.c_str(), value, 1);
+#endif
+    }
+
+    ~EnvironmentVariable() {
+#ifdef _WIN32
+        _putenv_s(name_.c_str(), "");
+#else
+        unsetenv(name_.c_str());
+#endif
+    }
+
+    EnvironmentVariable(const EnvironmentVariable&) = delete;
+    EnvironmentVariable& operator=(const EnvironmentVariable&) = delete;
+
+private:
+    std::string name_;
+};
+
+// A script that keeps about 8 MB alive, which is over a 4 MB budget and well
+// under a 64 MB one.
+constexpr const char* kAllocatingTranslator = R"(
+    export function create() {
+        return {
+            *translate() {
+                const chunks = [];
+                for (let i = 0; i < 500; ++i) {
+                    chunks.push(new Array(1000).fill(i));
+                }
+                yield { text: "allocated " + chunks.length };
+            },
+        };
+    })";
+
+// Runs the allocating translator in a fresh Host under the given memory budget
+// and returns the candidate text, or an empty string when the allocation
+// failed. The budget is read when a Runtime is created, hence the fresh Host.
+std::string AllocationTextUnderMemoryLimit(Engine* engine,
+                                           const std::filesystem::path& modules,
+                                           const char* megabytes) {
+    EnvironmentVariable limit("RIME_JS_MEMORY_MB", megabytes);
+    an<Host> host = std::make_shared<Host>();
+    host->runtime()->SetSearchPaths({modules});
+    JsTranslator translator(Ticket(engine, "allocating_translator"), host);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    if (!translation || !translation->Peek()) {
+        return std::string();
+    }
+    return translation->Peek()->text();
+}
+
+TEST_F(GearTest, MemoryLimitFromEnvironmentBoundsAllocation) {
+    WriteModule("allocating_translator", kAllocatingTranslator);
+
+    // quickjs reports the exhausted budget by throwing out of the generator
+    // rather than letting the script catch it, so there is no candidate at all.
+    EXPECT_EQ(
+        AllocationTextUnderMemoryLimit(engine_.get(), directory_ / "js", "4"),
+        "");
+    EXPECT_EQ(
+        AllocationTextUnderMemoryLimit(engine_.get(), directory_ / "js", "64"),
+        "allocated 500");
+}
+
+// What a malformed value does. Checking only that the limit is off cannot tell
+// the corrected parser from atoi, because both leave it off for "-1"; the
+// unit-suffixed value is what distinguishes them.
+TEST_F(GearTest, MemoryLimitIgnoresAValueThatIsNotAPositiveInteger) {
+    WriteModule("allocating_translator", kAllocatingTranslator);
+
+    // "4 GB" is what someone types meaning four gigabytes, and "4x" stands in
+    // for it here: a size followed by a unit. Reading the leading digits, as
+    // atoi does, would apply a 4 MB budget and fail the allocation, so letting
+    // the allocation through is what shows the value was refused.
+    EXPECT_EQ(
+        AllocationTextUnderMemoryLimit(engine_.get(), directory_ / "js", "4x"),
+        "allocated 500");
+
+    // A negative value is refused for a different reason: as a size_t it wraps
+    // into an enormous limit, which removes the bound without saying so.
+    EXPECT_EQ(
+        AllocationTextUnderMemoryLimit(engine_.get(), directory_ / "js", "-1"),
+        "allocated 500");
+}
+
+TEST_F(GearTest, TimeoutFromEnvironmentInterruptsARunawayScript) {
+    WriteModule("runaway_translator", R"(
+        export function create() {
+            return {
+                *translate() {
+                    for (;;) {
+                    }
+                    yield { text: "unreachable" };
+                },
+            };
+        })");
+
+    EnvironmentVariable timeout("RIME_JS_TIMEOUT_MS", "20");
+    an<Host> host = std::make_shared<Host>();
+    host->runtime()->SetSearchPaths({directory_ / "js"});
+    JsTranslator translator(TicketFor("runaway_translator"), host);
+
+    // The interrupt handler ends the call; the generator never yields, so the
+    // translation is either absent or empty.
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    EXPECT_TRUE(!translation || !translation->Peek());
+}
+
 TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {
     WriteModule("leak_translator", R"(
         export function create() {

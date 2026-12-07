@@ -3,6 +3,8 @@
 #include <quickjs-libc.h>
 #include <rime/common.h>
 
+#include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -104,22 +106,44 @@ std::filesystem::path CanonicalPath(const std::filesystem::path& path) {
     return error ? normalized : canonical;
 }
 
+// Reads a positive count from an environment variable, returning 0 for unset.
+//
+// A value that is not a positive integer is reported and treated as unset,
+// rather than converted. atoi would turn "-1" into a huge size_t and a value
+// past INT_MAX into anything at all, so a typo in a variable meant to bound a
+// script could silently remove the bound instead of failing to apply it.
+size_t PositiveFromEnvironment(const char* name) {
+    const char* value = std::getenv(name);
+    if (!value || !*value) {
+        return 0;
+    }
+    char* end = nullptr;
+    errno = 0;
+    const long parsed = std::strtol(value, &end, 10);
+    if (errno != 0 || end == value || *end != '\0' || parsed <= 0) {
+        LOG(WARNING) << "js: ignoring " << name << "='" << value
+                     << "', which is not a positive integer";
+        return 0;
+    }
+    return static_cast<size_t>(parsed);
+}
+
 // Defaults keep the plugin's behaviour unchanged; both knobs only take effect
 // when the matching environment variable is set.
 std::chrono::milliseconds TimeoutFromEnvironment() {
-    const char* value = std::getenv("RIME_JS_TIMEOUT_MS");
-    if (!value) {
-        return std::chrono::milliseconds(0);
-    }
-    return std::chrono::milliseconds(std::atoi(value));
+    return std::chrono::milliseconds(
+        PositiveFromEnvironment("RIME_JS_TIMEOUT_MS"));
 }
 
 size_t MemoryLimitFromEnvironment() {
-    const char* value = std::getenv("RIME_JS_MEMORY_MB");
-    if (!value) {
+    constexpr size_t kBytesPerMegabyte = 1024 * 1024;
+    const size_t megabytes = PositiveFromEnvironment("RIME_JS_MEMORY_MB");
+    if (megabytes > SIZE_MAX / kBytesPerMegabyte) {
+        LOG(WARNING) << "js: ignoring RIME_JS_MEMORY_MB, which is too large to "
+                        "be a byte count";
         return 0;
     }
-    return static_cast<size_t>(std::atoi(value)) * 1024 * 1024;
+    return megabytes * kBytesPerMegabyte;
 }
 
 }  // namespace
