@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include <rime/candidate.h>
+#include <rime/config.h>
 #include <rime/key_event.h>
+#include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/translation.h>
 
@@ -155,6 +157,32 @@ TEST_F(GearTest, FilterTagsMatchDecidesAppliesToSegment) {
         })");
 
     JsFilter filter(TicketFor("tag_filter"), host_);
+    Segment matching(0, 3);
+    matching.tags.insert("abc");
+    EXPECT_TRUE(filter.AppliesToSegment(&matching));
+
+    Segment other(0, 3);
+    other.tags.insert("number");
+    EXPECT_FALSE(filter.AppliesToSegment(&other));
+}
+
+TEST_F(GearTest, FilterUsesSchemaTagsWithoutTagsMatchHandler) {
+    WriteModule("schema_tags_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) { for (const c of translation) yield c; },
+            };
+        })");
+
+    // The schema lists the tags this filter is limited to, and the script
+    // leaves tagsMatch out, so the list alone decides.
+    const std::filesystem::path config_file = directory_ / "tags.yaml";
+    WriteFile(config_file, "schema_tags_filter:\n  tags: [abc]\n");
+    auto* config = new Config;
+    ASSERT_TRUE(config->LoadFromFile(config_file));
+    engine_->schema()->set_config(config);
+
+    JsFilter filter(TicketFor("schema_tags_filter"), host_);
     Segment matching(0, 3);
     matching.tags.insert("abc");
     EXPECT_TRUE(filter.AppliesToSegment(&matching));

@@ -2,6 +2,10 @@
 
 #include <rime/candidate.h>
 #include <rime/common.h>
+#include <rime/config.h>
+#include <rime/schema.h>
+
+#include <algorithm>
 
 #include "bindings/candidate_spec.h"
 #include "bindings/input_spec.h"
@@ -23,10 +27,45 @@ CandidateDefaults DefaultsFrom(const an<Translation>& translation,
     return {0, 0, name_space};
 }
 
+// The tags a filter is limited to, read once from "<name>/tags" in the schema.
+// rime has the same logic in TagMatching, but does not export it from a shared
+// library, so a plugin that has to resolve it through rime.dll on Windows
+// carries its own copy.
+std::vector<std::string> TagsFromSchema(const Ticket& ticket) {
+    std::vector<std::string> tags;
+    if (!ticket.schema) {
+        return tags;
+    }
+    if (an<ConfigList> list =
+            ticket.schema->config()->GetList(ticket.name_space + "/tags")) {
+        for (auto& item : *list) {
+            if (Is<ConfigValue>(item)) {
+                tags.push_back(As<ConfigValue>(item)->str());
+            }
+        }
+    }
+    return tags;
+}
+
 }  // namespace
 
 JsFilter::JsFilter(const Ticket& ticket, an<Host> host)
-    : Filter(ticket), TagMatching(ticket), GearBase(ticket, std::move(host)) {}
+    : Filter(ticket),
+      GearBase(ticket, std::move(host)),
+      tags_(TagsFromSchema(ticket)) {}
+
+bool JsFilter::TagsMatch(Segment* segment) const {
+    if (!segment) {
+        return false;
+    }
+    if (tags_.empty()) {
+        // No list, so nothing to be limited to.
+        return true;
+    }
+    return std::any_of(
+        tags_.begin(), tags_.end(),
+        [segment](const std::string& tag) { return segment->HasTag(tag); });
+}
 
 an<Translation> JsFilter::Apply(an<Translation> translation,
                                 CandidateList* candidates) {

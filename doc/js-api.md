@@ -124,7 +124,7 @@ does depends on the handler:
 | `create` | The module namespace itself is the handler object. |
 | `translate` | No candidates; the next translator is asked. |
 | `filter` | The upstream translation passes through unchanged. |
-| `tagsMatch` | The schema's `tags` / `option` conditions decide. |
+| `tagsMatch` | The schema's `<name>/tags` list decides; with no list, every segment. |
 | `process` | `"noop"`: the key goes on to later processors. |
 | `segment` | The segmentor chain continues. |
 | `dispose` / `[Symbol.dispose]` | Nothing is released on the host's behalf. |
@@ -252,9 +252,9 @@ export function create() {
 }
 ```
 
-- `tagsMatch(segment)` is optional. Without it the filter applies to every
-  segment, which is also what the schema's `tags`/`option` conditions decide
-  before the handler is asked.
+- `tagsMatch(segment)` is optional. Without it the schema's `<name>/tags`
+  list decides, and a filter with no list applies to every segment. The list
+  is read once, when the component is created.
 - `filter(translation, candidates)` receives the upstream translation as a
   lazy iterable produced by `for (const candidate of translation)`. It is
   single-pass: read it once.
