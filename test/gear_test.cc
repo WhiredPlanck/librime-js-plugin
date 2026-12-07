@@ -523,6 +523,66 @@ TEST_F(GearTest, ThrowingDisposeDoesNotBreakLaterGears) {
     EXPECT_EQ(translation->Peek()->text(), "alive");
 }
 
+TEST_F(GearTest, AbandonedTranslationClosesIterator) {
+    WriteModule("closing_translator", R"(
+        export function create(env) {
+            return {
+                *translate() {
+                    try {
+                        yield { text: "first" };
+                        yield { text: "second" };
+                    } finally {
+                        env.engine.commitText("closed");
+                    }
+                },
+            };
+        })");
+    std::string committed;
+    engine_->sink().connect(
+        [&committed](const string& text) { committed = text; });
+    {
+        JsTranslator translator(TicketFor("closing_translator"), host_);
+        an<Translation> translation = translator.Query("x", Segment(0, 1));
+        ASSERT_TRUE(translation);
+        ASSERT_TRUE(translation->Peek());
+        EXPECT_EQ(translation->Peek()->text(), "first");
+    }
+    EXPECT_EQ(committed, "closed");
+}
+
+TEST_F(GearTest, ThrowingFinallyOnCloseDoesNotEscape) {
+    // Closing runs the generator's `finally`, which the script may have made
+    // throw. That cannot escape a destructor, and later components must still
+    // load and work.
+    WriteModule("angry_closing_translator", R"(
+        export function create() {
+            return {
+                *translate() {
+                    try {
+                        yield { text: "first" };
+                    } finally {
+                        throw new Error("close boom");
+                    }
+                },
+            };
+        })");
+    WriteModule("after_closing", R"(
+        export function create() {
+            return { *translate() { yield { text: "still works" }; } };
+        })");
+    {
+        JsTranslator translator(TicketFor("angry_closing_translator"), host_);
+        an<Translation> translation = translator.Query("x", Segment(0, 1));
+        ASSERT_TRUE(translation);
+        ASSERT_TRUE(translation->Peek());
+    }
+    JsTranslator translator(TicketFor("after_closing"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "still works");
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace js

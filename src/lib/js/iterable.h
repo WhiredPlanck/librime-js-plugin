@@ -2,6 +2,7 @@
 
 #include <quickjs.h>
 
+#include "lib/js/runtime.h"
 #include "lib/js/value.h"
 
 namespace rime {
@@ -11,7 +12,10 @@ namespace js {
 // error propagates as an Exception.
 class Iterator {
 public:
-    Iterator(JSContext* ctx, JSAtom iterator_atom, JSValueConst iterable);
+    Iterator(Runtime* runtime, JSValueConst iterable);
+    // Closes the iterator when it was not exhausted, so a generator that was
+    // abandoned still runs its `finally` blocks and releases `using` bindings.
+    ~Iterator();
 
     Iterator(const Iterator&) = delete;
     Iterator& operator=(const Iterator&) = delete;
@@ -21,9 +25,11 @@ public:
     bool Next(Value* item);
 
 private:
+    Runtime* runtime_;
     JSContext* ctx_;
     Value next_;
     Value iterator_;
+    bool done_ = false;
 };
 
 }  // namespace js

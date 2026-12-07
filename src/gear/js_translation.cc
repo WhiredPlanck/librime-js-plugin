@@ -15,8 +15,7 @@ JsTranslation::JsTranslation(an<Host> host,
       defaults_(defaults),
       component_name_(std::move(component_name)) {
     Runtime::Access access(host_->runtime());
-    iterator_ = std::make_unique<Iterator>(
-        access.context(), host_->runtime()->iterator_atom(), iterable.get());
+    iterator_ = std::make_unique<Iterator>(host_->runtime(), iterable.get());
     Next();
 }
 

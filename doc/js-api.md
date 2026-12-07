@@ -102,6 +102,9 @@ standard protocol; `dispose()` is the shorter name and the one used in the
 examples. Inside a handler you can use `using` for your own resources: the host
 only calls this one teardown method when it drops the component.
 
+`[Symbol.asyncDispose]` is not used, and neither is an `async` teardown: the
+host never awaits, so only the part before the first `await` would run.
+
 ## Handlers the host looks for
 
 The host finds a handler by name and skips it when the component does not
@@ -200,6 +203,11 @@ export function create(env) {
   shape and a large result set is never materialised.
 - Returning `undefined`, or yielding nothing, means "no candidates"; the next
   translator gets its turn.
+- The iterable is closed when rime stops reading it early, which is routine:
+  a menu page is full, or a filter short-circuits. A generator then runs its
+  `finally` blocks and disposes its `using` bindings, exactly as a `for...of`
+  loop that breaks would. Cleanup therefore does not wait for the engine to
+  collect the script object.
 
 `start` and `end` on a candidate default to the segment's own range, and `type`
 defaults to the component's name space, so the common case needs only `text`.
