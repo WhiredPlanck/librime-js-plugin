@@ -58,7 +58,7 @@ The module then provides the handlers in one of three shapes:
 
 ```js
 // 1. Factory: the closure is the component's instance state.
-export function create(env) {
+export function create({ engine, name }) {
   const cache = new Map();
   return {
     translate(input, segment) { /* ... */ },
@@ -71,15 +71,15 @@ export function translate(input, segment) { /* ... */ }
 
 // 3. Single-file shape, in rime.js only: the export is either a factory or,
 //    if it is an object, the handlers themselves.
-export function date_translator(env) {
+export function date_translator({ engine }) {
   return { translate(input, segment) { /* ... */ } };
 }
 ```
 
-If the module exports `create`, it is called with `env` and its return value is
-the handler object; otherwise the module namespace itself is the handler
-object. An export taken from `rime.js` may also be a function, which is then
-called with `env`.
+If the module exports `create`, it is called with the object described under
+"What a factory receives" and its return value is the handler object;
+otherwise the module namespace itself is the handler object. An export taken
+from `rime.js` may also be a function, which is called the same way.
 
 A component that fails to load, or whose `create` throws, is disabled: every
 call falls back to the neutral behaviour described below. The error, with its
@@ -142,22 +142,37 @@ A component that provides none logs a warning instead, because it cannot do
 anything. Anything on the handler object beyond these names is instance state
 and is never called by the host.
 
-## `env`
+## What a factory receives
 
-Every component receives an object of this shape, either through `create(env)`
-or as the argument of a factory exported from `rime.js`.
+A factory is called with the two things the component cannot derive for itself:
 
 ```js
 {
-  nameSpace: "date_translator",  // the name from the schema
-  engine: Engine,                // see "rime module"
-  context: Context,              // equal to engine.context
-  schema: Schema,                // equal to engine.schema
+  engine: Engine,             // owns this component; see "rime module"
+  name: "date_translator",    // the name from the schema
 }
 ```
 
-`env` is created per component, so two components never share it. What they do
-share is the JavaScript context itself; see "State and lifetime".
+Everything else hangs off the engine, which carries `engine.context` and
+`engine.schema`. There are no aliases for them, on purpose: one handle, one way
+to reach the rest.
+
+The common shape is to take what you need and drop the wrapper:
+
+```js
+export function create({ engine, name }) {
+  const { context, schema } = engine;
+  ...
+}
+```
+
+`name` is the key of the component's own section in the schema config, so
+`engine.schema.config.getBool(name + "/enabled")` reads what the schema wrote
+under this component. A component that needs nothing can simply declare
+`create()`.
+
+The object is created per component, so two components never share it. What they
+do share is the JavaScript context itself; see "State and lifetime".
 
 ## Logging
 
@@ -194,7 +209,7 @@ use.
 ## Translators
 
 ```js
-export function create(env) {
+export function create() {
   return {
     *translate(input, segment) {
       if (input !== "date") return;
@@ -223,7 +238,7 @@ defaults to the component's name space, so the common case needs only `text`.
 ## Filters
 
 ```js
-export function create(env) {
+export function create() {
   return {
     tagsMatch(segment) {
       return segment.tags.includes("abc");
@@ -254,12 +269,13 @@ export function create(env) {
 ## Processors
 
 ```js
-export function create(env) {
+export function create({ engine }) {
+  const context = engine.context;
   return {
     process(key) {
       if (key.repr !== "F4") return "noop";
-      const on = !env.context.getOption("simplified");
-      env.context.setOption("simplified", on);
+      const on = !context.getOption("simplified");
+      context.setOption("simplified", on);
       return "accepted";
     },
   };
@@ -395,7 +411,7 @@ exposed, deliberately: a script must not be able to overwrite a user's files.
 
 | Member | Result |
 | --- | --- |
-| `context`, `schema` | the same objects as on `env` |
+| `context`, `schema` | the engine's context and schema |
 | `commitText(text)` | commits text directly |
 | `processKey(repr)` | boolean, feeds a key back into the engine |
 

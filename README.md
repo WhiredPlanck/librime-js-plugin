@@ -40,10 +40,10 @@ The name after `@` is the module name, resolved under `<user data>/js/` and
 then `<shared data>/js/`. `rime.js` can still hold several components as named
 exports.
 
-The full contract — `env`, the four handlers, the data objects, the `rime`
-module and its `Context` / `Config` / `Schema` / `Engine` bindings, error
-behaviour and lifetime rules — is in [doc/js-api.md](doc/js-api.md). Runnable
-examples are in [sample/](sample/).
+The full contract — what a factory receives, the four handlers, the data
+objects, the `rime` module and its `Context` / `Config` / `Schema` / `Engine`
+bindings, error behaviour and lifetime rules — is in
+[doc/js-api.md](doc/js-api.md). Runnable examples are in [sample/](sample/).
 
 ## Requirements
 

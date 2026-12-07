@@ -18,19 +18,24 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             if (!condition) throw new Error(message);
         }
 
-        export function create(env) {
-            check(env.engine instanceof Engine, "engine type");
-            check(env.context instanceof Context, "context type");
-            check(env.schema instanceof Schema, "schema type");
-            check(env.schema.config instanceof Config, "config type");
-            check(env.context === env.engine.context, "context alias");
-            check(env.schema === env.engine.schema, "schema alias");
+        export function create(info) {
+            const { engine, name } = info;
+            check(engine instanceof Engine, "engine type");
+            check(engine.context instanceof Context, "context type");
+            check(engine.schema instanceof Schema, "schema type");
+            check(engine.schema.config instanceof Config, "config type");
+            check(name === "typed_translator", "name comes from the schema");
+
+            // The argument carries no aliases: the context and schema are
+            // reachable only through the engine.
+            check(info.context === undefined, "no context alias");
+            check(info.schema === undefined, "no schema alias");
 
             // Absent keys read as undefined so a script can tell them apart
             // from a default value.
-            check(env.schema.config.getBool("missing/key") === undefined,
+            check(engine.schema.config.getBool("missing/key") === undefined,
                   "absent bool");
-            check(env.schema.config.isNull("missing/key"), "absent is null");
+            check(engine.schema.config.isNull("missing/key"), "absent is null");
 
             return { *translate() { yield { text: "types ok" }; } };
         })");
@@ -44,13 +49,12 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
 
 TEST_F(GearTest, ContextReportsCompositionState) {
     WriteModule("state_translator", R"(
-        export function create(env) {
+        export function create({ engine }) {
+            const context = engine.context;
             return {
                 *translate() {
-                    const preedit = env.context.getPreedit();
-                    yield {
-                        text: `${env.context.isComposing()}:${preedit.caretPos}`,
-                    };
+                    const preedit = context.getPreedit();
+                    yield { text: `${context.isComposing()}:${preedit.caretPos}` };
                 },
             };
         })");

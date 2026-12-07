@@ -55,7 +55,7 @@ std::string ReadFile(const std::filesystem::path& file) {
 
 TEST_F(GearTest, TranslatorStreamsCandidates) {
     WriteModule("streaming_translator", R"(
-        export function create(env) {
+        export function create() {
             return {
                 *translate(input, segment) {
                     if (input !== "date") return;
@@ -333,10 +333,10 @@ TEST_F(GearTest, MissingComponentDisablesGear) {
 
 TEST_F(GearTest, DisposeRunsOnTeardown) {
     WriteModule("disposing_translator", R"(
-        export function create(env) {
+        export function create({ engine }) {
             return {
                 *translate() {},
-                dispose() { env.engine.commitText("disposed"); },
+                dispose() { engine.commitText("disposed"); },
             };
         })");
 
@@ -353,10 +353,10 @@ TEST_F(GearTest, DisposeAcceptsSymbolDispose) {
     // Symbol.dispose is the standard name now that the engine supports it; a
     // component that only defines it must still be torn down.
     WriteModule("symbol_disposing_translator", R"(
-        export function create(env) {
+        export function create({ engine }) {
             return {
                 *translate() {},
-                [Symbol.dispose]() { env.engine.commitText("symbol disposed"); },
+                [Symbol.dispose]() { engine.commitText("symbol disposed"); },
             };
         })");
 
@@ -373,11 +373,11 @@ TEST_F(GearTest, DisposeAcceptsSymbolDispose) {
 TEST_F(GearTest, DisposePrefersPlainMethod) {
     // With both names present only one may run, and the documented one wins.
     WriteModule("both_disposing_translator", R"(
-        export function create(env) {
+        export function create({ engine }) {
             return {
                 *translate() {},
-                dispose() { env.engine.commitText("plain"); },
-                [Symbol.dispose]() { env.engine.commitText("symbol"); },
+                dispose() { engine.commitText("plain"); },
+                [Symbol.dispose]() { engine.commitText("symbol"); },
             };
         })");
 
@@ -425,10 +425,10 @@ TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {
             };
         })");
     WriteModule("leak_processor", R"(
-        export function create(env) {
+        export function create({ engine }) {
             return {
-                process(key) {
-                    return env.context.getOption("no_such_option")
+                process() {
+                    return engine.context.getOption("no_such_option")
                                ? "accepted" : "noop";
                 },
             };
@@ -525,14 +525,14 @@ TEST_F(GearTest, ThrowingDisposeDoesNotBreakLaterGears) {
 
 TEST_F(GearTest, AbandonedTranslationClosesIterator) {
     WriteModule("closing_translator", R"(
-        export function create(env) {
+        export function create({ engine }) {
             return {
                 *translate() {
                     try {
                         yield { text: "first" };
                         yield { text: "second" };
                     } finally {
-                        env.engine.commitText("closed");
+                        engine.commitText("closed");
                     }
                 },
             };

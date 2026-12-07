@@ -81,15 +81,14 @@ void GearBase::Load(const Ticket& ticket) {
     JSContext* ctx = context();
     const Classes& classes = host_->classes();
 
-    Value env = NewObject(ctx);
-    SetProperty(ctx, env.get(), "nameSpace",
-                NewString(ctx, ticket.name_space).get());
+    // What a component cannot derive for itself: the engine that owns it, and
+    // the name the schema gave it. Everything else hangs off the engine; there
+    // are no aliases, so there is one way to reach the context and the schema.
+    Value info = NewObject(ctx);
     Value engine(ctx, MakeEngine(ctx, classes, ticket.engine));
-    SetProperty(ctx, env.get(), "engine", engine.get());
-    SetProperty(ctx, env.get(), "context",
-                GetProperty(ctx, engine.get(), "context").get());
-    SetProperty(ctx, env.get(), "schema",
-                GetProperty(ctx, engine.get(), "schema").get());
+    SetProperty(ctx, info.get(), "engine", engine.get());
+    SetProperty(ctx, info.get(), "name",
+                NewString(ctx, ticket.name_space).get());
 
     Value namespace_value;
     const auto file = runtime()->Resolve(ticket.name_space);
@@ -108,7 +107,7 @@ void GearBase::Load(const Ticket& ticket) {
                        ? Value::Borrow(ctx, namespace_value.get())
                        : GetProperty(ctx, namespace_value.get(), "create");
     if (JS_IsFunction(ctx, create.get())) {
-        JSValueConst argument = env.get();
+        JSValueConst argument = info.get();
         handlers_ =
             Call(ctx, create.get(), namespace_value.get(), 1, &argument);
     } else {
