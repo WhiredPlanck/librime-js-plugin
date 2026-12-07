@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 #include <rime/common.h>
 #include <rime/engine.h>
-#include <rime/module.h>
 #include <rime/ticket.h>
 
 #include <chrono>
@@ -31,11 +30,8 @@ protected:
         std::filesystem::remove_all(directory_, error);
         std::filesystem::create_directories(directory_ / "js", error);
 
-        // The engine needs the core components, in particular the config
-        // component; the service loads them during initialisation.
-        ModuleManager::instance().LoadModule(
-            ModuleManager::instance().Find("core"));
-
+        // The engine needs the core components, which the process-wide
+        // environment registers through the public C API.
         engine_.reset(Engine::Create());
         host_ = std::make_shared<Host>();
         host_->runtime()->SetSearchPaths({directory_ / "js"});

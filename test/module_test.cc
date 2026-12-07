@@ -4,7 +4,6 @@
 
 #include <gtest/gtest.h>
 #include <rime/engine.h>
-#include <rime/module.h>
 #include <rime/registry.h>
 #include <rime/segmentation.h>
 #include <rime/service.h>
@@ -23,12 +22,13 @@ using namespace rime;
 class JsModuleTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        ModuleManager::instance().LoadModule(
-            ModuleManager::instance().Find("core"));
-
-        module_ = ModuleManager::instance().Find("js");
+        // The module is registered by the library's static initialiser; load
+        // it through the C API so this test needs nothing rime does not
+        // export. The core components were registered process-wide.
+        module_ = RimeFindModule("js");
         ASSERT_TRUE(module_) << "the plugin did not register its module";
-        ModuleManager::instance().LoadModule(module_);
+        ASSERT_TRUE(module_->initialize) << "the module has no initializer";
+        module_->initialize();
 
         // The module resolves component names under the user data directory,
         // which the test environment points at a scratch location.

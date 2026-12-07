@@ -27,7 +27,10 @@ public:
         traits.staging_dir = g_data_dir.c_str();
         traits.app_name = "rime.js.test";
         g_traits = traits;
+        // setup() only prepares the deployer; initialize() is what registers
+        // the core components an engine needs, through the public C API.
         rime_get_api()->setup(&g_traits);
+        rime_get_api()->initialize(&g_traits);
     }
 
     void TearDown() override { rime_get_api()->finalize(); }
