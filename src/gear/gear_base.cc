@@ -52,7 +52,7 @@ void GearBase::Load(const Ticket& ticket) {
         namespace_value = runtime()->EvaluateModule(file);
     } else {
         // A name that matches no file may still be an export of rime.js.
-        namespace_value = runtime()->GetLegacyExport(ticket.name_space);
+        namespace_value = runtime()->GetSharedExport(ticket.name_space);
         if (namespace_value.empty() || JS_IsUndefined(namespace_value.get())) {
             throw Exception(
                 "no JavaScript module named '" + ticket.name_space + "'", "");

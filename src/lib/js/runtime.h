@@ -41,9 +41,9 @@ public:
 
     // Names that do not resolve to a file fall back to the exports of this
     // namespace, so a single rime.js can still hold several components.
-    void SetLegacyNamespace(Value namespace_value);
+    void SetSharedNamespace(Value namespace_value);
     // Returns an empty value when the namespace has no such export.
-    Value GetLegacyExport(const std::string& name);
+    Value GetSharedExport(const std::string& name);
 
     // Serialises access to the context and arms the execution deadline. Every
     // entry point from C++ into JS is wrapped in one of these.
@@ -86,7 +86,7 @@ private:
     JSAtom iterator_atom_ = JS_ATOM_NULL;
     std::vector<std::filesystem::path> search_paths_;
     std::map<std::string, Value> modules_;
-    Value legacy_namespace_;
+    Value shared_namespace_;
 
     std::recursive_mutex mutex_;
     int access_depth_ = 0;

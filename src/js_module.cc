@@ -32,7 +32,7 @@ private:
 
 // Components that resolve to no file fall back to named exports of rime.js, so
 // a single script can still define several of them.
-void LoadLegacyNamespace(js::Host* host) {
+void LoadSharedNamespace(js::Host* host) {
     const auto& deployer = Service::instance().deployer();
     for (const auto& directory :
          {deployer.user_data_dir, deployer.shared_data_dir}) {
@@ -42,7 +42,7 @@ void LoadLegacyNamespace(js::Host* host) {
             continue;
         }
         try {
-            host->runtime()->SetLegacyNamespace(
+            host->runtime()->SetSharedNamespace(
                 host->runtime()->EvaluateModule(file));
             LOG(INFO) << "js: loaded " << file;
         } catch (const js::Exception& error) {
@@ -60,7 +60,7 @@ void rime_js_initialize() {
     g_host = std::make_shared<js::Host>();
     g_host->runtime()->SetSearchPaths(
         {deployer.user_data_dir / "js", deployer.shared_data_dir / "js"});
-    LoadLegacyNamespace(g_host.get());
+    LoadSharedNamespace(g_host.get());
 
     Registry& registry = Registry::instance();
     registry.Register("js_processor", new JsComponent<js::JsProcessor>(g_host));

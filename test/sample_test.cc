@@ -132,7 +132,7 @@ TEST_F(SampleTest, F4Processor) {
 }
 
 TEST_F(SampleTest, SingleFileLayout) {
-    host_->runtime()->SetLegacyNamespace(
+    host_->runtime()->SetSharedNamespace(
         host_->runtime()->EvaluateModule(kSampleDir / "rime.js"));
 
     JsTranslator translator(TicketFor("filestamp_translator"), host_);

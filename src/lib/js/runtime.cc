@@ -87,7 +87,7 @@ Runtime::Runtime() {
 }
 
 Runtime::~Runtime() {
-    legacy_namespace_.Reset();
+    shared_namespace_.Reset();
     modules_.clear();
     if (context_) {
         if (iterator_atom_ != JS_ATOM_NULL) {
@@ -223,16 +223,16 @@ Value Runtime::EvaluateModule(const std::filesystem::path& file) {
     return Value(context_, namespace_value);
 }
 
-void Runtime::SetLegacyNamespace(Value namespace_value) {
-    legacy_namespace_ = std::move(namespace_value);
+void Runtime::SetSharedNamespace(Value namespace_value) {
+    shared_namespace_ = std::move(namespace_value);
 }
 
-Value Runtime::GetLegacyExport(const std::string& name) {
-    if (legacy_namespace_.empty()) {
+Value Runtime::GetSharedExport(const std::string& name) {
+    if (shared_namespace_.empty()) {
         return {};
     }
     Access access(this);
-    return GetProperty(context_, legacy_namespace_.borrow(), name.c_str());
+    return GetProperty(context_, shared_namespace_.borrow(), name.c_str());
 }
 
 int Runtime::Interrupt(JSRuntime* /*runtime*/, void* opaque) {

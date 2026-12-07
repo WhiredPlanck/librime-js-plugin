@@ -202,19 +202,19 @@ TEST_F(GearTest, ResolvesDirectoryIndexModule) {
     EXPECT_EQ(translation->Peek()->text(), "from index");
 }
 
-TEST_F(GearTest, FallsBackToLegacyNamespaceExport) {
+TEST_F(GearTest, FallsBackToSharedNamespaceExport) {
     WriteModule("rime", R"(
-        export function legacy_translator() {
-            return { *translate() { yield { text: "legacy" }; } };
+        export function rime_js_translator() {
+            return { *translate() { yield { text: "from rime.js" }; } };
         })");
-    host_->runtime()->SetLegacyNamespace(
+    host_->runtime()->SetSharedNamespace(
         host_->runtime()->EvaluateModule(directory_ / "js" / "rime.js"));
 
-    JsTranslator translator(TicketFor("legacy_translator"), host_);
+    JsTranslator translator(TicketFor("rime_js_translator"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
-    EXPECT_EQ(translation->Peek()->text(), "legacy");
+    EXPECT_EQ(translation->Peek()->text(), "from rime.js");
 }
 
 TEST_F(GearTest, MissingComponentDisablesGear) {

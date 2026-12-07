@@ -58,8 +58,8 @@ export function create(env) {
 // 2. Bare exports, for stateless components.
 export function translate(input, segment) { /* ... */ }
 
-// 3. Legacy single-file shape, in rime.js only: the export is either a
-//    factory or, if it is an object, the handlers themselves.
+// 3. Single-file shape, in rime.js only: the export is either a factory or,
+//    if it is an object, the handlers themselves.
 export function date_translator(env) {
   return { translate(input, segment) { /* ... */ } };
 }
@@ -67,8 +67,8 @@ export function date_translator(env) {
 
 If the module exports `create`, it is called with `env` and its return value is
 the handler object; otherwise the module namespace itself is the handler
-object. In the legacy `rime.js` case the named export may also be a function,
-which is then called with `env`.
+object. An export taken from `rime.js` may also be a function, which is then
+called with `env`.
 
 A component that fails to load, or whose `create` throws, is disabled: every
 call falls back to the neutral behaviour described below. The error, with its
@@ -88,7 +88,7 @@ Since the engine has no `using` support, `dispose()` is a method, not
 ## `env`
 
 Every component receives an object of this shape, either through `create(env)`
-or as the first argument of the legacy factory.
+or as the argument of a factory exported from `rime.js`.
 
 ```js
 {

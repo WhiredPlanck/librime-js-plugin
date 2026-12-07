@@ -1,6 +1,6 @@
 # librime-js: extending [RIME](https://rime.im) with JavaScript
 
-![Build status](https://github.com/WhiredPlanck/librime-quickjs/actions/workflows/ci.yml/badge.svg)
+![Build status](https://github.com/WhiredPlanck/librime-js-plugin/actions/workflows/ci.yml/badge.svg)
 
 A librime plugin that lets a schema extend the engine with JavaScript. It
 supplies the same four component types as librime-lua, but the script contract
@@ -56,8 +56,8 @@ examples are in [sample/](sample/).
 The plugin is built as part of a librime tree:
 
 ```bash
-git clone --recurse-submodules https://github.com/WhiredPlanck/librime-quickjs
-ln -s "$(pwd)/librime-quickjs" /path/to/librime/plugins/js-plugin
+git clone --recurse-submodules https://github.com/WhiredPlanck/librime-js-plugin
+ln -s "$(pwd)/librime-js-plugin" /path/to/librime/plugins/js-plugin
 cd /path/to/librime
 cmake -B build -DENABLE_EXTERNAL_PLUGINS=ON
 cmake --build build
