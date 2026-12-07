@@ -25,6 +25,14 @@ deliberately absent:
 | `structuredClone` | Deep-copy with `JSON.parse(JSON.stringify(value))`. |
 | `AbortController` | Cancellation is not observable from a script. |
 
+`Intl` and `Temporal` are being ported upstream
+([quickjs-ng#1150](https://github.com/quickjs-ng/quickjs/issues/1150)), so both
+may arrive without any change to a script. Temporal is worth waiting for rather
+than working around, but it does not replace helpers: it fixes date arithmetic,
+time zones and calendar systems, while localised strings remain Intl's job.
+Either way `2026年12月7日` comes from code such as
+[sample/js/utils/date.js](../sample/js/utils/date.js).
+
 Modules, classes, generators, `async` functions, `Promise`, `WeakRef` and
 `FinalizationRegistry` are all supported by the language. Explicit resource
 management is available too: `Symbol.dispose`, `DisposableStack` and the
