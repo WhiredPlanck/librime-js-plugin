@@ -47,7 +47,7 @@ bindings, error behaviour and lifetime rules — is in
 
 ## Requirements
 
-- librime with `ENABLE_EXTERNAL_PLUGINS=ON`
+- librime with `ENABLE_EXTERNAL_PLUGINS=ON` (not needed on Windows, see below)
 - quickjs-ng, bundled as a submodule and linked statically into the plugin
 - CMake 3.10 or newer
 
@@ -65,6 +65,10 @@ cmake --build build
 
 The result is `build/lib/rime-plugins/librime-js.so`, with the JavaScript
 engine inside it; nothing else has to be installed.
+
+On Windows, build with `-DBUILD_MERGED_PLUGINS=ON -DENABLE_EXTERNAL_PLUGINS=OFF`
+instead. Rime cannot load external plugin libraries on Windows yet, so the
+plugin is compiled into `rime.dll` and there is no separate file to install.
 
 ## Installing
 
