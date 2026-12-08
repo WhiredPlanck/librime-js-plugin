@@ -421,6 +421,10 @@ either handle writes to the same segment.
 Writes go to what rime is holding, so they take effect for the rest of the
 round. The view is a lease: valid during the call, and a later use throws.
 
+`start`, `end`, `length` and `context.caretPos` are byte offsets into
+`context.input`, as rime stores them. A JavaScript string's `.length` counts
+UTF-16 units instead, so the two agree only for ASCII input.
+
 Outside a call the getter returns the last segment of the composition, or
 `null` when there is none.
 
