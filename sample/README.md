@@ -18,9 +18,10 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/pin_cand_filter.js` | filter | a config list, and reading the upstream in two loops |
 | `js/f4_processor.js` | processor | toggling an option |
 
-The part after `@` is the file name; the part before it is the component type
-the plugin registers. `rime.js` demonstrates the single-file layout described in
-[../doc/js-api.md](../doc/js-api.md).
+The part after `@` is the module, and the part before it is the component type
+the plugin registers. A bare name resolves to `js/<name>.js`; `./name.js` and
+`sub/name` pick a file directly. `rime.js` demonstrates the single-file layout
+described in [../doc/js-api.md](../doc/js-api.md).
 
 ```yaml
 # in a *.custom.yaml
