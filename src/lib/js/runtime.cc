@@ -192,6 +192,11 @@ Runtime::Runtime() {
 Runtime::~Runtime() {
     shared_namespace_.Reset();
     modules_.clear();
+    if (runtime_) {
+        // The libc handlers hold values of their own and go before the context
+        // they were made in, the order quickjs-libc itself uses.
+        js_std_free_handlers(runtime_);
+    }
     if (context_) {
         if (iterator_atom_ != JS_ATOM_NULL) {
             JS_FreeAtom(context_, iterator_atom_);
@@ -202,7 +207,6 @@ Runtime::~Runtime() {
         JS_FreeContext(context_);
     }
     if (runtime_) {
-        js_std_free_handlers(runtime_);
         JS_FreeRuntime(runtime_);
     }
 }
