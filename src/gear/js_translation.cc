@@ -63,6 +63,7 @@ bool JsTranslation::Next() {
             return true;
         }
         if (!failed_ || !fallback_) {
+            candidate_.reset();
             set_exhausted(true);
             return false;
         }
@@ -71,6 +72,7 @@ bool JsTranslation::Next() {
         replay_position_ = served_;
     }
     if (!NextFromFallback()) {
+        candidate_.reset();
         set_exhausted(true);
         return false;
     }
