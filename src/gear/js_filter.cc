@@ -3,6 +3,8 @@
 #include <rime/candidate.h>
 #include <rime/common.h>
 #include <rime/config.h>
+#include <rime/context.h>
+#include <rime/engine.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
 
@@ -81,7 +83,6 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
     Runtime::Access access(runtime());
     JSContext* ctx = access.context();
     const Classes& classes = host_->classes();
-    const SegmentAnchor anchor{nullptr, 0, segment_};
     // Views handed to the script stay valid as long as the translation that
     // consumes its answer, so the round owns them, not the call.
     const SharedLease round = std::make_shared<Lease>();
@@ -93,7 +94,7 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
         const CandidateDefaults defaults =
             DefaultsFrom(translation, identity());
 
-        Frame frame(*this, EntryKind::filter, anchor);
+        Frame frame(*this, EntryKind::filter, anchor_);
         Value source(
             ctx, MakeTranslationIterable(ctx, classes, tee, LeaseRef(round)));
 
@@ -113,7 +114,8 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
             return MakeTeeTranslation(std::move(tee));
         }
         return New<JsTranslation>(host_, std::move(iterable), defaults,
-                                  identity(), round, tee);
+                                  identity(), round, EntryKind::filter, anchor_,
+                                  tee);
     } catch (const Exception& error) {
         LOG(ERROR) << "js: filter '" << identity()
                    << "' failed: " << error.what() << error.stack();
@@ -123,7 +125,7 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
 }
 
 bool JsFilter::AppliesToSegment(Segment* segment) {
-    segment_ = segment;
+    anchor_ = AnchorIn(&engine_->context()->composition(), segment);
     if (!ready()) {
         return TagsMatch(segment);
     }
@@ -132,11 +134,10 @@ bool JsFilter::AppliesToSegment(Segment* segment) {
         return TagsMatch(segment);
     }
     JSContext* ctx = access.context();
-    const SegmentAnchor anchor{nullptr, 0, segment};
     try {
-        Frame frame(*this, EntryKind::filter, anchor);
+        Frame frame(*this, EntryKind::filter, anchor_);
         Value segment_value =
-            SegmentToView(ctx, host_->classes().segment_view, anchor,
+            SegmentToView(ctx, host_->classes().segment_view, anchor_,
                           runtime()->calls().FrameLease());
         JSValueConst argv[] = {segment_value.get()};
         Value result = CallHandler("tagsMatch", 1, argv);

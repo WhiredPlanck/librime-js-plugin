@@ -3,17 +3,48 @@
 namespace rime {
 namespace js {
 
+SegmentAnchor AnchorIn(Segmentation* composition, const Segment* segment) {
+    if (composition && segment) {
+        for (size_t index = 0; index < composition->size(); ++index) {
+            if (&(*composition)[index] == segment) {
+                return {composition, index, nullptr};
+            }
+        }
+    }
+    return {nullptr, 0, const_cast<Segment*>(segment)};
+}
+
 SharedLease CallStack::Push(EntryKind kind,
                             SegmentAnchor anchor,
-                            KeepFunction keep) {
-    SharedLease lease = std::make_shared<Lease>();
-    scopes_.push_back(Scope{kind, anchor, lease, std::move(keep)});
-    return lease;
+                            KeepFunction keep,
+                            SharedLease lease) {
+    const bool borrowed = lease != nullptr;
+    if (!borrowed) {
+        lease = std::make_shared<Lease>();
+    }
+    scopes_.push_back(
+        Scope{kind, anchor, std::move(lease), !borrowed, std::move(keep)});
+    return scopes_.back().lease;
 }
 
 void CallStack::Pop() {
-    scopes_.back().lease->Revoke();
+    if (scopes_.back().owns_lease) {
+        scopes_.back().lease->Revoke();
+    }
     scopes_.pop_back();
+}
+
+CallScope::CallScope(CallStack& stack,
+                     EntryKind kind,
+                     SegmentAnchor anchor,
+                     CallStack::KeepFunction keep,
+                     SharedLease lease)
+    : stack_(stack) {
+    stack_.Push(kind, anchor, std::move(keep), std::move(lease));
+}
+
+CallScope::~CallScope() {
+    stack_.Pop();
 }
 
 EntryKind CallStack::kind() const {

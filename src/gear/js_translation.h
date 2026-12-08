@@ -31,6 +31,8 @@ public:
                   const CandidateDefaults& defaults,
                   std::string identity,
                   SharedLease lease,
+                  EntryKind kind,
+                  SegmentAnchor anchor,
                   std::shared_ptr<Tee> fallback = nullptr);
 
     ~JsTranslation() override;
@@ -47,6 +49,8 @@ private:
     CandidateDefaults defaults_;
     std::string identity_;
     SharedLease lease_;
+    EntryKind kind_;
+    SegmentAnchor anchor_;
     std::shared_ptr<Tee> fallback_;
     // How many candidates this translation already served, and where the
     // replay starts once the script has failed.

@@ -29,6 +29,10 @@ struct SegmentAnchor {
     }
 };
 
+// Locates a segment inside the composition, so a view can find it again after
+// the vector has moved. A segment that is not part of it keeps its address.
+SegmentAnchor AnchorIn(Segmentation* composition, const Segment* segment);
+
 // A component subscription. The signal stays connected until the script calls
 // off() or the component is destroyed, whichever comes first.
 class Subscription {
@@ -58,7 +62,12 @@ class CallStack {
 public:
     using KeepFunction = std::function<void(std::shared_ptr<Subscription>)>;
 
-    SharedLease Push(EntryKind kind, SegmentAnchor anchor, KeepFunction keep);
+    // Publishes one call. A null `lease` creates one that Pop revokes; a
+    // supplied lease is borrowed, for a call whose views must outlive it.
+    SharedLease Push(EntryKind kind,
+                     SegmentAnchor anchor,
+                     KeepFunction keep,
+                     SharedLease lease = nullptr);
     void Pop();
 
     EntryKind kind() const;
@@ -71,10 +80,30 @@ private:
         EntryKind kind = EntryKind::setup;
         SegmentAnchor anchor;
         SharedLease lease;
+        bool owns_lease = true;
         KeepFunction keep;
     };
 
     std::vector<Scope> scopes_;
+};
+
+// Holds one call scope open. A gear uses it per handler call; a translation
+// uses it per candidate it pulls, because a generator's body keeps running
+// after translate() returned and still works on the same segment.
+class CallScope {
+public:
+    CallScope(CallStack& stack,
+              EntryKind kind,
+              SegmentAnchor anchor = {},
+              CallStack::KeepFunction keep = {},
+              SharedLease lease = nullptr);
+    ~CallScope();
+
+    CallScope(const CallScope&) = delete;
+    CallScope& operator=(const CallScope&) = delete;
+
+private:
+    CallStack& stack_;
 };
 
 }  // namespace js

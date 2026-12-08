@@ -257,11 +257,11 @@ yield candidate.with({ comment: "old" });
 `quality` belong to the origin segment; passing one is an error rather than a
 silent detach from what the candidate learns into.
 
-A view lives for the duration of the call that produced it. Using one later
-throws instead of reading freed state. Anything that crossed a serialisation
-boundary — a JSON round trip, a hand-built object — is plain data: it becomes a
-new candidate and is not learned. One rule: **identity lives in the object, a
-copy is data.**
+A view lives as long as the call that produced it and, for a candidate read
+from a translation, as long as that translation. Using one later throws instead
+of reading freed state. Anything that crossed a serialisation boundary — a JSON
+round trip, a hand-built object — is plain data: it becomes a new candidate and
+is not learned. One rule: **identity lives in the object, a copy is data.**
 
 Views are frozen, so `candidate.comment = "x"` throws.
 

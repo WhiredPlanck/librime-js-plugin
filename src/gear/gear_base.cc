@@ -93,16 +93,12 @@ std::string DeriveIdentity(const std::string& specifier) {
 }  // namespace
 
 GearBase::Frame::Frame(GearBase& gear, EntryKind kind, SegmentAnchor anchor)
-    : runtime_(gear.runtime()) {
-    runtime_->calls().Push(kind, anchor,
-                           [&gear](std::shared_ptr<Subscription> subscription) {
-                               gear.Keep(std::move(subscription));
-                           });
-}
-
-GearBase::Frame::~Frame() {
-    runtime_->calls().Pop();
-}
+    : scope_(gear.runtime()->calls(),
+             kind,
+             anchor,
+             [&gear](std::shared_ptr<Subscription> subscription) {
+                 gear.Keep(std::move(subscription));
+             }) {}
 
 GearBase::GearBase(const Ticket& ticket, an<Host> host)
     : host_(std::move(host)),

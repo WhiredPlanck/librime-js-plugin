@@ -34,13 +34,12 @@ protected:
     class Frame {
     public:
         Frame(GearBase& gear, EntryKind kind, SegmentAnchor anchor = {});
-        ~Frame();
 
         Frame(const Frame&) = delete;
         Frame& operator=(const Frame&) = delete;
 
     private:
-        Runtime* runtime_;
+        CallScope scope_;
     };
 
     Runtime* runtime() const;

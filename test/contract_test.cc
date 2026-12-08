@@ -48,9 +48,15 @@ an<FifoTranslation> ThreeCandidates() {
 }
 
 // What the menu does: ask the filter about the segment, then apply it.
-an<Translation> RunFilter(JsFilter& filter, an<Translation> source) {
-    Segment segment(0, 3);
-    if (!filter.AppliesToSegment(&segment)) {
+// Runs a filter on a three-character segment of the engine's own composition,
+// which is where rime keeps it for the life of the translation.
+an<Translation> RunFilter(Engine* engine,
+                          JsFilter& filter,
+                          an<Translation> source) {
+    Segmentation& composition = engine->context()->composition();
+    composition.clear();
+    composition.AddSegment(Segment(0, 3));
+    if (!filter.AppliesToSegment(&composition.back())) {
         return nullptr;
     }
     CandidateList candidates;
@@ -88,7 +94,7 @@ TEST_F(GearTest, FilterWithoutAResultLeavesTheUpstreamAlone) {
             return { filter() { return undefined; } };
         })");
     JsFilter filter(TicketFor("undefined_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"a", "b", "c"}));
 }
 
@@ -98,7 +104,7 @@ TEST_F(GearTest, FilterResultThatIsNotATranslationLeavesTheUpstreamAlone) {
             return { filter() { return 7; } };
         })");
     JsFilter filter(TicketFor("number_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"a", "b", "c"}));
 }
 
@@ -115,7 +121,7 @@ TEST_F(GearTest, FilterReplaysWhatTheScriptConsumed) {
             };
         })");
     JsFilter filter(TicketFor("greedy_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"a", "b", "c"}));
 }
 
@@ -130,7 +136,7 @@ TEST_F(GearTest, FilterReplaysAfterReadingAhead) {
             };
         })");
     JsFilter filter(TicketFor("lookahead_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"a", "b", "c"}));
 }
 
@@ -150,7 +156,7 @@ TEST_F(GearTest, ReadingOnPicksUpWhereTheLastLoopStopped) {
             };
         })");
     JsFilter filter(TicketFor("resume_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"a", "b", "c"}));
 }
 
@@ -171,7 +177,7 @@ TEST_F(GearTest, FilterKeepsTheSameCandidate) {
     source->Append(phrase);
 
     JsFilter filter(TicketFor("passthrough_filter"), host_);
-    an<Translation> result = RunFilter(filter, source);
+    an<Translation> result = RunFilter(engine_.get(), filter, source);
     ASSERT_TRUE(result);
     ASSERT_TRUE(result->Peek());
     EXPECT_EQ(result->Peek()->text(), "词");
@@ -231,7 +237,8 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
         })");
 
     JsFilter filter(TicketFor("locked_shape_filter"), host_);
-    an<Translation> result = RunFilter(filter, ThreeCandidates());
+    an<Translation> result =
+        RunFilter(engine_.get(), filter, ThreeCandidates());
     for (const char* text : {"a", "b", "c"}) {
         ASSERT_TRUE(result->Peek());
         EXPECT_EQ(result->Peek()->text(), text);
@@ -264,7 +271,7 @@ TEST_F(GearTest, CandidateViewHasNoOwnFields) {
             };
         })");
     JsFilter filter(TicketFor("shape_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"true,true,true,true,true,true"}));
 }
 
@@ -279,7 +286,7 @@ TEST_F(GearTest, SpreadCandidateIsRefused) {
             };
         })");
     JsFilter filter(TicketFor("spreading_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"a", "b", "c"}));
     EXPECT_TRUE(LogHas("use candidate.with"));
 }
@@ -297,7 +304,7 @@ TEST_F(GearTest, JsonRoundTripMakesANewCandidate) {
     auto source = ThreeCandidates();
     an<Candidate> first = source->Peek();
     JsFilter filter(TicketFor("round_trip_filter"), host_);
-    an<Translation> result = RunFilter(filter, source);
+    an<Translation> result = RunFilter(engine_.get(), filter, source);
     ASSERT_TRUE(result);
     ASSERT_TRUE(result->Peek());
     EXPECT_EQ(result->Peek()->text(), "a");
@@ -319,7 +326,8 @@ TEST_F(GearTest, WithKeepsIdentityAndOverridesOnlyItsFields) {
             };
         })");
     JsFilter filter(TicketFor("rewriting_filter"), host_);
-    an<Translation> result = RunFilter(filter, ThreeCandidates());
+    an<Translation> result =
+        RunFilter(engine_.get(), filter, ThreeCandidates());
     ASSERT_TRUE(result);
     std::vector<std::string> comments;
     std::vector<std::string> preedits;
@@ -359,7 +367,7 @@ TEST_F(GearTest, WithRefusesFieldsItCannotOwn) {
             };
         })");
     JsFilter filter(TicketFor("rejecting_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"rejected", "a"}));
 }
 
@@ -380,7 +388,7 @@ TEST_F(GearTest, AssigningToAViewFieldThrows) {
             };
         })");
     JsFilter filter(TicketFor("assigning_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"threw"}));
 }
 
@@ -401,11 +409,11 @@ TEST_F(GearTest, ViewFromAnEarlierRoundIsNotLive) {
         })");
     {
         JsFilter filter(TicketFor("hoarding_filter"), host_);
-        EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+        EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
                   (std::vector<std::string>{"a"}));
     }
     JsFilter filter(TicketFor("hoarding_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"a", "b", "c"}));
     EXPECT_TRUE(LogHas("no longer live"));
 }
@@ -623,6 +631,44 @@ TEST_F(GearTest, HandleKeptPastTheComponentIsRefused) {
     JsTranslator translator(TicketFor("late_caller"), host_);
     EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
               (std::vector<std::string>{"refused"}));
+}
+
+TEST_F(GearTest, SegmentArgumentOutlivesTheFirstCandidate) {
+    WriteModule("live_segment_translator", R"(
+export function create() {
+    return {
+        *translate(input, segment) {
+            yield { text: `${segment.start}-${segment.end}` };
+            yield { text: segment.tags.join(",") };
+        },
+    };
+}
+)");
+    JsTranslator translator(TicketFor("live_segment_translator"), host_);
+    Segment segment(2, 5);
+    segment.tags.insert("abc");
+    const std::vector<std::string> texts =
+        Texts(translator.Query("abc", segment));
+    EXPECT_EQ(texts, (std::vector<std::string>{"2-5", "abc"}));
+}
+
+TEST_F(GearTest, FilterSeesItsSegmentWhileItRuns) {
+    WriteModule("live_segment_filter", R"(
+export function create({ engine }) {
+    const { context } = engine;
+    return {
+        *filter(translation) {
+            yield { text: "first" };
+            yield { text: `end=${context.segment.end}` };
+        },
+    };
+}
+)");
+    JsFilter filter(TicketFor("live_segment_filter"), host_);
+    Segment segment(0, 3);
+    const std::vector<std::string> texts =
+        Texts(RunFilter(engine_.get(), filter, ThreeCandidates()));
+    EXPECT_EQ(texts, (std::vector<std::string>{"first", "end=3"}));
 }
 
 }  // namespace

@@ -1,6 +1,8 @@
 #include "gear/js_translator.h"
 
 #include <rime/common.h>
+#include <rime/context.h>
+#include <rime/engine.h>
 
 #include "bindings/candidate_spec.h"
 #include "bindings/segment_view.h"
@@ -21,12 +23,15 @@ an<Translation> JsTranslator::Query(const string& input,
     Runtime::Access access(runtime());
     JSContext* ctx = access.context();
     try {
-        const SegmentAnchor anchor{nullptr, 0, const_cast<Segment*>(&segment)};
+        const SegmentAnchor anchor =
+            AnchorIn(&engine_->context()->composition(), &segment);
+        // The segment argument is read on every candidate the script yields,
+        // so the round owns it, not the single handler call.
+        const SharedLease round = std::make_shared<Lease>();
         Frame frame(*this, EntryKind::translator, anchor);
         Value input_value = NewString(ctx, input);
-        Value segment_value =
-            SegmentToView(ctx, host_->classes().segment_view, anchor,
-                          runtime()->calls().FrameLease());
+        Value segment_value = SegmentToView(ctx, host_->classes().segment_view,
+                                            anchor, LeaseRef(round));
         JSValueConst argv[] = {input_value.get(), segment_value.get()};
         Value iterable = CallHandler("translate", 2, argv);
         // An absent handler and a handler that declines both mean the same
@@ -37,8 +42,9 @@ an<Translation> JsTranslator::Query(const string& input,
         }
         const CandidateDefaults defaults{segment.start, segment.end,
                                          identity()};
-        an<Translation> translation = New<JsTranslation>(
-            host_, std::move(iterable), defaults, identity(), nullptr);
+        an<Translation> translation =
+            New<JsTranslation>(host_, std::move(iterable), defaults, identity(),
+                               round, EntryKind::translator, anchor);
         if (translation->exhausted()) {
             return nullptr;
         }

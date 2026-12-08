@@ -27,8 +27,9 @@ private:
     bool TagsMatch(Segment* segment) const;
 
     std::vector<std::string> tags_;
-    // The segment rime is asking about; Apply has no parameter for it.
-    Segment* segment_ = nullptr;
+    // The segment rime is asking about; Apply has no parameter for it. Kept as
+    // an anchor because the composition's storage may move underneath it.
+    SegmentAnchor anchor_;
 };
 
 }  // namespace js
