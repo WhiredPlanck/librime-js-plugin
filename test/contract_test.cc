@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "gear/js_filter.h"
+#include "gear/js_segmentor.h"
 #include "gear/js_processor.h"
 #include "gear/js_translator.h"
 #include "gear_fixture.h"
@@ -753,6 +754,33 @@ export function create({ engine }) {
               "propertyUpdate:some_property");
     EXPECT_EQ(events_of([&] { engine_->ProcessKey(KeyEvent("a")); }),
               "unhandledKey:a");
+}
+
+TEST_F(GearTest, SegmentorCannotDropConfirmedSegments) {
+    WriteModule("reaching_segmentor", R"(
+export function create() {
+    return {
+        segment() {
+            // Ask to re-segment from the beginning, past what is already
+            // confirmed. Rime does not allow that, and the host must not take
+            // the confirmed segments away on the way.
+            return { segments: [{ start: 0, end: 1, tags: ["redo"] }] };
+        },
+    };
+}
+)");
+    JsSegmentor segmentor(TicketFor("reaching_segmentor"), host_);
+    Segmentation segmentation;
+    segmentation.AddSegment(Segment(0, 2));
+    segmentation.back().status = Segment::kSelected;
+    segmentation.Forward();
+    segmentation.AddSegment(Segment(2, 3));
+
+    EXPECT_TRUE(segmentor.Proceed(&segmentation));
+    ASSERT_EQ(segmentation.size(), 2U);
+    EXPECT_EQ(segmentation[0].end, 2U);
+    EXPECT_EQ(segmentation[0].status, Segment::kSelected);
+    EXPECT_EQ(segmentation[1].end, 3U);
 }
 
 TEST_F(GearTest, DeleteCandidateWithoutACandidateIsRefused) {

@@ -37,13 +37,15 @@ void ReadTags(JSContext* ctx, JSValueConst spec, Segment* segment) {
 
 // Adds the segments a script described. Rime only accepts a segment that starts
 // where the current one does, so anything after that point is dropped first,
-// the same way the built-in matcher does it.
+// the same way the built-in matcher does it. Confirmed segments are never
+// dropped: a script cannot re-segment text the user has already chosen.
 void ApplySegments(JSContext* ctx,
                    Segmentation* segmentation,
                    JSValueConst descriptions) {
     if (!JS_IsArray(descriptions)) {
         throw Exception("segment(): segments must be an array", "");
     }
+    const size_t confirmed = segmentation->GetConfirmedPosition();
     const int32_t count =
         ToInt32(ctx, GetProperty(ctx, descriptions, "length").get());
     for (int32_t index = 0; index < count; ++index) {
@@ -58,10 +60,11 @@ void ApplySegments(JSContext* ctx,
         if (end < start) {
             throw Exception("segment(): end must not come before start", "");
         }
-        Segment segment(static_cast<int>(start), static_cast<int>(end));
+        Segment segment(start, end);
         ReadTags(ctx, spec.get(), &segment);
 
-        while (segmentation->GetCurrentStartPosition() > start) {
+        while (segmentation->GetCurrentStartPosition() > start &&
+               segmentation->GetCurrentStartPosition() > confirmed) {
             segmentation->pop_back();
         }
         segmentation->AddSegment(segment);

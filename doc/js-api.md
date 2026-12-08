@@ -398,8 +398,9 @@ export function create() {
 - Returning an object adds its `segments`. Each entry may set `start` (defaults
   to the current start position), `end` (defaults to `start`) and `tags`.
 - The host rewinds the segmentation to each segment's `start` before adding it,
-  which is what the built-in matchers do. `forward()` and `trim()` are never
-  needed in a script.
+  which is what the built-in matchers do. It stops at the confirmed position, so
+  a segment that starts earlier is not added rather than replacing text the user
+  has already chosen. `forward()` and `trim()` are never needed in a script.
 - `stop: true` (or returning `false`) ends the segmentor chain for this round;
   later segmentors do not see it. Note that rime stops as soon as the segment
   boundary advances, so most segmentors never need this.
