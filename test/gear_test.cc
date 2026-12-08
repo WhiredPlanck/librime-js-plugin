@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <rime/candidate.h>
 #include <rime/config.h>
+#include <rime/context.h>
 #include <rime/key_event.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
@@ -321,6 +322,35 @@ TEST_F(GearTest, ConsoleOutputReachesTheLog) {
 TEST_F(GearTest, MissingComponentDisablesGear) {
     JsTranslator translator(TicketFor("does_not_exist"), host_);
     EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
+}
+
+TEST_F(GearTest, ComponentThatFailsToLoadKeepsNoSubscriptions) {
+    WriteModule("subscribing_failure", R"(
+        export const hits = { count: 0 };
+        export function create({ engine }) {
+            engine.context.on("optionUpdate", () => { hits.count += 1; });
+            throw new Error("give up");
+        })");
+    // Counts what the failed component's callback did, without reaching for a
+    // handle the component no longer owns.
+    WriteModule("subscription_probe", R"(
+        import { hits } from "./subscribing_failure.js";
+        export function create() {
+            return { *translate() { yield { text: String(hits.count) }; } };
+        })");
+
+    // The gear stays alive: a component that has given up must be quiet even
+    // before it is torn down.
+    JsTranslator translator(TicketFor("subscribing_failure"), host_);
+    EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
+
+    engine_->context()->set_option("later", true);
+
+    JsTranslator probe(TicketFor("subscription_probe"), host_);
+    an<Translation> translation = probe.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "0");
 }
 
 TEST_F(GearTest, DisposeRunsOnTeardown) {

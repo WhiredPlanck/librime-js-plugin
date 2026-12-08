@@ -107,6 +107,9 @@ GearBase::GearBase(const Ticket& ticket, an<Host> host)
         LOG(ERROR) << "js: cannot load component '" << identity_ << "' ("
                    << ticket.klass << "): " << error.what()
                    << ErrorStack(error);
+        // A component that subscribed before it failed has nothing left to
+        // answer with, so it stops listening now rather than at teardown.
+        subscriptions_->list.clear();
         handlers_.Reset();
     }
 }
@@ -168,29 +171,30 @@ void GearBase::Load(const Ticket& ticket) {
 }
 
 void GearBase::Dispose() {
-    if (handlers_.empty()) {
-        component_lease_->Revoke();
-        return;
-    }
-    Runtime::Access access(runtime());
-    Runtime::ComponentScope scope(runtime(), identity_);
-    JSContext* ctx = access.context();
-    try {
-        Frame frame(*this, EntryKind::setup);
-        // A plain dispose() wins; Symbol.dispose is the other accepted name.
-        Value dispose = GetProperty(ctx, handlers_.get(), "dispose");
-        JSAtom dispose_atom = runtime()->dispose_atom();
-        if (!JS_IsFunction(ctx, dispose.get()) &&
-            dispose_atom != JS_ATOM_NULL) {
-            dispose = GetProperty(ctx, handlers_.get(), dispose_atom);
+    if (!handlers_.empty()) {
+        Runtime::Access access(runtime());
+        Runtime::ComponentScope scope(runtime(), identity_);
+        JSContext* ctx = access.context();
+        try {
+            Frame frame(*this, EntryKind::setup);
+            // A plain dispose() wins; Symbol.dispose is the other accepted
+            // name.
+            Value dispose = GetProperty(ctx, handlers_.get(), "dispose");
+            JSAtom dispose_atom = runtime()->dispose_atom();
+            if (!JS_IsFunction(ctx, dispose.get()) &&
+                dispose_atom != JS_ATOM_NULL) {
+                dispose = GetProperty(ctx, handlers_.get(), dispose_atom);
+            }
+            if (JS_IsFunction(ctx, dispose.get())) {
+                Call(ctx, dispose.get(), handlers_.get(), 0, nullptr);
+            }
+        } catch (const std::exception& error) {
+            LOG(ERROR) << "js: dispose of '" << identity_
+                       << "' failed: " << error.what() << ErrorStack(error);
         }
-        if (JS_IsFunction(ctx, dispose.get())) {
-            Call(ctx, dispose.get(), handlers_.get(), 0, nullptr);
-        }
-    } catch (const std::exception& error) {
-        LOG(ERROR) << "js: dispose of '" << identity_
-                   << "' failed: " << error.what() << ErrorStack(error);
     }
+    // A component that failed to load may still have subscribed from create()
+    // before it threw.
     subscriptions_->list.clear();
     handlers_.Reset();
     component_lease_->Revoke();
