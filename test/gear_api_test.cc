@@ -50,6 +50,13 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(typeof Segment === "function", "segment type");
             check(typeof Subscription === "function", "subscription type");
 
+            // The types are exported so instanceof works, never to be built.
+            for (const type of [Context, Config, Schema, Engine]) {
+                let refused = false;
+                try { new type(); } catch { refused = true; }
+                check(refused, `${type.name} can be constructed`);
+            }
+
             return { *translate() { yield { text: "types ok" }; } };
         })");
 
@@ -264,6 +271,56 @@ TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
     JsProcessor processor(TicketFor("gated_processor"), host_);
     EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kAccepted);
     EXPECT_EQ(engine_->context()->get_property("gated"), "ok");
+}
+
+TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
+    // The surface grows by decision, never by accident: a name that shows up
+    // here without its line in doc/js-api.md fails this test.
+    WriteModule("surface_probe", R"(
+        import * as rime from "rime";
+
+        const absent = {
+            config: ["save", "load", "saveToFile", "loadFromFile", "getItem",
+                     "setItem", "getValue", "setValue", "getList", "getMap",
+                     "setList", "setMap"],
+            engine: ["applySchema", "activeEngine", "compose", "create"],
+            context: ["composition", "setComposition", "segmentation", "menu",
+                      "memory", "dictionary", "userDictionary", "connection",
+                      "confirmPreviousSelection", "commitNotifier",
+                      "selectNotifier", "updateNotifier", "deleteNotifier",
+                      "abortNotifier", "optionUpdateNotifier",
+                      "propertyUpdateNotifier", "unhandledKeyNotifier"],
+        };
+
+        const exported = [
+            "Candidate", "Config", "Context", "Engine", "Schema", "Segment",
+            "Subscription", "apiVersion", "sharedDataDir", "userDataDir", "version",
+        ];
+
+        function complain(where, names) {
+            const found = names.filter((name) => name in where);
+            if (found.length) throw new Error(`${found.join(", ")} is not v2`);
+        }
+
+        export function create({ engine }) {
+            complain(engine.schema.config, absent.config);
+            complain(engine, absent.engine);
+            complain(engine.context, absent.context);
+            const extra = Object.keys(rime).filter((name) => !exported.includes(name));
+            const missing = exported.filter((name) => !(name in rime));
+            if (extra.length || missing.length) {
+                throw new Error(`exports differ: extra ${extra}, missing ${missing}`);
+            }
+            return {
+                *translate() { yield { text: "surface ok" }; },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("surface_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "the surface changed without its doc line";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "surface ok");
 }
 
 }  // namespace

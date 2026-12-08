@@ -82,6 +82,26 @@ TEST_F(GearTest, PartialTranslationKeepsWhatWasYielded) {
               (std::vector<std::string>{"kept"}));
 }
 
+TEST_F(GearTest, FilterWithoutAResultLeavesTheUpstreamAlone) {
+    WriteModule("undefined_filter", R"(
+        export function create() {
+            return { filter() { return undefined; } };
+        })");
+    JsFilter filter(TicketFor("undefined_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"a", "b", "c"}));
+}
+
+TEST_F(GearTest, FilterResultThatIsNotATranslationLeavesTheUpstreamAlone) {
+    WriteModule("number_filter", R"(
+        export function create() {
+            return { filter() { return 7; } };
+        })");
+    JsFilter filter(TicketFor("number_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"a", "b", "c"}));
+}
+
 TEST_F(GearTest, FilterReplaysWhatTheScriptConsumed) {
     WriteModule("greedy_filter", R"(
         export function create() {
@@ -155,10 +175,72 @@ TEST_F(GearTest, FilterKeepsTheSameCandidate) {
     ASSERT_TRUE(result);
     ASSERT_TRUE(result->Peek());
     EXPECT_EQ(result->Peek()->text(), "词");
-    // Keeping the candidate means keeping the object, so the phrase is still
-    // there for code that knows what it is.
-    EXPECT_EQ(Candidate::GetGenuineCandidate(result->Peek()).get(),
-              static_cast<Candidate*>(phrase.get()));
+    // Keeping the candidate means keeping the object, so learning's own
+    // predicate still recognizes it.
+    an<Candidate> genuine = Candidate::GetGenuineCandidate(result->Peek());
+    EXPECT_TRUE(As<Phrase>(genuine));
+    EXPECT_EQ(genuine.get(), static_cast<Candidate*>(phrase.get()));
+}
+
+TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
+    WriteModule("locked_shape_filter", R"(
+        import { Candidate, Segment } from "rime";
+
+        const methods = ["toJSON", "with"];
+        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end"];
+        const absent = ["toPhrase", "toSentence", "getGenuine", "getGenuineCandidates",
+                        "append", "toShadowCandidate", "toUniquifiedCandidate",
+                        "dynamicType"];
+
+        for (const type of [Candidate, Segment]) {
+            let refused = false;
+            try { new type(); } catch { refused = true; }
+            if (!refused) throw new Error(`${type.name} can be constructed`);
+        }
+
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        if (Object.getOwnPropertyNames(candidate).length !== 0) {
+                            throw new Error("a view carries own fields");
+                        }
+                        // The prototype holds the fields, the two methods and
+                        // the constructor, and nothing else.
+                        const found = Object.getOwnPropertyNames(
+                            Object.getPrototypeOf(candidate)).sort();
+                        const expected = [...fields, ...methods, "constructor"].sort();
+                        if (found.join() !== expected.join()) {
+                            throw new Error(`view prototype is ${found}`);
+                        }
+                        if (!Object.isFrozen(candidate)) throw new Error("view is not frozen");
+                        if (!(candidate instanceof Candidate)) throw new Error("view type");
+                        const listed = [];
+                        for (const key in candidate) listed.push(key);
+                        if (listed.length) throw new Error(`view enumerates ${listed}`);
+                        const extra = absent.filter((name) => name in candidate);
+                        if (extra.length) throw new Error(`view grew ${extra}`);
+                        const keys = Object.keys(JSON.parse(JSON.stringify(candidate))).sort();
+                        if (keys.join() !== [...fields].sort().join()) {
+                            throw new Error(`view fields are ${keys}`);
+                        }
+                        yield candidate.with({ comment: "checked" });
+                    }
+                },
+            };
+        })");
+
+    JsFilter filter(TicketFor("locked_shape_filter"), host_);
+    an<Translation> result = RunFilter(filter, ThreeCandidates());
+    for (const char* text : {"a", "b", "c"}) {
+        ASSERT_TRUE(result->Peek());
+        EXPECT_EQ(result->Peek()->text(), text);
+        // A throw would fall back to the untouched upstream, which has no
+        // comment.
+        EXPECT_EQ(result->Peek()->comment(), "checked");
+        result->Next();
+    }
+    EXPECT_FALSE(result->Peek());
 }
 
 TEST_F(GearTest, CandidateViewHasNoOwnFields) {
