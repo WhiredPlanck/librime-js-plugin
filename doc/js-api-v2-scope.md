@@ -1,7 +1,8 @@
 # JavaScript API v2: what to expose, and in what form
 
-Status: design note. `doc/js-api.md` stays authoritative until v2 lands; this
-note will replace its sections on loading, config, context and lifetime.
+Status: implemented. `doc/js-api.md` is the reference for what a script sees;
+this note records why the surface looks the way it does — what each entry point
+needed, what was considered and rejected, and what is deliberately left out.
 
 The question is not which librime classes are useful, but which semantics a
 component needs, and whether they can be expressed without handing over

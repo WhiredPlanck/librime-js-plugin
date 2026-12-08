@@ -36,9 +36,11 @@ patch:
 | `js_processor` | `process(key)` | handles raw key events |
 | `js_segmentor` | `segment(segmentation)` | recognises segments |
 
-The name after `@` is the module name, resolved under `<user data>/js/` and
-then `<shared data>/js/`. `rime.js` can still hold several components as named
-exports.
+The part after `@` is a module specifier: a bare name resolves under
+`<user data>/js/` and then `<shared data>/js/`, while `./name.js`, `sub/name`
+and `../shared/name` name a file directly. A leading `*`, as Lua scripts write
+it, is accepted and ignored. `rime.js` can still hold several components as
+named exports.
 
 The full contract — what a factory receives, the four handlers, the data
 objects, the `rime` module and its `Context` / `Config` / `Schema` / `Engine`
