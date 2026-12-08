@@ -203,7 +203,7 @@ that silently ignores non-`SimpleCandidate`s); and C++ conventions in the API
 | Entry | Receives | Returns | Side effects |
 | --- | --- | --- | --- |
 | translator | `input`, `SegmentInfo` (the writable view below) | iterable of specs, views or strings | edits its segment |
-| filter | re-playable upstream of views, `candidates` snapshot of views, `tagsMatch(segment)` | same | edits its segment |
+| filter | re-playable upstream of views, `tagsMatch(segment)` | same | edits its segment |
 | segmentor | `SegmentationInfo` | `{ segments?, stop? }`, `false`, or undefined | adds segments via the return value; edits the current one |
 | processor | `KeyInfo` | `"accepted" \| "rejected" \| "noop"` | context operations, key injection, commit |
 
@@ -294,9 +294,9 @@ The seven fields, on a view or a plain spec:
 }
 ```
 
-Shape follows what a script may do with it: `filter`'s upstream and
-`candidates` are views, because they may be yielded back.
-`context.getSelectedCandidate()` is plain `CandidateSpec`, because it cannot.
+Shape follows what a script may do with it: `filter`'s upstream is a view,
+because it may be yielded back. `context.getSelectedCandidate()` is plain
+`CandidateSpec`, because it cannot.
 
 New candidates stay as today: a string or a plain object with `text` becomes a
 `SimpleCandidate` with the segment's defaults, and is not learned.

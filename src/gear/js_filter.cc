@@ -11,7 +11,6 @@
 #include <algorithm>
 
 #include "bindings/candidate_spec.h"
-#include "bindings/candidate_view.h"
 #include "bindings/segment_view.h"
 #include "gear/js_translation.h"
 #include "gear/js_translation_source.h"
@@ -76,7 +75,7 @@ bool JsFilter::TagsMatch(Segment* segment) const {
 }
 
 an<Translation> JsFilter::Apply(an<Translation> translation,
-                                CandidateList* candidates) {
+                                CandidateList* /*candidates*/) {
     if (!ready()) {
         return translation;
     }
@@ -97,17 +96,8 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
         Frame frame(*this, EntryKind::filter, anchor_);
         Value source(
             ctx, MakeTranslationIterable(ctx, classes, tee, LeaseRef(round)));
-
-        Value snapshot = NewArray(ctx);
-        for (size_t index = 0; index < candidates->size(); ++index) {
-            SetElement(ctx, snapshot.get(), static_cast<uint32_t>(index),
-                       CandidateToView(ctx, classes.candidate_view,
-                                       (*candidates)[index], LeaseRef(round))
-                           .get());
-        }
-
-        JSValueConst argv[] = {source.get(), snapshot.get()};
-        Value iterable = CallHandler("filter", 2, argv);
+        JSValueConst argv[] = {source.get()};
+        Value iterable = CallHandler("filter", 1, argv);
         if (iterable.empty() || JS_IsNull(iterable.get()) ||
             JS_IsUndefined(iterable.get())) {
             round->Revoke();

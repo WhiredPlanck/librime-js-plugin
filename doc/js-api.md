@@ -231,9 +231,8 @@ use.
 
 ## Candidates
 
-A candidate that comes from rime — the upstream of a filter, the `candidates`
-snapshot, or a selected candidate read from the context — is either a **view**
-or plain data.
+A candidate that comes from rime — the upstream of a filter, or one yielded from
+it — is either a **view** or plain data.
 
 A view carries the candidate's identity, not a copy of its fields. Its fields
 are prototype getters, so reading, destructuring and `JSON.stringify` all work,
@@ -325,7 +324,7 @@ export function create() {
     tagsMatch(segment) {
       return segment.hasTag("abc");
     },
-    *filter(translation, candidates) {
+    *filter(translation) {
       for (const candidate of translation) {
         if (candidate.text.length > 1) yield candidate;
       }
@@ -337,12 +336,10 @@ export function create() {
 - `tagsMatch(segment)` is optional. Without it the schema's `<identity>/tags`
   list decides, and a filter with no list applies to every segment. The list
   is read once, when the component is created.
-- `filter(translation, candidates)` receives the upstream translation as an
-  iterable of views. Reading it twice continues after the candidates already
-  read, so a filter may look ahead, `break`, and pick up the rest in a second
-  loop without losing or repeating anything.
-- `candidates` is a read-only snapshot array of the candidates materialised so
-  far. Mutating it changes nothing.
+- `filter(translation)` receives the upstream translation as an iterable of
+  views. Reading it twice continues after the candidates already read, so a
+  filter may look ahead, `break`, and pick up the rest in a second loop without
+  losing or repeating anything.
 - The return value is again an iterable of candidates or strings. Items that
   came from the upstream translation can be yielded back unchanged, which keeps
   their identity.
