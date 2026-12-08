@@ -237,7 +237,7 @@ or plain data.
 
 A view carries the candidate's identity, not a copy of its fields. Its fields
 are prototype getters, so reading, destructuring and `JSON.stringify` all work,
-while `Object.keys(view)` is empty:
+while `Object.keys(view)` is empty and `for (const key in view)` visits nothing:
 
 ```js
 const { text, comment } = candidate;   // fine

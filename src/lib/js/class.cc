@@ -37,8 +37,11 @@ void DefineClass(JSContext* ctx,
             JS_FreeValue(ctx, prototype);
             ThrowPending(ctx);
         }
-        // Takes ownership of the function, even when it fails.
-        if (JS_SetPropertyStr(ctx, prototype, method.name, function) < 0) {
+        // Takes ownership of the function and the atom, even when it fails.
+        // Methods are non-enumerable, as on a built-in prototype.
+        if (JS_DefinePropertyValue(
+                ctx, prototype, JS_NewAtom(ctx, method.name), function,
+                JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE) < 0) {
             JS_FreeValue(ctx, prototype);
             ThrowPending(ctx);
         }
@@ -88,9 +91,11 @@ void DefineGetters(JSContext* ctx,
             ThrowPending(ctx);
         }
         // Takes ownership of the function and the atom, even on failure.
-        if (JS_DefinePropertyGetSet(
-                ctx, prototype, JS_NewAtom(ctx, getter.name), function,
-                JS_UNDEFINED, JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE) < 0) {
+        // Non-enumerable: the fields are readable, but a view has no
+        // enumerable surface of its own.
+        if (JS_DefinePropertyGetSet(ctx, prototype,
+                                    JS_NewAtom(ctx, getter.name), function,
+                                    JS_UNDEFINED, 0) < 0) {
             JS_FreeValue(ctx, prototype);
             ThrowPending(ctx);
         }
