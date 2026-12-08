@@ -98,9 +98,8 @@ JSValue ReadSegment(JSContext* ctx,
         if (composition.empty()) {
             return JS_NULL;
         }
-        SegmentAnchor anchor;
-        anchor.segmentation = &composition;
-        anchor.index = composition.size() - 1;
+        const SegmentAnchor anchor{&composition, composition.size() - 1,
+                                   nullptr};
         return SegmentToView(ctx, Bindings(ctx).segment_view, anchor,
                              LeaseRef())
             .release();
@@ -589,6 +588,8 @@ void Dispatch(Runtime* runtime,
     } catch (const Exception& error) {
         LOG(ERROR) << "js: " << event << " callback failed: " << error.what()
                    << error.stack();
+    } catch (const std::exception& error) {
+        LOG(ERROR) << "js: " << event << " callback failed: " << error.what();
     }
 }
 

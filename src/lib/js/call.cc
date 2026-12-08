@@ -12,9 +12,6 @@ SharedLease CallStack::Push(EntryKind kind,
 }
 
 void CallStack::Pop() {
-    if (scopes_.empty()) {
-        return;
-    }
     scopes_.back().lease->Revoke();
     scopes_.pop_back();
 }

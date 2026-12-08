@@ -19,7 +19,6 @@ template <class T>
 struct Handle {
     T value;
     LeaseRef lease;
-    std::string name;
 };
 
 template <class T>
@@ -35,7 +34,7 @@ Value WrapHandle(JSContext* ctx,
                  const char* name) {
     Value object(ctx, JS_NewObjectClass(ctx, class_id));
     CheckResult(ctx, object.get());
-    auto* handle = new Handle<T>{std::move(value), std::move(lease), name};
+    auto* handle = new Handle<T>{std::move(value), std::move(lease)};
     if (JS_SetOpaque(object.get(), handle) < 0) {
         delete handle;
         throw Exception("cannot attach " + std::string(name), "");

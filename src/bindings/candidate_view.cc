@@ -179,7 +179,7 @@ JSValue With(JSContext* ctx,
         JSPropertyEnum* names = nullptr;
         uint32_t count = 0;
         if (JS_GetOwnPropertyNames(ctx, &names, &count, overrides,
-                                   JS_GPN_STRING_MASK) < 0) {
+                                   JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
             return JS_EXCEPTION;
         }
         std::string rejected;
