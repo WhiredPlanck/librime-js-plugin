@@ -519,7 +519,7 @@ Methods that read:
 | `getCommitText()`, `getScriptText()` | string |
 | `getPreedit()` | `{ text, caretPos, selStart, selEnd }` |
 | `getCandidatePreview()` | `{ textBeforeSelection, selectedText, textAfterSelection }` |
-| `getSelectedCandidate()` | plain `CandidateSpec` or `null` |
+| `getSelectedCandidate()` | a plain candidate object, or `null` |
 | `isComposing()`, `hasMenu()`, `hasFinishedComposition()` | boolean |
 | `getOption(name)` | boolean |
 | `getProperty(name)` | string |
@@ -537,6 +537,7 @@ Composition actions, callable from any entry point:
 | `beginEditing()` | nothing | |
 | `clearTransientOptions()` | nothing | |
 | `refreshNonConfirmedComposition()`, `clearNonConfirmedComposition()` | boolean | may recompose |
+| `setOption(name, on)`, `setProperty(name, value)` | nothing | may recompose |
 
 These re-run the filters and may start a new round, which is why they are
 grouped apart from the plain input edits.

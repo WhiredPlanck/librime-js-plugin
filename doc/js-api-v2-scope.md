@@ -265,7 +265,7 @@ v2 follows it:
   `toJSON`) give the seven fields.
 - `Object.keys(view)` is empty, so `{ ...view }` is `{}`. Yielding that is a
   candidate without `text`, which already ends the round; the message names the
-  fix: `use candidate.with({ ... }) instead of spreading it`.
+  fix: `use candidate.with({ ... })`.
 - `view.with({ comment })` returns a new view: same identity, overrides
   applied. This is the documented way to modify a candidate.
 - Overridable: `text`, `comment`, `type`, `preedit`. `start`, `end` and
