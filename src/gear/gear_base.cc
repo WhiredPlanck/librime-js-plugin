@@ -93,12 +93,7 @@ std::string DeriveIdentity(const std::string& specifier) {
 }  // namespace
 
 GearBase::Frame::Frame(GearBase& gear, EntryKind kind, SegmentAnchor anchor)
-    : scope_(gear.runtime()->calls(),
-             kind,
-             anchor,
-             [&gear](std::shared_ptr<Subscription> subscription) {
-                 gear.Keep(std::move(subscription));
-             }) {}
+    : scope_(gear.runtime()->calls(), kind, anchor, gear.Keeper()) {}
 
 GearBase::GearBase(const Ticket& ticket, an<Host> host)
     : host_(std::move(host)),
@@ -196,7 +191,7 @@ void GearBase::Dispose() {
         LOG(ERROR) << "js: dispose of '" << identity_
                    << "' failed: " << error.what() << ErrorStack(error);
     }
-    subscriptions_.clear();
+    subscriptions_->list.clear();
     handlers_.Reset();
     component_lease_->Revoke();
 }
@@ -226,8 +221,11 @@ Value GearBase::CallHandler(const char* name, int argc, JSValueConst* argv) {
     return Call(ctx, handler.get(), handlers_.get(), argc, argv);
 }
 
-void GearBase::Keep(std::shared_ptr<Subscription> subscription) {
-    subscriptions_.push_back(std::move(subscription));
+CallStack::KeepFunction GearBase::Keeper() const {
+    auto registry = subscriptions_;
+    return [registry](std::shared_ptr<Subscription> subscription) {
+        registry->list.push_back(std::move(subscription));
+    };
 }
 
 }  // namespace js

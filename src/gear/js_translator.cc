@@ -44,7 +44,7 @@ an<Translation> JsTranslator::Query(const string& input,
                                          identity()};
         an<Translation> translation =
             New<JsTranslation>(host_, std::move(iterable), defaults, identity(),
-                               round, EntryKind::translator, anchor);
+                               round, EntryKind::translator, anchor, Keeper());
         if (translation->exhausted()) {
             return nullptr;
         }

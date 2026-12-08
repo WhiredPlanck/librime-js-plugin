@@ -575,10 +575,12 @@ subscription.off();
 | `unhandledKey` | `KeyInfo` |
 
 A subscription is dropped when the component is destroyed, whether or not
-`off()` was called. A callback that throws is logged and swallowed: rime calls
-it from its own C++ stack, which a script must not unwind. The `update` callback
-runs during `Compose`, so treat it as re-entrant. There is no `Connection` and
-no way to subscribe outside a component.
+`off()` was called. It may be made in `create()` or in any handler, including
+one that runs while a translation is being read. A callback that throws is
+logged and swallowed: rime calls it from its own C++ stack, which a script must
+not unwind. The `update` callback runs during `Compose`, so treat it as
+re-entrant. There is no `Connection` and no way to subscribe outside a
+component.
 
 ### `Engine`
 

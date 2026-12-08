@@ -57,12 +57,21 @@ protected:
     // section and defaults each candidate's type.
     const std::string& identity() const { return identity_; }
 
+    // Keeps a subscription alive until the component or the last translation
+    // that still carries its registry is gone.
+    CallStack::KeepFunction Keeper() const;
+
     an<Host> host_;
 
 private:
     void Load(const Ticket& ticket);
     void Dispose();
-    void Keep(std::shared_ptr<Subscription> subscription);
+
+    // Shared with the translations the component hands out: a generator may
+    // still subscribe after the gear has been destroyed.
+    struct Subscriptions {
+        std::vector<std::shared_ptr<Subscription>> list;
+    };
 
     std::string name_;
     std::string identity_;
@@ -70,7 +79,8 @@ private:
     // component's life is refused instead of pointing at a dead engine.
     SharedLease component_lease_ = std::make_shared<Lease>();
     Value handlers_;
-    std::vector<std::shared_ptr<Subscription>> subscriptions_;
+    std::shared_ptr<Subscriptions> subscriptions_ =
+        std::make_shared<Subscriptions>();
 };
 
 }  // namespace js

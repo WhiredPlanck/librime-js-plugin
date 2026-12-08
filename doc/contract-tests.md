@@ -77,6 +77,7 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 | CT-16 | `SegmentViewWritesThrough` | a tag added to `context.segment` is on the segment afterwards |
 | CT-17 | `SubscriptionsDieWithTheComponent` | a subscription stops firing when its component is destroyed |
 | CT-17b | `SubscriptionCallbackErrorsAreContained` | a throwing callback is logged and does not escape into rime |
+| CT-17c | `TranslatorCanSubscribeWhileItRuns` | a subscription made by a translation body is kept, and still fires |
 | CT-18 | `EveryEventNameCanBeSubscribed` | every documented event name is accepted, `on()` returns an `off()`, and an unknown name throws |
 
 Notes:
@@ -106,7 +107,8 @@ Notes:
 - **CT-15** checks three consumers at once because the bug it prevents is the
   identity leaking into config, `type` and logs independently.
 - **CT-17/17b** cover the promise that subscriptions die with the component and
-  cannot throw into rime.
+  cannot throw into rime. **CT-17c** covers the other half: a handler body that
+  runs later than the call that started it can still subscribe.
 
 The view shape follows the platform: with the fields as prototype getters,
 `Object.keys` and `for-in` are empty, `JSON.stringify` calls `toJSON`,
@@ -157,6 +159,7 @@ tests landed; the last two when the surface was locked.
 | CT-16 | hand the handler a copy of the segment instead of the live one |
 | CT-17 | keep subscriptions alive after the component is destroyed |
 | CT-17b | let a callback's exception propagate out of the signal |
+| CT-17c | refuse `on()` once the handler has returned |
 | SL-02 | add `saveToFile` to `Config` |
 | SL-05 | make the prototype fields enumerable, or drop the freeze |
 

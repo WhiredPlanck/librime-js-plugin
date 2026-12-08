@@ -33,6 +33,7 @@ public:
                   SharedLease lease,
                   EntryKind kind,
                   SegmentAnchor anchor,
+                  CallStack::KeepFunction keep,
                   std::shared_ptr<Tee> fallback = nullptr);
 
     ~JsTranslation() override;
@@ -51,6 +52,7 @@ private:
     SharedLease lease_;
     EntryKind kind_;
     SegmentAnchor anchor_;
+    CallStack::KeepFunction keep_;
     std::shared_ptr<Tee> fallback_;
     // How many candidates this translation already served, and where the
     // replay starts once the script has failed.

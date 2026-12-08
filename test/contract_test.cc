@@ -582,6 +582,33 @@ TEST_F(GearTest, SubscriptionsDieWithTheComponent) {
               (std::vector<std::string>{"1"}));
 }
 
+TEST_F(GearTest, TranslatorCanSubscribeWhileItRuns) {
+    WriteModule("late_subscriber", R"(
+        export function create({ engine }) {
+            const { context } = engine;
+            return {
+                *translate() {
+                    yield { text: "first" };
+                    context.on("optionUpdate",
+                               (name) => context.setProperty("seen", name));
+                    yield { text: "second" };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("late_subscriber"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "first");
+
+    // The body only reaches on() when the second candidate is pulled.
+    ASSERT_TRUE(translation->Next());
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "second");
+
+    engine_->context()->set_option("late_option", true);
+    EXPECT_EQ(engine_->context()->get_property("seen"), "late_option");
+}
+
 TEST_F(GearTest, SubscriptionCallbackErrorsAreContained) {
     WriteModule("throwing_subscriber", R"(
         export function create({ engine }) {

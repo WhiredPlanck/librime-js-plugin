@@ -115,7 +115,7 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
         }
         return New<JsTranslation>(host_, std::move(iterable), defaults,
                                   identity(), round, EntryKind::filter, anchor_,
-                                  tee);
+                                  Keeper(), tee);
     } catch (const std::exception& error) {
         LOG(ERROR) << "js: filter '" << identity()
                    << "' failed: " << error.what() << ErrorStack(error);

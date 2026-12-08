@@ -14,6 +14,7 @@ JsTranslation::JsTranslation(an<Host> host,
                              SharedLease lease,
                              EntryKind kind,
                              SegmentAnchor anchor,
+                             CallStack::KeepFunction keep,
                              std::shared_ptr<Tee> fallback)
     : host_(std::move(host)),
       defaults_(defaults),
@@ -21,6 +22,7 @@ JsTranslation::JsTranslation(an<Host> host,
       lease_(std::move(lease)),
       kind_(kind),
       anchor_(anchor),
+      keep_(std::move(keep)),
       fallback_(std::move(fallback)) {
     Runtime::Access access(host_->runtime());
     iterator_ = std::make_unique<Iterator>(host_->runtime(), iterable.get());
@@ -39,7 +41,7 @@ bool JsTranslation::NextFromScript() {
     // A generator runs one step per candidate, long after the handler
     // returned; the scope belongs to this translation's lease so the segment
     // it works on stays the same one.
-    CallScope call(host_->runtime()->calls(), kind_, anchor_, {}, lease_);
+    CallScope call(host_->runtime()->calls(), kind_, anchor_, keep_, lease_);
     try {
         Value item;
         if (!iterator_->Next(&item)) {
