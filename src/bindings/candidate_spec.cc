@@ -1,5 +1,7 @@
 #include "bindings/candidate_spec.h"
 
+#include "bindings/candidate_view.h"
+
 namespace rime {
 namespace js {
 
@@ -61,7 +63,11 @@ Value CandidateToValue(JSContext* ctx, const an<Candidate>& candidate) {
 
 an<Candidate> CandidateFromValue(JSContext* ctx,
                                  JSValueConst value,
-                                 const CandidateDefaults& defaults) {
+                                 const CandidateDefaults& defaults,
+                                 JSClassID view_class) {
+    if (view_class != 0 && IsCandidateView(value, view_class)) {
+        return CandidateFromView(value, view_class);
+    }
     if (JS_IsString(value)) {
         return New<SimpleCandidate>(defaults.type, defaults.start, defaults.end,
                                     ToString(ctx, value));
@@ -72,7 +78,10 @@ an<Candidate> CandidateFromValue(JSContext* ctx,
 
     Value text = GetProperty(ctx, value, "text");
     if (!JS_IsString(text.get())) {
-        throw Exception("candidate.text must be a string", "");
+        throw Exception(
+            "candidate has no text; a spread view loses its fields, use "
+            "candidate.with({ ... })",
+            "");
     }
     const std::string type = OptionalString(ctx, value, "type");
     auto candidate = New<SimpleCandidate>(

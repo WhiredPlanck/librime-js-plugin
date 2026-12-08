@@ -1,62 +1,35 @@
 #include "bindings/input_spec.h"
 
+#include "bindings/rime_module.h"
+#include "bindings/segment_view.h"
+
 namespace rime {
 namespace js {
-namespace {
 
-const char* StatusName(Segment::Status status) {
-    switch (status) {
-        case Segment::kGuess:
-            return "guess";
-        case Segment::kSelected:
-            return "selected";
-        case Segment::kConfirmed:
-            return "confirmed";
-        case Segment::kVoid:
-        default:
-            return "void";
-    }
-}
-
-}  // namespace
-
-Value SegmentToValue(JSContext* ctx, const Segment& segment) {
-    Value object = NewObject(ctx);
-    SetProperty(ctx, object.get(), "start",
-                NewNumber(ctx, static_cast<double>(segment.start)).get());
-    SetProperty(ctx, object.get(), "end",
-                NewNumber(ctx, static_cast<double>(segment.end)).get());
-    SetProperty(ctx, object.get(), "length",
-                NewNumber(ctx, static_cast<double>(segment.length)).get());
-    SetProperty(ctx, object.get(), "status",
-                NewString(ctx, StatusName(segment.status)).get());
-    SetProperty(
-        ctx, object.get(), "selectedIndex",
-        NewNumber(ctx, static_cast<double>(segment.selected_index)).get());
-    SetProperty(ctx, object.get(), "prompt",
-                NewString(ctx, segment.prompt).get());
-
-    Value tags = NewArray(ctx);
-    uint32_t index = 0;
-    for (const auto& tag : segment.tags) {
-        SetElement(ctx, tags.get(), index++, NewString(ctx, tag).get());
-    }
-    SetProperty(ctx, object.get(), "tags", tags.get());
-    return object;
-}
-
-Value SegmentationToValue(JSContext* ctx, const Segmentation& segmentation) {
+Value SegmentationToValue(JSContext* ctx,
+                          const Classes& classes,
+                          Segmentation& segmentation,
+                          LeaseRef lease) {
     Value object = NewObject(ctx);
     SetProperty(ctx, object.get(), "input",
                 NewString(ctx, segmentation.input()).get());
 
     Value segments = NewArray(ctx);
-    uint32_t index = 0;
-    for (const auto& segment : segmentation) {
-        SetElement(ctx, segments.get(), index++,
-                   SegmentToValue(ctx, segment).get());
+    for (size_t index = 0; index < segmentation.size(); ++index) {
+        const SegmentAnchor anchor{&segmentation, index, nullptr};
+        SetElement(
+            ctx, segments.get(), static_cast<uint32_t>(index),
+            SegmentToView(ctx, classes.segment_view, anchor, lease).get());
     }
     SetProperty(ctx, object.get(), "segments", segments.get());
+
+    if (!segmentation.empty()) {
+        const SegmentAnchor anchor{&segmentation, segmentation.size() - 1,
+                                   nullptr};
+        Value segment = SegmentToView(ctx, classes.segment_view, anchor, lease);
+        SetProperty(ctx, object.get(), "segment", segment.get());
+    }
+
     SetProperty(ctx, object.get(), "currentStart",
                 NewNumber(ctx, static_cast<double>(
                                    segmentation.GetCurrentStartPosition()))

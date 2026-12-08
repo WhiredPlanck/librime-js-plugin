@@ -207,6 +207,14 @@ Runtime::~Runtime() {
     }
 }
 
+Runtime* Runtime::From(JSContext* ctx) {
+    return From(JS_GetRuntime(ctx));
+}
+
+Runtime* Runtime::From(JSRuntime* runtime) {
+    return static_cast<Runtime*>(JS_GetRuntimeOpaque(runtime));
+}
+
 void Runtime::SetSearchPaths(std::vector<std::filesystem::path> roots) {
     search_paths_ = std::move(roots);
 }
@@ -217,13 +225,18 @@ std::filesystem::path Runtime::Resolve(const std::string& specifier) const {
     }
     std::error_code error;
     std::filesystem::path given(specifier);
-    const bool explicit_path = given.is_absolute() ||
-                               specifier.rfind("./", 0) == 0 ||
-                               specifier.rfind("../", 0) == 0;
-    if (explicit_path) {
+    if (given.is_absolute()) {
         return std::filesystem::is_regular_file(given, error)
                    ? CanonicalPath(given)
                    : std::filesystem::path();
+    }
+    // A relative path is first tried against the process directory, which is
+    // how an import that survived normalization arrives here. A component
+    // ticket that writes "./name.js" means the search path, so a miss falls
+    // through to the roots below.
+    if ((specifier.rfind("./", 0) == 0 || specifier.rfind("../", 0) == 0) &&
+        std::filesystem::is_regular_file(given, error)) {
+        return CanonicalPath(given);
     }
 
     for (const auto& root : search_paths_) {

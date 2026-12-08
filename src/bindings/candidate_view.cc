@@ -1,0 +1,257 @@
+#include "bindings/candidate_view.h"
+
+#include <cstring>
+#include <string>
+
+#include <rime/candidate.h>
+
+#include "bindings/rime_module.h"
+#include "lib/js/class.h"
+
+namespace rime {
+namespace js {
+namespace {
+
+struct View {
+    an<Candidate> candidate;
+    LeaseRef lease;
+};
+
+void DestroyView(JSRuntime* runtime, JSValue object) {
+    delete static_cast<View*>(
+        JS_GetOpaque(object, Bindings(runtime).candidate_view));
+}
+
+View* Live(JSContext* ctx, JSValueConst this_value) {
+    auto* view = static_cast<View*>(
+        ThisPointer(ctx, this_value, Bindings(ctx).candidate_view));
+    if (!view->lease.alive()) {
+        throw Exception(
+            "candidate is no longer live; use a candidate from this call", "");
+    }
+    return view;
+}
+
+JSValue Text(JSContext* ctx,
+             JSValueConst this_value,
+             int /*argc*/,
+             JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        return NewString(ctx, Live(ctx, this_value)->candidate->text())
+            .release();
+    });
+}
+
+JSValue Comment(JSContext* ctx,
+                JSValueConst this_value,
+                int /*argc*/,
+                JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        return NewString(ctx, Live(ctx, this_value)->candidate->comment())
+            .release();
+    });
+}
+
+JSValue Preedit(JSContext* ctx,
+                JSValueConst this_value,
+                int /*argc*/,
+                JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        return NewString(ctx, Live(ctx, this_value)->candidate->preedit())
+            .release();
+    });
+}
+
+JSValue Type(JSContext* ctx,
+             JSValueConst this_value,
+             int /*argc*/,
+             JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        return NewString(ctx, Live(ctx, this_value)->candidate->type())
+            .release();
+    });
+}
+
+JSValue Quality(JSContext* ctx,
+                JSValueConst this_value,
+                int /*argc*/,
+                JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        return NewNumber(ctx, Live(ctx, this_value)->candidate->quality())
+            .release();
+    });
+}
+
+JSValue Start(JSContext* ctx,
+              JSValueConst this_value,
+              int /*argc*/,
+              JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const Candidate* candidate = Live(ctx, this_value)->candidate.get();
+        return NewNumber(ctx, static_cast<double>(candidate->start()))
+            .release();
+    });
+}
+
+JSValue End(JSContext* ctx,
+            JSValueConst this_value,
+            int /*argc*/,
+            JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const Candidate* candidate = Live(ctx, this_value)->candidate.get();
+        return NewNumber(ctx, static_cast<double>(candidate->end())).release();
+    });
+}
+
+void SetFields(JSContext* ctx,
+               JSValueConst object,
+               const an<Candidate>& candidate) {
+    SetProperty(ctx, object, "text", NewString(ctx, candidate->text()).get());
+    SetProperty(ctx, object, "comment",
+                NewString(ctx, candidate->comment()).get());
+    SetProperty(ctx, object, "preedit",
+                NewString(ctx, candidate->preedit()).get());
+    SetProperty(ctx, object, "quality",
+                NewNumber(ctx, candidate->quality()).get());
+    SetProperty(ctx, object, "type", NewString(ctx, candidate->type()).get());
+    SetProperty(ctx, object, "start",
+                NewNumber(ctx, static_cast<double>(candidate->start())).get());
+    SetProperty(ctx, object, "end",
+                NewNumber(ctx, static_cast<double>(candidate->end())).get());
+}
+
+JSValue ToJSON(JSContext* ctx,
+               JSValueConst this_value,
+               int /*argc*/,
+               JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        Value result = NewObject(ctx);
+        SetFields(ctx, result.get(), Live(ctx, this_value)->candidate);
+        return result.release();
+    });
+}
+
+// Reads an overridable field. Absent or undefined leaves the value alone.
+void ReadOverride(JSContext* ctx,
+                  JSValueConst object,
+                  const char* name,
+                  std::string* value) {
+    Value property = GetProperty(ctx, object, name);
+    if (JS_IsUndefined(property.get())) {
+        return;
+    }
+    if (!JS_IsString(property.get())) {
+        throw Exception(std::string(name) + " must be a string", "");
+    }
+    *value = ToString(ctx, property.get());
+}
+
+JSValue With(JSContext* ctx,
+             JSValueConst this_value,
+             int argc,
+             JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        View* view = Live(ctx, this_value);
+        JSValueConst overrides = argc > 0 ? argv[0] : JS_UNDEFINED;
+        if (!JS_IsObject(overrides)) {
+            return JS_ThrowTypeError(
+                ctx, "candidate.with() takes an object of fields to change");
+        }
+
+        JSPropertyEnum* names = nullptr;
+        uint32_t count = 0;
+        if (JS_GetOwnPropertyNames(ctx, &names, &count, overrides,
+                                   JS_GPN_STRING_MASK) < 0) {
+            return JS_EXCEPTION;
+        }
+        std::string rejected;
+        for (uint32_t i = 0; i < count && rejected.empty(); ++i) {
+            const char* name = JS_AtomToCString(ctx, names[i].atom);
+            if (!name) {
+                JS_FreePropertyEnum(ctx, names, count);
+                return JS_EXCEPTION;
+            }
+            if (std::strcmp(name, "text") != 0 &&
+                std::strcmp(name, "comment") != 0 &&
+                std::strcmp(name, "type") != 0) {
+                rejected = name;
+            }
+            JS_FreeCString(ctx, name);
+        }
+        JS_FreePropertyEnum(ctx, names, count);
+        if (!rejected.empty()) {
+            return JS_ThrowTypeError(
+                ctx,
+                "candidate.with() cannot change '%s'; only text, comment and "
+                "type are overridable",
+                rejected.c_str());
+        }
+
+        std::string text = view->candidate->text();
+        std::string comment = view->candidate->comment();
+        std::string type = view->candidate->type();
+        ReadOverride(ctx, overrides, "text", &text);
+        ReadOverride(ctx, overrides, "comment", &comment);
+        ReadOverride(ctx, overrides, "type", &type);
+
+        auto derived =
+            New<ShadowCandidate>(view->candidate, type, text, comment, false);
+        return CandidateToView(ctx, Bindings(ctx).candidate_view, derived,
+                               view->lease)
+            .release();
+    });
+}
+
+}  // namespace
+
+void RegisterCandidateView(JSContext* ctx, JSClassID* class_id) {
+    static const Method kMethods[] = {
+        {"with", With, 1},
+        {"toJSON", ToJSON, 0},
+    };
+    DefineClass(ctx, "CandidateView", class_id, kMethods,
+                sizeof(kMethods) / sizeof(kMethods[0]), DestroyView);
+
+    static const Getter kGetters[] = {
+        {"text", Text},       {"comment", Comment}, {"preedit", Preedit},
+        {"quality", Quality}, {"type", Type},       {"start", Start},
+        {"end", End},
+    };
+    DefineGetters(ctx, *class_id, kGetters,
+                  sizeof(kGetters) / sizeof(kGetters[0]));
+}
+
+Value CandidateToView(JSContext* ctx,
+                      JSClassID class_id,
+                      const an<Candidate>& candidate,
+                      LeaseRef lease) {
+    auto* view = new View{candidate, std::move(lease)};
+    JSValue object = WrapNative(ctx, class_id, view);
+    if (JS_IsException(object)) {
+        delete view;
+        return Value(ctx, object);
+    }
+    Value result(ctx, object);
+    // No own properties can be added: identity lives in the object.
+    Freeze(ctx, result.get());
+    return result;
+}
+
+an<Candidate> CandidateFromView(JSValueConst value, JSClassID class_id) {
+    auto* view = static_cast<View*>(JS_GetOpaque(value, class_id));
+    if (!view) {
+        return nullptr;
+    }
+    if (!view->lease.alive()) {
+        throw Exception(
+            "candidate is no longer live; use a candidate from this call", "");
+    }
+    return view->candidate;
+}
+
+bool IsCandidateView(JSValueConst value, JSClassID class_id) {
+    return JS_GetOpaque(value, class_id) != nullptr;
+}
+
+}  // namespace js
+}  // namespace rime

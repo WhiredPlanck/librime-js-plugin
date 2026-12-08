@@ -2,8 +2,12 @@
 
 #include <rime/common.h>
 
+#include <filesystem>
+#include <system_error>
+
 #include "bindings/rime_module.h"
 #include "host.h"
+#include "lib/js/runtime.h"
 
 namespace rime {
 namespace js {
@@ -19,7 +23,7 @@ constexpr const char* kHandlerNames[] = {"translate", "filter",  "tagsMatch",
 
 void LogHandlers(JSContext* ctx,
                  JSAtom dispose_atom,
-                 const std::string& component_name,
+                 const std::string& identity,
                  JSValueConst handlers) {
     std::string provided;
     for (const char* name : kHandlerNames) {
@@ -43,23 +47,74 @@ void LogHandlers(JSContext* ctx,
         }
     }
     if (provided.empty()) {
-        LOG(WARNING) << "js: '" << component_name
+        LOG(WARNING) << "js: '" << identity
                      << "' provides no handlers and will do nothing";
         return;
     }
-    LOG(INFO) << "js: '" << component_name << "' provides: " << provided;
+    LOG(INFO) << "js: '" << identity << "' provides: " << provided;
+}
+
+bool EndsWith(const std::string& text, const std::string& suffix) {
+    return text.size() >= suffix.size() &&
+           text.compare(text.size() - suffix.size(), suffix.size(), suffix) ==
+               0;
+}
+
+// The short name a specifier stands for, used for the config section, the
+// default candidate type and log labels.
+// Lua namespaces start with '*'; a ticket copied from a Lua config keeps it.
+std::string StripStar(const std::string& specifier) {
+    if (specifier.empty() || specifier.front() != '*') {
+        return specifier;
+    }
+    LOG(WARNING) << "js: ignoring the '*' in '" << specifier
+                 << "'; it is a Lua convention and has no effect here";
+    return specifier.substr(1);
+}
+
+std::string DeriveIdentity(const std::string& specifier) {
+    std::string identity = specifier;
+    if (identity.rfind("./", 0) == 0) {
+        identity.erase(0, 2);
+    }
+    if (EndsWith(identity, ".js")) {
+        identity.resize(identity.size() - 3);
+    }
+    if (EndsWith(identity, "/index")) {
+        identity.resize(identity.size() - 6);
+    }
+    if (!identity.empty() && identity.front() == '/') {
+        identity = std::filesystem::path(identity).filename().string();
+    } else if (identity.rfind("../", 0) == 0) {
+        identity = std::filesystem::path(identity).filename().string();
+    }
+    return identity;
 }
 
 }  // namespace
 
+GearBase::Frame::Frame(GearBase& gear, EntryKind kind, SegmentAnchor anchor)
+    : runtime_(gear.runtime()) {
+    runtime_->calls().Push(kind, anchor,
+                           [&gear](std::shared_ptr<Subscription> subscription) {
+                               gear.Keep(std::move(subscription));
+                           });
+}
+
+GearBase::Frame::~Frame() {
+    runtime_->calls().Pop();
+}
+
 GearBase::GearBase(const Ticket& ticket, an<Host> host)
-    : host_(std::move(host)), component_name_(ticket.name_space) {
+    : host_(std::move(host)),
+      name_(StripStar(ticket.name_space)),
+      identity_(DeriveIdentity(name_)) {
     Runtime::Access access(runtime());
-    Runtime::ComponentScope scope(runtime(), component_name_);
+    Runtime::ComponentScope scope(runtime(), identity_);
     try {
         Load(ticket);
     } catch (const Exception& error) {
-        LOG(ERROR) << "js: cannot load component '" << component_name_ << "' ("
+        LOG(ERROR) << "js: cannot load component '" << identity_ << "' ("
                    << ticket.klass << "): " << error.what() << error.stack();
         handlers_.Reset();
     }
@@ -85,21 +140,21 @@ void GearBase::Load(const Ticket& ticket) {
     // the name the schema gave it. Everything else hangs off the engine; there
     // are no aliases, so there is one way to reach the context and the schema.
     Value info = NewObject(ctx);
-    Value engine(ctx, MakeEngine(ctx, classes, ticket.engine));
+    Value engine(ctx, MakeEngine(ctx, classes, ticket.engine, runtime(),
+                                 LeaseRef(component_lease_)));
     SetProperty(ctx, info.get(), "engine", engine.get());
-    SetProperty(ctx, info.get(), "name",
-                NewString(ctx, ticket.name_space).get());
+    SetProperty(ctx, info.get(), "name", NewString(ctx, identity_).get());
 
+    Frame frame(*this, EntryKind::setup);
     Value namespace_value;
-    const auto file = runtime()->Resolve(ticket.name_space);
+    const auto file = runtime()->Resolve(name_);
     if (!file.empty()) {
         namespace_value = runtime()->EvaluateModule(file);
     } else {
         // A name that matches no file may still be an export of rime.js.
-        namespace_value = runtime()->GetSharedExport(ticket.name_space);
+        namespace_value = runtime()->GetSharedExport(name_);
         if (namespace_value.empty() || JS_IsUndefined(namespace_value.get())) {
-            throw Exception(
-                "no JavaScript module named '" + ticket.name_space + "'", "");
+            throw Exception("no JavaScript module named '" + name_ + "'", "");
         }
     }
 
@@ -114,22 +169,23 @@ void GearBase::Load(const Ticket& ticket) {
         handlers_ = std::move(namespace_value);
     }
     if (!JS_IsObject(handlers_.get())) {
-        throw Exception("component '" + ticket.name_space +
-                            "' did not produce a handler object",
-                        "");
+        throw Exception(
+            "component '" + identity_ + "' did not produce a handler object",
+            "");
     }
-    LogHandlers(ctx, runtime()->dispose_atom(), component_name_,
-                handlers_.get());
+    LogHandlers(ctx, runtime()->dispose_atom(), identity_, handlers_.get());
 }
 
 void GearBase::Dispose() {
     if (handlers_.empty()) {
+        component_lease_->Revoke();
         return;
     }
     Runtime::Access access(runtime());
-    Runtime::ComponentScope scope(runtime(), component_name_);
+    Runtime::ComponentScope scope(runtime(), identity_);
     JSContext* ctx = access.context();
     try {
+        Frame frame(*this, EntryKind::setup);
         // A plain dispose() wins; Symbol.dispose is the other accepted name.
         Value dispose = GetProperty(ctx, handlers_.get(), "dispose");
         JSAtom dispose_atom = runtime()->dispose_atom();
@@ -141,10 +197,12 @@ void GearBase::Dispose() {
             Call(ctx, dispose.get(), handlers_.get(), 0, nullptr);
         }
     } catch (const Exception& error) {
-        LOG(ERROR) << "js: dispose of '" << component_name_
+        LOG(ERROR) << "js: dispose of '" << identity_
                    << "' failed: " << error.what() << error.stack();
     }
+    subscriptions_.clear();
     handlers_.Reset();
+    component_lease_->Revoke();
 }
 
 bool GearBase::HasHandler(const char* name) const {
@@ -154,7 +212,7 @@ bool GearBase::HasHandler(const char* name) const {
     // Reads a property, so it needs the runtime like any other call; taking it
     // here keeps the check safe to call from anywhere.
     Runtime::Access access(runtime());
-    Runtime::ComponentScope scope(runtime(), component_name_);
+    Runtime::ComponentScope scope(runtime(), identity_);
     Value handler = GetProperty(context(), handlers_.get(), name);
     return JS_IsFunction(context(), handler.get());
 }
@@ -163,13 +221,17 @@ Value GearBase::CallHandler(const char* name, int argc, JSValueConst* argv) {
     if (!ready()) {
         return {};
     }
-    Runtime::ComponentScope scope(runtime(), component_name_);
+    Runtime::ComponentScope scope(runtime(), identity_);
     JSContext* ctx = context();
     Value handler = GetProperty(ctx, handlers_.get(), name);
     if (!JS_IsFunction(ctx, handler.get())) {
         return {};
     }
     return Call(ctx, handler.get(), handlers_.get(), argc, argv);
+}
+
+void GearBase::Keep(std::shared_ptr<Subscription> subscription) {
+    subscriptions_.push_back(std::move(subscription));
 }
 
 }  // namespace js

@@ -1,9 +1,22 @@
 #include "bindings/rime_module.h"
 
+#include <rime/service.h>
+
+#include "gear/js_translation_source.h"
+#include "lib/js/runtime.h"
 #include "lib/js/value.h"
 
 namespace rime {
 namespace js {
+
+const Classes& Bindings(JSContext* ctx) {
+    return *Runtime::From(ctx)->bindings();
+}
+
+const Classes& Bindings(JSRuntime* runtime) {
+    return *Runtime::From(runtime)->bindings();
+}
+
 namespace {
 
 // The host owns every wrapped object, so none of these classes can be built
@@ -55,6 +68,30 @@ bool ExportConstructor(JSContext* ctx,
     return true;
 }
 
+bool ExportValue(JSContext* ctx,
+                 JSModuleDef* module,
+                 const char* name,
+                 JSValue value) {
+    if (JS_IsException(value)) {
+        return false;
+    }
+    // Takes ownership of the value.
+    return JS_SetModuleExport(ctx, module, name, value) >= 0;
+}
+
+bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
+    const Deployer& deployer = Service::instance().deployer();
+    return ExportValue(ctx, module, "apiVersion", JS_NewInt32(ctx, 2)) &&
+           ExportValue(ctx, module, "version",
+                       NewString(ctx, RIME_VERSION).release()) &&
+           ExportValue(
+               ctx, module, "userDataDir",
+               NewString(ctx, deployer.user_data_dir.string()).release()) &&
+           ExportValue(
+               ctx, module, "sharedDataDir",
+               NewString(ctx, deployer.shared_data_dir.string()).release());
+}
+
 int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     JSValue table = JS_GetModulePrivateValue(ctx, module);
     if (!JS_IsObject(table)) {
@@ -70,6 +107,9 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
         {"Config", "config"},
         {"Schema", "schema"},
         {"Engine", "engine"},
+        {"Candidate", "candidate_view"},
+        {"Segment", "segment_view"},
+        {"Subscription", "subscription"},
     };
     int status = 0;
     for (const auto& entry : kClassExports) {
@@ -81,17 +121,24 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
         }
     }
     JS_FreeValue(ctx, table);
+    if (status == 0 && !ExportSettings(ctx, module)) {
+        status = -1;
+    }
     return status;
 }
 
 }  // namespace
 
-Classes RegisterRimeModule(JSContext* ctx) {
-    Classes classes;
+void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
+    Classes& classes = *out;
+    RegisterCandidateView(ctx, &classes.candidate_view);
+    RegisterSegmentView(ctx, &classes.segment_view);
+    RegisterSubscription(ctx, &classes.subscription);
     RegisterContext(ctx, &classes.context);
     RegisterConfig(ctx, &classes.config);
     RegisterSchema(ctx, &classes.schema);
     RegisterEngine(ctx, &classes.engine);
+    RegisterTranslationIterable(ctx, iterator_atom, classes);
 
     JSModuleDef* module = JS_NewCModule(ctx, "rime", InitRimeModule);
     if (!module) {
@@ -107,14 +154,22 @@ Classes RegisterRimeModule(JSContext* ctx) {
                 NewNumber(ctx, classes.schema).get());
     SetProperty(ctx, table.get(), "engine",
                 NewNumber(ctx, classes.engine).get());
+    SetProperty(ctx, table.get(), "candidate_view",
+                NewNumber(ctx, classes.candidate_view).get());
+    SetProperty(ctx, table.get(), "segment_view",
+                NewNumber(ctx, classes.segment_view).get());
+    SetProperty(ctx, table.get(), "subscription",
+                NewNumber(ctx, classes.subscription).get());
     JS_SetModulePrivateValue(ctx, module, table.release());
 
-    for (const char* name : {"Context", "Config", "Schema", "Engine"}) {
+    for (const char* name :
+         {"Context", "Config", "Schema", "Engine", "Candidate", "Segment",
+          "Subscription", "apiVersion", "version", "userDataDir",
+          "sharedDataDir"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }
     }
-    return classes;
 }
 
 }  // namespace js

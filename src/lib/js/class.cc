@@ -11,7 +11,11 @@ void DefineClass(JSContext* ctx,
                  const Method* methods,
                  size_t method_count,
                  JSClassFinalizer* finalizer) {
+    // Class ids belong to a runtime, and the runtime hands them out from one
+    // counter shared with its own classes, so an id is never reused across
+    // runtimes.
     JSRuntime* runtime = JS_GetRuntime(ctx);
+    *class_id = 0;
     JS_NewClassID(runtime, class_id);
 
     JSClassDef definition = {};
@@ -43,7 +47,7 @@ void DefineClass(JSContext* ctx,
     JS_SetClassProto(ctx, *class_id, prototype);
 }
 
-JSValue WrapBorrowed(JSContext* ctx, JSClassID class_id, void* pointer) {
+JSValue WrapNative(JSContext* ctx, JSClassID class_id, void* pointer) {
     JSValue object = JS_NewObjectClass(ctx, class_id);
     if (JS_IsException(object)) {
         return object;
@@ -55,7 +59,7 @@ JSValue WrapBorrowed(JSContext* ctx, JSClassID class_id, void* pointer) {
     return object;
 }
 
-void* UnwrapBorrowed(JSContext* ctx, JSValueConst value, JSClassID class_id) {
+void* UnwrapNative(JSContext* ctx, JSValueConst value, JSClassID class_id) {
     void* pointer = JS_GetOpaque2(ctx, value, class_id);
     if (!pointer) {
         ThrowPending(ctx);
@@ -64,7 +68,40 @@ void* UnwrapBorrowed(JSContext* ctx, JSValueConst value, JSClassID class_id) {
 }
 
 void* ThisPointer(JSContext* ctx, JSValueConst this_value, JSClassID class_id) {
-    return UnwrapBorrowed(ctx, this_value, class_id);
+    return UnwrapNative(ctx, this_value, class_id);
+}
+
+void DefineGetters(JSContext* ctx,
+                   JSClassID class_id,
+                   const Getter* getters,
+                   size_t getter_count) {
+    JSValue prototype = JS_GetClassProto(ctx, class_id);
+    if (JS_IsException(prototype)) {
+        ThrowPending(ctx);
+    }
+    for (size_t i = 0; i < getter_count; ++i) {
+        const Getter& getter = getters[i];
+        JSValue function =
+            JS_NewCFunction(ctx, getter.function, getter.name, 0);
+        if (JS_IsException(function)) {
+            JS_FreeValue(ctx, prototype);
+            ThrowPending(ctx);
+        }
+        // Takes ownership of the function and the atom, even on failure.
+        if (JS_DefinePropertyGetSet(
+                ctx, prototype, JS_NewAtom(ctx, getter.name), function,
+                JS_UNDEFINED, JS_PROP_ENUMERABLE | JS_PROP_CONFIGURABLE) < 0) {
+            JS_FreeValue(ctx, prototype);
+            ThrowPending(ctx);
+        }
+    }
+    JS_FreeValue(ctx, prototype);
+}
+
+void Freeze(JSContext* ctx, JSValueConst object) {
+    if (JS_FreezeObject(ctx, object) < 0) {
+        ThrowPending(ctx);
+    }
 }
 
 }  // namespace js

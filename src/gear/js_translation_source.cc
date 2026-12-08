@@ -1,32 +1,34 @@
 #include "gear/js_translation_source.h"
 
-#include "bindings/candidate_spec.h"
+#include <memory>
+#include <vector>
+
+#include "bindings/candidate_view.h"
+#include "bindings/rime_module.h"
 #include "lib/js/class.h"
 
 namespace rime {
 namespace js {
 namespace {
 
-// The iterable holds the translation; each iterator takes a copy and walks it.
-// A rime translation is single-pass, so it only supports one live iteration.
-using TranslationHolder = an<Translation>;
-
-JSClassID g_iterable_class = 0;
-JSClassID g_iterator_class = 0;
-
-void DestroyTranslationHolder(JSRuntime* /*runtime*/, JSValue object) {
-    delete static_cast<TranslationHolder*>(
-        JS_GetOpaque(object, g_iterable_class));
-}
-
-struct IteratorState {
-    explicit IteratorState(an<Translation> source)
-        : translation(std::move(source)) {}
-    an<Translation> translation;
+struct IterableState {
+    std::shared_ptr<Tee> tee;
+    LeaseRef lease;
 };
 
-void DestroyIteratorState(JSRuntime* /*runtime*/, JSValue object) {
-    delete static_cast<IteratorState*>(JS_GetOpaque(object, g_iterator_class));
+struct IteratorState {
+    std::shared_ptr<Tee> tee;
+    LeaseRef lease;
+};
+
+void DestroyIterableState(JSRuntime* runtime, JSValue object) {
+    delete static_cast<IterableState*>(
+        JS_GetOpaque(object, Bindings(runtime).translation));
+}
+
+void DestroyIteratorState(JSRuntime* runtime, JSValue object) {
+    delete static_cast<IteratorState*>(
+        JS_GetOpaque(object, Bindings(runtime).translation_iterator));
 }
 
 JSValue Done(JSContext* ctx) {
@@ -41,26 +43,22 @@ JSValue NextCandidate(JSContext* ctx,
                       JSValueConst* /*argv*/) noexcept {
     return Guard(ctx, [&] {
         auto* state = static_cast<IteratorState*>(
-            JS_GetOpaque2(ctx, this_value, g_iterator_class));
+            JS_GetOpaque2(ctx, this_value, Bindings(ctx).translation_iterator));
         if (!state) {
             return JS_ThrowTypeError(ctx, "not a translation iterator");
         }
-        // A translation may report no current candidate without being done, so
-        // keep advancing until there is one or it gives up. This mirrors how
-        // the menu walks a translation.
-        while (!state->translation->exhausted()) {
-            const an<Candidate> candidate = state->translation->Peek();
-            state->translation->Next();
-            if (!candidate) {
-                continue;
-            }
-            Value result = NewObject(ctx);
-            SetProperty(ctx, result.get(), "done", NewBool(ctx, false).get());
-            SetProperty(ctx, result.get(), "value",
-                        CandidateToValue(ctx, candidate).get());
-            return result.release();
+        const an<Candidate> candidate =
+            PullFromTee(*state->tee, state->tee->position);
+        if (!candidate) {
+            return Done(ctx);
         }
-        return Done(ctx);
+        Value result = NewObject(ctx);
+        SetProperty(ctx, result.get(), "done", NewBool(ctx, false).get());
+        SetProperty(ctx, result.get(), "value",
+                    CandidateToView(ctx, Bindings(ctx).candidate_view,
+                                    candidate, state->lease)
+                        .get());
+        return result.release();
     });
 }
 
@@ -70,16 +68,18 @@ JSValue StartIteration(JSContext* ctx,
                        int /*argc*/,
                        JSValueConst* /*argv*/) noexcept {
     return Guard(ctx, [&] {
-        auto* holder = static_cast<TranslationHolder*>(
-            JS_GetOpaque2(ctx, this_value, g_iterable_class));
+        auto* holder = static_cast<IterableState*>(
+            JS_GetOpaque2(ctx, this_value, Bindings(ctx).translation));
         if (!holder) {
             return JS_ThrowTypeError(ctx, "not a translation");
         }
-        JSValue iterator = JS_NewObjectClass(ctx, g_iterator_class);
+        JSValue iterator =
+            JS_NewObjectClass(ctx, Bindings(ctx).translation_iterator);
         if (JS_IsException(iterator)) {
             return iterator;
         }
-        if (JS_SetOpaque(iterator, new IteratorState(*holder)) < 0) {
+        if (JS_SetOpaque(iterator,
+                         new IteratorState{holder->tee, holder->lease}) < 0) {
             JS_FreeValue(ctx, iterator);
             return JS_ThrowInternalError(ctx, "cannot attach iterator state");
         }
@@ -89,23 +89,66 @@ JSValue StartIteration(JSContext* ctx,
 
 }  // namespace
 
+an<Candidate> PullFromTee(Tee& tee, size_t& position) {
+    if (position < tee.seen.size()) {
+        return tee.seen[position++];
+    }
+    // A translation may report no current candidate without being done, so
+    // keep advancing until there is one or it gives up.
+    while (!tee.upstream->exhausted()) {
+        an<Candidate> candidate = tee.upstream->Peek();
+        tee.upstream->Next();
+        if (!candidate) {
+            continue;
+        }
+        tee.seen.push_back(candidate);
+        position = tee.seen.size();
+        return candidate;
+    }
+    return nullptr;
+}
+
+class TeeTranslation : public Translation {
+public:
+    explicit TeeTranslation(std::shared_ptr<Tee> tee) : tee_(std::move(tee)) {
+        Next();
+    }
+
+    bool Next() override {
+        if (exhausted()) {
+            return false;
+        }
+        candidate_ = PullFromTee(*tee_, position_);
+        set_exhausted(!candidate_);
+        return !exhausted();
+    }
+
+    an<Candidate> Peek() override { return candidate_; }
+
+private:
+    std::shared_ptr<Tee> tee_;
+    size_t position_ = 0;
+    an<Candidate> candidate_;
+};
+
+an<Translation> MakeTeeTranslation(std::shared_ptr<Tee> tee) {
+    return New<TeeTranslation>(std::move(tee));
+}
+
 void RegisterTranslationIterable(JSContext* ctx,
                                  JSAtom iterator_atom,
-                                 JSClassID* iterable_id,
-                                 JSClassID* iterator_id) {
-    DefineClass(ctx, "Translation", iterable_id, nullptr, 0,
-                DestroyTranslationHolder);
+                                 Classes& classes) {
+    DefineClass(ctx, "Translation", &classes.translation, nullptr, 0,
+                DestroyIterableState);
     static const Method kIteratorMethods[] = {
         {"next", NextCandidate, 0},
     };
-    DefineClass(ctx, "TranslationIterator", iterator_id, kIteratorMethods, 1,
-                DestroyIteratorState);
-    g_iterable_class = *iterable_id;
-    g_iterator_class = *iterator_id;
+    DefineClass(ctx, "TranslationIterator", &classes.translation_iterator,
+                kIteratorMethods, 1, DestroyIteratorState);
 
     // The iterable is recognised by the iterator protocol, not by a method
     // name, so its entry point is installed under Symbol.iterator.
-    JSValue prototype = JS_GetClassProto(ctx, g_iterable_class);
+    JSValue prototype = JS_GetClassProto(ctx, classes.translation);
     JSValue start =
         JS_NewCFunction(ctx, StartIteration, "[Symbol.iterator]", 0);
     if (JS_IsException(start)) {
@@ -123,13 +166,16 @@ void RegisterTranslationIterable(JSContext* ctx,
 
 JSValue MakeTranslationIterable(JSContext* ctx,
                                 const Classes& classes,
-                                an<Translation> translation) {
+                                std::shared_ptr<Tee> tee,
+                                LeaseRef lease) {
     JSValue iterable = JS_NewObjectClass(ctx, classes.translation);
     if (JS_IsException(iterable)) {
         return iterable;
     }
-    if (JS_SetOpaque(iterable, new TranslationHolder(std::move(translation))) <
-        0) {
+    auto state = std::make_unique<IterableState>();
+    state->tee = std::move(tee);
+    state->lease = std::move(lease);
+    if (JS_SetOpaque(iterable, state.release()) < 0) {
         JS_FreeValue(ctx, iterable);
         return JS_ThrowInternalError(ctx, "cannot attach translation");
     }

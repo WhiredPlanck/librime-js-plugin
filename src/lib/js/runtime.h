@@ -9,10 +9,13 @@
 #include <string>
 #include <vector>
 
+#include "lib/js/call.h"
 #include "lib/js/value.h"
 
 namespace rime {
 namespace js {
+
+struct Classes;
 
 // Owns the JSRuntime and its single JSContext, resolves modules on disk and
 // serialises every entry from C++ into JS.
@@ -24,6 +27,11 @@ public:
     Runtime(const Runtime&) = delete;
     Runtime& operator=(const Runtime&) = delete;
 
+    // The runtime a context belongs to. Every context here comes from one of
+    // these.
+    static Runtime* From(JSContext* ctx);
+    static Runtime* From(JSRuntime* runtime);
+
     JSContext* context() const { return context_; }
     JSAtom iterator_atom() const { return iterator_atom_; }
     // Symbol.dispose; JS_ATOM_NULL when the engine has none.
@@ -32,6 +40,11 @@ public:
     // Directories searched for bare module specifiers, in order. Each is
     // expected to hold `<root>/<name>.js` or `<root>/<name>/index.js`.
     void SetSearchPaths(std::vector<std::filesystem::path> roots);
+
+    // The native classes registered on this runtime. Class ids belong to the
+    // runtime, so they live here rather than in a static.
+    void SetBindings(const Classes* bindings) { bindings_ = bindings; }
+    const Classes* bindings() const { return bindings_; }
 
     // Maps a specifier to an existing file. Returns an empty path when nothing
     // matches, without reading anything.
@@ -80,6 +93,9 @@ public:
         std::string previous_;
     };
 
+    // The calls in progress; host wrappers resolve their permissions here.
+    CallStack& calls() { return calls_; }
+
     // Runs a full GC and reports how many bytes the runtime holds afterwards.
     // Used to check that component lifecycles release what they take.
     size_t GarbageCollect();
@@ -120,9 +136,11 @@ private:
     JSAtom iterator_atom_ = JS_ATOM_NULL;
     JSAtom dispose_atom_ = JS_ATOM_NULL;
     std::vector<std::filesystem::path> search_paths_;
+    const Classes* bindings_ = nullptr;
     std::map<std::string, Value> modules_;
     Value shared_namespace_;
     std::string current_component_;
+    CallStack calls_;
 
     std::recursive_mutex mutex_;
     int access_depth_ = 0;

@@ -10,36 +10,71 @@ namespace js {
 JsTranslation::JsTranslation(an<Host> host,
                              Value iterable,
                              const CandidateDefaults& defaults,
-                             std::string component_name)
+                             std::string identity,
+                             SharedLease lease,
+                             std::shared_ptr<Tee> fallback)
     : host_(std::move(host)),
       defaults_(defaults),
-      component_name_(std::move(component_name)) {
+      identity_(std::move(identity)),
+      lease_(std::move(lease)),
+      fallback_(std::move(fallback)) {
     Runtime::Access access(host_->runtime());
     iterator_ = std::make_unique<Iterator>(host_->runtime(), iterable.get());
     Next();
+}
+
+JsTranslation::~JsTranslation() {
+    if (lease_) {
+        lease_->Revoke();
+    }
+}
+
+bool JsTranslation::NextFromScript() {
+    Runtime::Access access(host_->runtime());
+    Runtime::ComponentScope scope(host_->runtime(), identity_);
+    try {
+        Value item;
+        if (!iterator_->Next(&item)) {
+            return false;
+        }
+        candidate_ = CandidateFromValue(access.context(), item.get(), defaults_,
+                                        host_->classes().candidate_view);
+        return true;
+    } catch (const Exception& error) {
+        LOG(ERROR) << "js: translation error: " << error.what()
+                   << error.stack();
+        failed_ = true;
+        return false;
+    }
+}
+
+bool JsTranslation::NextFromFallback() {
+    candidate_ = PullFromTee(*fallback_, replay_position_);
+    return candidate_ != nullptr;
 }
 
 bool JsTranslation::Next() {
     if (exhausted()) {
         return false;
     }
-    Runtime::Access access(host_->runtime());
-    Runtime::ComponentScope scope(host_->runtime(), component_name_);
-    try {
-        Value item;
-        if (!iterator_->Next(&item)) {
+    if (!failed_) {
+        if (NextFromScript()) {
+            ++served_;
+            return true;
+        }
+        if (!failed_ || !fallback_) {
             set_exhausted(true);
             return false;
         }
-        candidate_ =
-            CandidateFromValue(access.context(), item.get(), defaults_);
-        return true;
-    } catch (const Exception& error) {
-        LOG(ERROR) << "js: translation error: " << error.what()
-                   << error.stack();
+        // The script failed after serving `served_` candidates. Those came
+        // from the head of the upstream, so the replay resumes after them.
+        replay_position_ = served_;
+    }
+    if (!NextFromFallback()) {
         set_exhausted(true);
         return false;
     }
+    return true;
 }
 
 an<Candidate> JsTranslation::Peek() {

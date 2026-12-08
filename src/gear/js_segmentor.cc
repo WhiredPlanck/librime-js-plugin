@@ -77,7 +77,12 @@ bool JsSegmentor::Proceed(Segmentation* segmentation) {
     Runtime::Access access(runtime());
     JSContext* ctx = access.context();
     try {
-        Value info = SegmentationToValue(ctx, *segmentation);
+        const SegmentAnchor anchor{
+            segmentation, segmentation->empty() ? 0 : segmentation->size() - 1,
+            nullptr};
+        Frame frame(*this, EntryKind::segmentor, anchor);
+        Value info = SegmentationToValue(ctx, host_->classes(), *segmentation,
+                                         runtime()->calls().FrameLease());
         JSValueConst argv[] = {info.get()};
         Value result = CallHandler("segment", 1, argv);
         if (result.empty() || JS_IsUndefined(result.get())) {
@@ -97,7 +102,7 @@ bool JsSegmentor::Proceed(Segmentation* segmentation) {
         Value stop = GetProperty(ctx, result.get(), "stop");
         return JS_IsUndefined(stop.get()) || !ToBool(ctx, stop.get());
     } catch (const Exception& error) {
-        LOG(ERROR) << "js: segmentor '" << name_space_
+        LOG(ERROR) << "js: segmentor '" << identity()
                    << "' failed: " << error.what() << error.stack();
         return true;
     }

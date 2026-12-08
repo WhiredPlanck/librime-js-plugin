@@ -2,6 +2,8 @@
 
 #include <quickjs.h>
 
+#include "lib/js/lease.h"
+
 namespace rime {
 
 class Config;
@@ -11,7 +13,9 @@ class Schema;
 
 namespace js {
 
-// Class ids are scoped to the runtime; there is exactly one per process.
+class Runtime;
+
+// Class ids are scoped to the runtime: a process may host more than one.
 struct Classes {
     JSClassID context = 0;
     JSClassID engine = 0;
@@ -20,24 +24,51 @@ struct Classes {
     // The iterable a filter receives, and its iterator.
     JSClassID translation = 0;
     JSClassID translation_iterator = 0;
+    // Live views over the engine's own objects.
+    JSClassID candidate_view = 0;
+    JSClassID segment_view = 0;
+    // What context.on() hands back.
+    JSClassID subscription = 0;
 };
 
 // Registers the native classes and the "rime" module that exports them.
-Classes RegisterRimeModule(JSContext* ctx);
+// Fills the caller's table in place, so wrappers may keep a pointer to it.
+void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* classes);
+
+// The class ids of the runtime a context belongs to.
+const Classes& Bindings(JSContext* ctx);
+const Classes& Bindings(JSRuntime* runtime);
 
 // Per-class registration, called by RegisterRimeModule.
 void RegisterContext(JSContext* ctx, JSClassID* class_id);
 void RegisterConfig(JSContext* ctx, JSClassID* class_id);
 void RegisterSchema(JSContext* ctx, JSClassID* class_id);
 void RegisterEngine(JSContext* ctx, JSClassID* class_id);
+void RegisterCandidateView(JSContext* ctx, JSClassID* class_id);
+void RegisterSegmentView(JSContext* ctx, JSClassID* class_id);
+void RegisterSubscription(JSContext* ctx, JSClassID* class_id);
 
 // Builds the JS object for a host-owned instance. Wrappers reachable from it
 // (engine.context, schema.config) are created here, so they stay stable for as
 // long as the wrapper itself.
-JSValue MakeContext(JSContext* ctx, const Classes& classes, Context* context);
-JSValue MakeConfig(JSContext* ctx, const Classes& classes, Config* config);
-JSValue MakeSchema(JSContext* ctx, const Classes& classes, Schema* schema);
-JSValue MakeEngine(JSContext* ctx, const Classes& classes, Engine* engine);
+JSValue MakeContext(JSContext* ctx,
+                    const Classes& classes,
+                    Engine* engine,
+                    Runtime* runtime,
+                    LeaseRef lease);
+JSValue MakeConfig(JSContext* ctx,
+                   const Classes& classes,
+                   Config* config,
+                   LeaseRef lease);
+JSValue MakeSchema(JSContext* ctx,
+                   const Classes& classes,
+                   Schema* schema,
+                   LeaseRef lease);
+JSValue MakeEngine(JSContext* ctx,
+                   const Classes& classes,
+                   Engine* engine,
+                   Runtime* runtime,
+                   LeaseRef lease);
 
 }  // namespace js
 }  // namespace rime

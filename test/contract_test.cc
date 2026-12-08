@@ -1,0 +1,552 @@
+// The behaviour the v2 contract promises at the four entry points, checked
+// against real gears rather than in isolation. See doc/contract-tests.md.
+
+#include <gtest/gtest.h>
+#include <rime/candidate.h>
+#include <rime/config.h>
+#include <rime/context.h>
+#include <rime/dict/vocabulary.h>
+#include <rime/gear/translator_commons.h>
+#include <rime/key_event.h>
+#include <rime/schema.h>
+#include <rime/segmentation.h>
+#include <rime/translation.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "gear/js_filter.h"
+#include "gear/js_processor.h"
+#include "gear/js_translator.h"
+#include "gear_fixture.h"
+#include "lib/js/value.h"
+#include "log_file.h"
+
+namespace rime {
+namespace js {
+namespace test {
+namespace {
+
+std::vector<std::string> Texts(an<Translation> translation) {
+    std::vector<std::string> texts;
+    while (translation && !translation->exhausted()) {
+        if (const an<Candidate> candidate = translation->Peek()) {
+            texts.push_back(candidate->text());
+        }
+        translation->Next();
+    }
+    return texts;
+}
+
+an<FifoTranslation> ThreeCandidates() {
+    auto source = New<FifoTranslation>();
+    for (const char* text : {"a", "b", "c"}) {
+        source->Append(New<SimpleCandidate>("abc", 0, 3, text));
+    }
+    return source;
+}
+
+// What the menu does: ask the filter about the segment, then apply it.
+an<Translation> RunFilter(JsFilter& filter, an<Translation> source) {
+    Segment segment(0, 3);
+    if (!filter.AppliesToSegment(&segment)) {
+        return nullptr;
+    }
+    CandidateList candidates;
+    return filter.Apply(std::move(source), &candidates);
+}
+
+bool LogHas(const std::string& marker) {
+#ifdef RIME_ENABLE_LOGGING
+    const auto log = NewestInfoLog();
+    return !log.empty() && ReadFile(log).find(marker) != std::string::npos;
+#else
+    return true;
+#endif
+}
+
+TEST_F(GearTest, TranslatorThatDeclinesIsNotAnError) {
+    WriteModule("declining_translator", R"(
+        export function create() {
+            return { translate() {} };
+        })");
+    JsTranslator translator(TicketFor("declining_translator"), host_);
+    EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
+    EXPECT_FALSE(LogHas("declining_translator' failed"));
+}
+
+TEST_F(GearTest, PartialTranslationKeepsWhatWasYielded) {
+    WriteModule("failing_translator", R"(
+        export function create() {
+            return {
+                *translate() {
+                    yield "kept";
+                    throw new Error("boom");
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("failing_translator"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"kept"}));
+}
+
+TEST_F(GearTest, FilterReplaysWhatTheScriptConsumed) {
+    WriteModule("greedy_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield candidate;
+                        throw new Error("boom");
+                    }
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("greedy_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"a", "b", "c"}));
+}
+
+TEST_F(GearTest, FilterReplaysAfterReadingAhead) {
+    WriteModule("lookahead_filter", R"(
+        export function create() {
+            return {
+                filter(translation) {
+                    const all = [...translation];
+                    throw new Error("boom");
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("lookahead_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"a", "b", "c"}));
+}
+
+TEST_F(GearTest, ReadingOnPicksUpWhereTheLastLoopStopped) {
+    WriteModule("resume_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield candidate;
+                        break;
+                    }
+                    for (const candidate of translation) {
+                        yield candidate;
+                    }
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("resume_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"a", "b", "c"}));
+}
+
+TEST_F(GearTest, FilterKeepsTheSameCandidate) {
+    WriteModule("passthrough_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) yield candidate;
+                },
+            };
+        })");
+
+    auto entry = New<DictEntry>();
+    entry->text = "词";
+    auto phrase = New<Phrase>(nullptr, "phrase", 0, 1, entry);
+    auto source = New<FifoTranslation>();
+    source->Append(phrase);
+
+    JsFilter filter(TicketFor("passthrough_filter"), host_);
+    an<Translation> result = RunFilter(filter, source);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "词");
+    // Keeping the candidate means keeping the object, so the phrase is still
+    // there for code that knows what it is.
+    EXPECT_EQ(Candidate::GetGenuineCandidate(result->Peek()).get(),
+              static_cast<Candidate*>(phrase.get()));
+}
+
+TEST_F(GearTest, CandidateViewHasNoOwnFields) {
+    WriteModule("shape_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    const [candidate] = [...translation];
+                    const json = JSON.parse(JSON.stringify(candidate));
+                    yield {
+                        text: [
+                            Object.getOwnPropertyNames(candidate).length === 0,
+                            json.text === "a" && json.comment === "",
+                            json.type === "abc" && json.start === 0,
+                            json.end === 3 && json.quality === 0,
+                            json.preedit === "",
+                            candidate.text === "a" && candidate.type === "abc",
+                        ].join(","),
+                    };
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("shape_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"true,true,true,true,true,true"}));
+}
+
+TEST_F(GearTest, SpreadCandidateIsRefused) {
+    WriteModule("spreading_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    const [candidate] = [...translation];
+                    yield { ...candidate };
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("spreading_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"a", "b", "c"}));
+    EXPECT_TRUE(LogHas("use candidate.with"));
+}
+
+TEST_F(GearTest, JsonRoundTripMakesANewCandidate) {
+    WriteModule("round_trip_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    const [candidate] = [...translation];
+                    yield JSON.parse(JSON.stringify(candidate));
+                },
+            };
+        })");
+    auto source = ThreeCandidates();
+    an<Candidate> first = source->Peek();
+    JsFilter filter(TicketFor("round_trip_filter"), host_);
+    an<Translation> result = RunFilter(filter, source);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "a");
+    EXPECT_NE(result->Peek().get(), first.get());
+}
+
+TEST_F(GearTest, WithKeepsIdentityAndOverridesOnlyItsFields) {
+    WriteModule("rewriting_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield candidate.with({ comment: `#${candidate.text}` });
+                    }
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("rewriting_filter"), host_);
+    an<Translation> result = RunFilter(filter, ThreeCandidates());
+    ASSERT_TRUE(result);
+    std::vector<std::string> comments;
+    std::vector<std::string> types;
+    while (!result->exhausted()) {
+        if (const an<Candidate> candidate = result->Peek()) {
+            comments.push_back(candidate->comment());
+            types.push_back(candidate->type());
+        }
+        result->Next();
+    }
+    EXPECT_EQ(comments, (std::vector<std::string>{"#a", "#b", "#c"}));
+    EXPECT_EQ(types, (std::vector<std::string>{"abc", "abc", "abc"}));
+}
+
+TEST_F(GearTest, WithRefusesFieldsItCannotOwn) {
+    WriteModule("rejecting_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    const [candidate] = [...translation];
+                    let message = "";
+                    try {
+                        candidate.with({ start: 9 });
+                    } catch (error) {
+                        message = error.message;
+                    }
+                    yield {
+                        text: message.includes("only text, comment and type")
+                            ? "rejected"
+                            : message,
+                    };
+                    yield candidate.with({});
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("rejecting_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"rejected", "a"}));
+}
+
+TEST_F(GearTest, AssigningToAViewFieldThrows) {
+    WriteModule("assigning_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    const [candidate] = [...translation];
+                    let threw = false;
+                    try {
+                        candidate.comment = "x";
+                    } catch (error) {
+                        threw = true;
+                    }
+                    yield { text: threw ? "threw" : "accepted" };
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("assigning_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"threw"}));
+}
+
+TEST_F(GearTest, ViewFromAnEarlierRoundIsNotLive) {
+    WriteModule("hoarding_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    if (!globalThis.saved) {
+                        const [candidate] = [...translation];
+                        globalThis.saved = candidate;
+                        yield candidate;
+                        return;
+                    }
+                    yield globalThis.saved;
+                },
+            };
+        })");
+    {
+        JsFilter filter(TicketFor("hoarding_filter"), host_);
+        EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+                  (std::vector<std::string>{"a"}));
+    }
+    JsFilter filter(TicketFor("hoarding_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(filter, ThreeCandidates())),
+              (std::vector<std::string>{"a", "b", "c"}));
+    EXPECT_TRUE(LogHas("no longer live"));
+}
+
+TEST_F(GearTest, ConfigValuesComeBackAsData) {
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("shapes/text", "plain"));
+    ASSERT_TRUE(config->SetString("shapes/empty", ""));
+    auto list = New<ConfigList>();
+    list->Append(New<ConfigValue>(1));
+    list->Append(New<ConfigValue>(2));
+    ASSERT_TRUE(config->SetItem("shapes/list", list));
+    ASSERT_TRUE(config->SetItem("shapes/number", New<ConfigValue>(7)));
+
+    WriteModule("config_reader", R"(
+        export function create({ engine }) {
+            const config = engine.schema.config;
+            return {
+                *translate() {
+                    const list = config.get("shapes/list");
+                    const ok =
+                        Array.isArray(list) && list[0] === 1 && list[1] === 2 &&
+                        config.get("shapes/text") === "plain" &&
+                        config.get("shapes/number") === 7 &&
+                        config.get("shapes/absent") === undefined &&
+                        config.get("shapes/empty") === null;
+                    yield { text: String(ok) };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("config_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true"}));
+}
+
+TEST_F(GearTest, ContextReadsTheComposition) {
+    engine_->context()->PushInput("abc");
+    WriteModule("state_reader", R"(
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    const { context } = engine;
+                    const segment = context.segment;
+                    yield {
+                        text: [
+                            context.input,
+                            context.caretPos,
+                            segment.start,
+                            segment.end,
+                            segment.length,
+                        ].join(":"),
+                    };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("state_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("abc", Segment(0, 3))),
+              (std::vector<std::string>{"abc:3:0:3:3"}));
+}
+
+TEST_F(GearTest, CommitHistoryIsACopy) {
+    engine_->ProcessKey(KeyEvent("a"));
+    WriteModule("history_reader", R"(
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    const history = engine.context.commitHistory;
+                    const last = history[history.length - 1];
+                    history.push({ type: "fake", text: "fake" });
+                    yield {
+                        text: [
+                            last.type,
+                            last.text,
+                            history.length ===
+                                engine.context.commitHistory.length + 1,
+                        ].join(":"),
+                    };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("history_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"thru:a:true"}));
+}
+
+TEST_F(GearTest, SegmentViewWritesThrough) {
+    WriteModule("tagging_filter", R"(
+        export function create({ engine }) {
+            return {
+                filter(translation) {
+                    engine.context.segment.addTag("lively");
+                    return translation;
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("tagging_filter"), host_);
+    Segment segment(0, 3);
+    ASSERT_TRUE(filter.AppliesToSegment(&segment));
+    CandidateList candidates;
+    filter.Apply(ThreeCandidates(), &candidates);
+    EXPECT_TRUE(segment.HasTag("lively"));
+}
+
+TEST_F(GearTest, IdentityComesFromTheSpecifier) {
+    const char* source = R"(
+        export function create({ engine, name }) {
+            const label = engine.schema.config.getString(`${name}/label`);
+            return {
+                *translate() {
+                    yield { text: `${name}:${label}` };
+                },
+            };
+        })";
+    WriteModule("marked_translator", source);
+    WriteModule("sub/marked_translator", source);
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("marked_translator/label", "A"));
+    ASSERT_TRUE(config->SetString("sub/marked_translator/label", "B"));
+
+    struct Case {
+        const char* specifier;
+        const char* identity;
+        const char* label;
+    };
+    for (const Case& item :
+         {Case{"*marked_translator", "marked_translator", "A"},
+          Case{"./marked_translator.js", "marked_translator", "A"},
+          Case{"sub/marked_translator", "sub/marked_translator", "B"}}) {
+        JsTranslator translator(TicketFor(item.specifier), host_);
+        an<Translation> translation = translator.Query("x", Segment(0, 1));
+        ASSERT_TRUE(translation) << item.specifier;
+        ASSERT_TRUE(translation->Peek()) << item.specifier;
+        EXPECT_EQ(translation->Peek()->text(),
+                  std::string(item.identity) + ":" + item.label);
+        EXPECT_EQ(translation->Peek()->type(), item.identity);
+    }
+    EXPECT_TRUE(LogHas("ignoring the '*'"));
+}
+
+TEST_F(GearTest, SubscriptionsDieWithTheComponent) {
+    WriteModule("commit_subscriber", R"(
+        export function create({ engine }) {
+            engine.context.on("commit", () => {
+                globalThis.hits = (globalThis.hits ?? 0) + 1;
+            });
+            return {};
+        })");
+    WriteModule("hit_counter", R"(
+        export function create() {
+            return {
+                *translate() {
+                    yield { text: String(globalThis.hits ?? 0) };
+                },
+            };
+        })");
+    {
+        JsProcessor processor(TicketFor("commit_subscriber"), host_);
+        engine_->context()->PushInput("a");
+        ASSERT_TRUE(engine_->context()->Commit());
+    }
+    engine_->context()->PushInput("b");
+    ASSERT_TRUE(engine_->context()->Commit());
+
+    JsTranslator translator(TicketFor("hit_counter"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"1"}));
+}
+
+TEST_F(GearTest, SubscriptionCallbackErrorsAreContained) {
+    WriteModule("throwing_subscriber", R"(
+        export function create({ engine }) {
+            engine.context.on("commit", () => {
+                throw new Error("callback boom");
+            });
+            return {};
+        })");
+    WriteModule("after_subscriber", R"(
+        export function create() {
+            return { *translate() { yield { text: "ok" }; } };
+        })");
+    {
+        JsProcessor processor(TicketFor("throwing_subscriber"), host_);
+        engine_->context()->PushInput("a");
+        engine_->context()->Commit();
+    }
+    JsTranslator translator(TicketFor("after_subscriber"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"ok"}));
+    EXPECT_TRUE(LogHas("commit callback failed"));
+}
+
+TEST_F(GearTest, HandleKeptPastTheComponentIsRefused) {
+    WriteModule("hoarding_component", R"(
+        export function create({ engine }) {
+            globalThis.engine = engine;
+            return {};
+        })");
+    WriteModule("late_caller", R"(
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    let message = "";
+                    try {
+                        globalThis.engine.commitText("late");
+                    } catch (error) {
+                        message = error.message;
+                    }
+                    yield { text: message.includes("no longer live") ? "refused" : message };
+                },
+            };
+        })");
+    {
+        JsTranslator old(TicketFor("hoarding_component"), host_);
+    }
+    JsTranslator translator(TicketFor("late_caller"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"refused"}));
+}
+
+}  // namespace
+}  // namespace test
+}  // namespace js
+}  // namespace rime

@@ -45,6 +45,7 @@ ProcessResult JsProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
     Runtime::Access access(runtime());
     JSContext* ctx = access.context();
     try {
+        Frame frame(*this, EntryKind::processor);
         Value key_value = KeyEventToValue(ctx, key_event);
         JSValueConst argv[] = {key_value.get()};
         Value result = CallHandler("process", 1, argv);
@@ -53,7 +54,7 @@ ProcessResult JsProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
         }
         return ParseResult(ctx, result.get());
     } catch (const Exception& error) {
-        LOG(ERROR) << "js: processor '" << name_space_
+        LOG(ERROR) << "js: processor '" << identity()
                    << "' failed: " << error.what() << error.stack();
         return kNoop;
     }

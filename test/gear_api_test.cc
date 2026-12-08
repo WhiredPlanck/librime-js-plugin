@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 #include <rime/context.h>
+#include <rime/key_event.h>
 #include <rime/segmentation.h>
 
+#include "gear/js_processor.h"
 #include "gear/js_translator.h"
 #include "gear_fixture.h"
 
@@ -12,7 +14,10 @@ namespace {
 
 TEST_F(GearTest, RimeModuleExportsTypes) {
     WriteModule("typed_translator", R"(
-        import { Context, Config, Schema, Engine } from "rime";
+        import {
+            Context, Config, Schema, Engine, Candidate, Segment, Subscription,
+            apiVersion, version, userDataDir, sharedDataDir,
+        } from "rime";
 
         function check(condition, message) {
             if (!condition) throw new Error(message);
@@ -36,6 +41,14 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(engine.schema.config.getBool("missing/key") === undefined,
                   "absent bool");
             check(engine.schema.config.isNull("missing/key"), "absent is null");
+
+            check(apiVersion === 2, "api version");
+            check(typeof version === "string", "rime version");
+            check(typeof userDataDir === "string", "user data dir");
+            check(typeof sharedDataDir === "string", "shared data dir");
+            check(typeof Candidate === "function", "candidate type");
+            check(typeof Segment === "function", "segment type");
+            check(typeof Subscription === "function", "subscription type");
 
             return { *translate() { yield { text: "types ok" }; } };
         })");
@@ -68,10 +81,9 @@ TEST_F(GearTest, ContextReportsCompositionState) {
     EXPECT_EQ(translation->Peek()->text(), "true:2");
 }
 
-TEST_F(GearTest, RimeModuleMembersAreCallable) {
-    // One table, one case: every member the rime module exposes is called
-    // once and its result type checked. A binding that disappears or starts
-    // returning something else fails here instead of in a user's schema.
+TEST_F(GearTest, EveryContextMemberHasTheDocumentedType) {
+    // One case per member: a binding that disappears or starts returning
+    // something else fails here instead of in a user's schema.
     WriteModule("contract_translator", R"(
         export function create({ engine }) {
             const context = engine.context;
@@ -81,17 +93,18 @@ TEST_F(GearTest, RimeModuleMembersAreCallable) {
                 *translate() {
                     const failures = [];
 
-                    // [name, call, accepted types]
+                    // [name, call, accepted typeof results]
                     const cases = [
-                        // Schema: plain properties read when wrapped.
+                        // Schema properties are read when the wrapper is made.
                         ["schema.schemaId", () => schema.schemaId, "string"],
                         ["schema.schemaName", () => schema.schemaName, "string"],
                         ["schema.pageSize", () => schema.pageSize, "number"],
+                        ["schema.pageDownCycle", () => schema.pageDownCycle, "boolean"],
                         ["schema.selectKeys", () => schema.selectKeys, "string"],
                         ["schema.config", () => schema.config, "object"],
 
-                        // Config getters answer undefined when the path is
-                        // absent, so both types are correct for a missing key.
+                        // Config answers undefined for an absent path.
+                        ["config.get", () => config.get("smoke/missing"), "undefined"],
                         ["config.getBool", () => config.getBool("smoke/missing"), "boolean", "undefined"],
                         ["config.getInt", () => config.getInt("smoke/missing"), "number", "undefined"],
                         ["config.getDouble", () => config.getDouble("smoke/missing"), "number", "undefined"],
@@ -103,16 +116,24 @@ TEST_F(GearTest, RimeModuleMembersAreCallable) {
                         ["config.isMap", () => config.isMap("smoke/missing"), "boolean"],
 
                         // Reads on a fresh composition.
+                        ["context.input", () => context.input, "string"],
+                        ["context.caretPos", () => context.caretPos, "number"],
+                        ["context.segments", () => context.segments, "object"],
+                        ["context.segment", () => context.segment, "object"],
+                        ["context.commitHistory", () => context.commitHistory, "object"],
+                        ["context.options", () => context.options, "object"],
+                        ["context.properties", () => context.properties, "object"],
                         ["context.commit", () => context.commit(), "boolean"],
                         ["context.getCommitText", () => context.getCommitText(), "string"],
+                        ["context.getScriptText", () => context.getScriptText(), "string"],
                         ["context.getPreedit", () => context.getPreedit(), "object"],
+                        ["context.getCandidatePreview", () => context.getCandidatePreview(), "object"],
                         ["context.isComposing", () => context.isComposing(), "boolean"],
                         ["context.hasMenu", () => context.hasMenu(), "boolean"],
+                        ["context.hasFinishedComposition", () => context.hasFinishedComposition(), "boolean"],
                         ["context.getSelectedCandidate", () => context.getSelectedCandidate(), "object"],
                         ["context.getOption", () => context.getOption("smoke_option"), "boolean"],
                         ["context.getProperty", () => context.getProperty("smoke_prop"), "string"],
-                        ["engine.context", () => engine.context, "object"],
-                        ["engine.schema", () => engine.schema, "object"],
 
                         // Mutations, after the reads.
                         ["context.pushInput", () => context.pushInput("ab"), "boolean"],
@@ -120,16 +141,24 @@ TEST_F(GearTest, RimeModuleMembersAreCallable) {
                         ["context.deleteInput", () => context.deleteInput(), "boolean"],
                         ["context.select", () => context.select(0), "boolean"],
                         ["context.highlight", () => context.highlight(0), "boolean"],
+                        ["context.deleteCandidate", () => context.deleteCandidate(0), "boolean"],
                         ["context.confirmCurrentSelection", () => context.confirmCurrentSelection(), "boolean"],
                         ["context.deleteCurrentSelection", () => context.deleteCurrentSelection(), "boolean"],
-                        ["context.reopenPreviousSelection", () => context.reopenPreviousSelection(), "boolean"],
+                        ["context.beginEditing", () => context.beginEditing(), "undefined"],
+                        ["context.clearTransientOptions", () => context.clearTransientOptions(), "undefined"],
+                        ["context.refreshNonConfirmedComposition", () => context.refreshNonConfirmedComposition(), "boolean"],
+                        ["context.clearNonConfirmedComposition", () => context.clearNonConfirmedComposition(), "boolean"],
                         ["context.setOption", () => context.setOption("smoke_option", true), "undefined"],
                         ["context.setProperty", () => context.setProperty("smoke_prop", "v"), "undefined"],
                         ["context.clear", () => context.clear(), "undefined"],
+
+                        ["config.set", () => config.set("smoke/nested", { a: [1, "two"] }), "boolean"],
                         ["config.setBool", () => config.setBool("smoke/a", true), "boolean"],
                         ["config.setInt", () => config.setInt("smoke/b", 1), "boolean"],
                         ["config.setDouble", () => config.setDouble("smoke/c", 1.5), "boolean"],
                         ["config.setString", () => config.setString("smoke/d", "x"), "boolean"],
+                        ["engine.context", () => engine.context, "object"],
+                        ["engine.schema", () => engine.schema, "object"],
                         ["engine.commitText", () => engine.commitText("smoke"), "undefined"],
                         ["engine.processKey", () => engine.processKey("a"), "boolean"],
                     ];
@@ -145,8 +174,8 @@ TEST_F(GearTest, RimeModuleMembersAreCallable) {
                         }
                     }
 
-                    // The four setters above must store the value they were
-                    // given, not merely report success.
+                    // The setters must store the value they were given, not
+                    // merely report success.
                     const roundTrips = [
                         ["smoke/a", config.getBool("smoke/a"), true],
                         ["smoke/b", config.getInt("smoke/b"), 1],
@@ -157,6 +186,13 @@ TEST_F(GearTest, RimeModuleMembersAreCallable) {
                         if (actual !== expected) {
                             failures.push(`${path} read back as ${actual}`);
                         }
+                    }
+                    // A map cannot be read whole: the ABI cannot enumerate
+                    // one, so it is read entry by entry.
+                    const nested = config.get("smoke/nested/a");
+                    if (!Array.isArray(nested) || nested[0] !== 1 ||
+                        nested[1] !== "two") {
+                        failures.push("config.set stored a nested value it cannot read back");
                     }
 
                     yield { text: failures.length ? failures.join("; ") : "ok" };
@@ -169,6 +205,65 @@ TEST_F(GearTest, RimeModuleMembersAreCallable) {
     ASSERT_TRUE(translation) << "the module failed to load";
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "ok");
+}
+
+TEST_F(GearTest, ProcessorOnlyMembersAreGated) {
+    WriteModule("gated_translator", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            return {
+                *translate() {
+                    try {
+                        context.reopenPreviousSelection();
+                        yield { text: "not gated" };
+                    } catch (error) {
+                        yield { text: error.message };
+                    }
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("gated_translator"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(),
+              "reopenPreviousSelection is only available to a processor");
+}
+
+TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
+    WriteModule("gated_processor", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            return {
+                process() {
+                    const failures = [];
+                    const cases = [
+                        ["setCaretPos", () => context.setCaretPos(1)],
+                        ["setInput", () => context.setInput("ab")],
+                        ["clearPreviousSegment", () => context.clearPreviousSegment()],
+                        ["reopenPreviousSegment", () => context.reopenPreviousSegment()],
+                        ["reopenPreviousSelection", () => context.reopenPreviousSelection()],
+                        ["abortComposition", () => context.abortComposition()],
+                    ];
+                    for (const [name, call] of cases) {
+                        try {
+                            call();
+                        } catch (error) {
+                            failures.push(`${name}: ${error.message}`);
+                        }
+                    }
+                    context.setProperty("gated", failures.length
+                        ? failures.join("; ")
+                        : "ok");
+                    return "accepted";
+                },
+            };
+        })");
+
+    JsProcessor processor(TicketFor("gated_processor"), host_);
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kAccepted);
+    EXPECT_EQ(engine_->context()->get_property("gated"), "ok");
 }
 
 }  // namespace

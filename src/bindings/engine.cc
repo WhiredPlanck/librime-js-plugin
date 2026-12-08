@@ -3,6 +3,7 @@
 #include <rime/engine.h>
 #include <rime/key_event.h>
 
+#include "bindings/handle.h"
 #include "lib/js/class.h"
 #include "lib/js/value.h"
 
@@ -10,11 +11,9 @@ namespace rime {
 namespace js {
 namespace {
 
-// Set once per registration; see the note on Classes.
-JSClassID g_class_id = 0;
-
 Engine* Self(JSContext* ctx, JSValueConst this_value) {
-    return static_cast<Engine*>(ThisPointer(ctx, this_value, g_class_id));
+    return UnwrapHandle<Engine*>(ctx, this_value, Bindings(ctx).engine,
+                                 "engine");
 }
 
 JSValue CommitText(JSContext* ctx,
@@ -51,19 +50,21 @@ void RegisterEngine(JSContext* ctx, JSClassID* class_id) {
         {"processKey", ProcessKey, 1},
     };
     DefineClass(ctx, "Engine", class_id, kMethods,
-                sizeof(kMethods) / sizeof(kMethods[0]));
-    g_class_id = *class_id;
+                sizeof(kMethods) / sizeof(kMethods[0]), DestroyHandle<Engine*>);
 }
 
-JSValue MakeEngine(JSContext* ctx, const Classes& classes, Engine* engine) {
+JSValue MakeEngine(JSContext* ctx,
+                   const Classes& classes,
+                   Engine* engine,
+                   Runtime* runtime,
+                   LeaseRef lease) {
     if (!engine) {
         return JS_NULL;
     }
-    Value object(ctx, WrapBorrowed(ctx, classes.engine, engine));
-    CheckResult(ctx, object.get());
-    Value context_value(ctx, MakeContext(ctx, classes, engine->context()));
+    Value object = WrapHandle(ctx, classes.engine, engine, lease, "engine");
+    Value context_value(ctx, MakeContext(ctx, classes, engine, runtime, lease));
     SetProperty(ctx, object.get(), "context", context_value.get());
-    Value schema_value(ctx, MakeSchema(ctx, classes, engine->schema()));
+    Value schema_value(ctx, MakeSchema(ctx, classes, engine->schema(), lease));
     SetProperty(ctx, object.get(), "schema", schema_value.get());
     return object.release();
 }

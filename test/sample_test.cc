@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <rime/candidate.h>
+#include <rime/config.h>
 #include <rime/context.h>
 #include <rime/key_event.h>
 #include <rime/schema.h>
@@ -243,6 +244,30 @@ TEST_F(SampleTest, SelectKeyCommentFilter) {
     EXPECT_EQ(result->Peek()->comment(), "3");
 
     EXPECT_FALSE(result->Next());
+}
+
+TEST_F(SampleTest, PinCandFilter) {
+    auto list = New<ConfigList>();
+    list->Append(New<ConfigValue>("le\t了 啦"));
+    list->Append(New<ConfigValue>("ni hao\t你好"));
+    ASSERT_TRUE(engine_->schema()->config()->SetItem("pin_cand_filter", list));
+
+    JsFilter filter(TicketFor("pin_cand_filter"), host_);
+    CandidateList candidates;
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "乐", "", "le"));
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "了", "", "le"));
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "啦", "", "le"));
+    EXPECT_EQ(Texts(filter.Apply(source, &candidates)),
+              (std::vector<std::string>{"了", "啦", "乐"}));
+
+    // "ni hao" also matches the short form "nih".
+    CandidateList short_candidates;
+    auto short_source = New<FifoTranslation>();
+    short_source->Append(New<SimpleCandidate>("abc", 0, 3, "你", "", "nih"));
+    short_source->Append(New<SimpleCandidate>("abc", 0, 3, "你好", "", "nih"));
+    EXPECT_EQ(Texts(filter.Apply(short_source, &short_candidates)),
+              (std::vector<std::string>{"你好", "你"}));
 }
 
 TEST_F(SampleTest, F4Processor) {

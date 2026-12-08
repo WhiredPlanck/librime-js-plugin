@@ -11,50 +11,13 @@
 #include "gear/js_segmentor.h"
 #include "gear/js_translator.h"
 #include "gear_fixture.h"
+#include "log_file.h"
 #include "lib/js/value.h"
-
-#include <fstream>
-#include <sstream>
 
 namespace rime {
 namespace js {
 namespace test {
 namespace {
-
-#ifdef RIME_ENABLE_LOGGING
-
-// The newest log file this test process wrote; rime names log files after the
-// app, timestamp and pid, and the gear tests use the app name "rime.js.test".
-std::filesystem::path NewestInfoLog() {
-    std::filesystem::path newest;
-    std::filesystem::file_time_type newest_time{};
-    for (const auto& directory : GetLoggingDirectories()) {
-        std::error_code error;
-        for (const auto& entry :
-             std::filesystem::directory_iterator(directory, error)) {
-            const std::string name = entry.path().filename().string();
-            if (name.rfind("rime.js.test.", 0) != 0 ||
-                name.find(".INFO.log") == std::string::npos) {
-                continue;
-            }
-            const auto time = entry.last_write_time(error);
-            if (!error && (newest.empty() || time > newest_time)) {
-                newest = entry.path();
-                newest_time = time;
-            }
-        }
-    }
-    return newest;
-}
-
-std::string ReadFile(const std::filesystem::path& file) {
-    std::ifstream stream(file);
-    std::ostringstream buffer;
-    buffer << stream.rdbuf();
-    return buffer.str();
-}
-
-#endif  // RIME_ENABLE_LOGGING
 
 TEST_F(GearTest, TranslatorStreamsCandidates) {
     WriteModule("streaming_translator", R"(
@@ -119,7 +82,7 @@ TEST_F(GearTest, FilterConsumesTranslationAndAddsComment) {
             return {
                 *filter(translation) {
                     for (const candidate of translation) {
-                        yield { ...candidate, comment: "marked" };
+                        yield candidate.with({ comment: "marked" });
                     }
                 },
             };
