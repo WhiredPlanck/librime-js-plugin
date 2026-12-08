@@ -13,36 +13,43 @@
 export function create({ engine, name }) {
     const config = engine.schema.config;
     const entries = config.get(name) ?? [];
-    const codes = new Map();
 
     const parse = (entry) => {
         if (typeof entry !== "string") return null;
         const tab = entry.indexOf("\t");
         if (tab <= 0) return null;
         const preedit = entry.slice(0, tab);
-        const texts = entry
-            .slice(tab + 1)
-            .split(/\s*>\s*|\s+/)
-            .filter(Boolean);
+        const rest = entry.slice(tab + 1);
+        const texts = rest.split(rest.includes(" > ") ? " > " : " ")
+                          .filter(Boolean);
         return preedit && texts.length ? { preedit, texts } : null;
     };
 
     const parsed = entries.map(parse).filter(Boolean);
+    const codes = new Map();
     for (const { preedit, texts } of parsed) {
         codes.set(preedit.replace(/ /g, ""), texts);
     }
-    // A short form is generated only when no line spells it out itself.
+    // A code written with spaces also answers to its short forms, unless a
+    // line spells that short form out itself. Several lines can share one.
+    const shorts = new Map();
     for (const { preedit, texts } of parsed) {
         const space = preedit.lastIndexOf(" ");
         if (space < 0) continue;
         const head = preedit.slice(0, space).replace(/ /g, "");
         const tail = preedit.slice(space + 1);
-        const shorts = [head + tail[0]];
-        if (/^[zcs]h/.test(tail)) shorts.push(head + tail.slice(0, 2));
-        for (const code of shorts) {
-            if (!codes.has(code)) codes.set(code, texts);
+        const forms = [head + tail[0]];
+        if (/^[zcs]h/.test(tail)) forms.push(head + tail.slice(0, 2));
+        for (const code of forms) {
+            if (codes.has(code)) continue;
+            const texts_ = shorts.get(code) ?? [];
+            for (const text of texts) {
+                if (!texts_.includes(text)) texts_.push(text);
+            }
+            shorts.set(code, texts_);
         }
     }
+    for (const [code, texts] of shorts) codes.set(code, texts);
 
     return {
         /**
@@ -51,15 +58,15 @@ export function create({ engine, name }) {
          * original order.
          */
         *filter(translation) {
-            if (codes.size === 0) {
-                yield* translation;
-                return;
-            }
             // The whole typed code, which a candidate for the full input has
             // as its own code. Such a candidate is the best one for the input
             // as it stands and comes out before anything held back.
             const typed = engine.context.getPreedit().text
                                 .replace(/[^A-Za-z]/g, "");
+            if (codes.size === 0 || !typed) {
+                yield* translation;
+                return;
+            }
 
             const promoted = [];
             const others = [];

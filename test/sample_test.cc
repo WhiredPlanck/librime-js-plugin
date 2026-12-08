@@ -201,9 +201,9 @@ TEST_F(SampleTest, DropShortFilter) {
 TEST_F(SampleTest, LongWordFilter) {
     JsFilter filter(TicketFor("long_word_filter"), host_);
 
-    // The defaults are count 2 and idx 4, so the first three candidates stay
-    // put and the next two words longer than the first candidate are promoted
-    // ahead of them.
+    // The defaults are count 2 and idx 4: the first three candidates stay
+    // where they are, and the next two words longer than the first candidate
+    // move up to the fourth place.
     CandidateList candidates;
     auto source = New<FifoTranslation>();
     for (const char* text : {"a", "b", "c", "西安", "提案", "词"}) {
@@ -213,7 +213,18 @@ TEST_F(SampleTest, LongWordFilter) {
     const std::vector<std::string> texts =
         Texts(filter.Apply(source, &candidates));
     EXPECT_EQ(texts,
-              (std::vector<std::string>{"西安", "提案", "词", "a", "b", "c"}));
+              (std::vector<std::string>{"a", "b", "c", "西安", "提案", "词"}));
+
+    // Past the first three, a word that is not longer than the first
+    // candidate waits until the promoted words have gone by.
+    CandidateList held_candidates;
+    auto held_source = New<FifoTranslation>();
+    for (const char* text : {"阿", "八", "擦", "啊", "西安", "提案"}) {
+        held_source->Append(New<SimpleCandidate>("abc", 0, 2, text));
+    }
+    EXPECT_EQ(
+        Texts(filter.Apply(held_source, &held_candidates)),
+        (std::vector<std::string>{"阿", "八", "擦", "西安", "提案", "啊"}));
 }
 
 TEST_F(SampleTest, SelectKeyCommentFilter) {
@@ -247,6 +258,10 @@ TEST_F(SampleTest, SelectKeyCommentFilter) {
 }
 
 TEST_F(SampleTest, PinCandFilter) {
+    const auto type = [this](const std::string& text) {
+        engine_->context()->composition().Reset(text);
+    };
+
     auto list = New<ConfigList>();
     list->Append(New<ConfigValue>("le\t了 啦"));
     list->Append(New<ConfigValue>("ni hao\t你好"));
@@ -255,19 +270,39 @@ TEST_F(SampleTest, PinCandFilter) {
     JsFilter filter(TicketFor("pin_cand_filter"), host_);
     CandidateList candidates;
     auto source = New<FifoTranslation>();
-    source->Append(New<SimpleCandidate>("abc", 0, 2, "乐", "", "le"));
-    source->Append(New<SimpleCandidate>("abc", 0, 2, "了", "", "le"));
-    source->Append(New<SimpleCandidate>("abc", 0, 2, "啦", "", "le"));
+    source->Append(New<SimpleCandidate>("le", 0, 2, "乐", "", "le"));
+    source->Append(New<SimpleCandidate>("le", 0, 2, "了", "", "le"));
+    source->Append(New<SimpleCandidate>("le", 0, 2, "啦", "", "le"));
+    type("le");
     EXPECT_EQ(Texts(filter.Apply(source, &candidates)),
               (std::vector<std::string>{"了", "啦", "乐"}));
 
     // "ni hao" also matches the short form "nih".
     CandidateList short_candidates;
     auto short_source = New<FifoTranslation>();
-    short_source->Append(New<SimpleCandidate>("abc", 0, 3, "你", "", "nih"));
-    short_source->Append(New<SimpleCandidate>("abc", 0, 3, "你好", "", "nih"));
+    short_source->Append(New<SimpleCandidate>("nih", 0, 3, "你", "", "nih"));
+    short_source->Append(New<SimpleCandidate>("nih", 0, 3, "你好", "", "nih"));
+    type("nih");
     EXPECT_EQ(Texts(filter.Apply(short_source, &short_candidates)),
               (std::vector<std::string>{"你好", "你"}));
+
+    // Two lines can answer to the same short form; both are pinned.
+    auto shared_list = New<ConfigList>();
+    shared_list->Append(New<ConfigValue>("da zhuan\t大专"));
+    shared_list->Append(New<ConfigValue>("da zhong\t大众"));
+    ASSERT_TRUE(
+        engine_->schema()->config()->SetItem("pin_cand_filter", shared_list));
+    JsFilter shared(TicketFor("pin_cand_filter"), host_);
+
+    CandidateList shared_candidates;
+    auto shared_source = New<FifoTranslation>();
+    for (const char* text : {"大", "大众", "大专"}) {
+        shared_source->Append(
+            New<SimpleCandidate>("daz", 0, 3, text, "", "daz"));
+    }
+    type("daz");
+    EXPECT_EQ(Texts(shared.Apply(shared_source, &shared_candidates)),
+              (std::vector<std::string>{"大专", "大众", "大"}));
 
     // A candidate whose code is the whole typed input is the best one for it,
     // so it comes out ahead of the pinned candidate that preceded it.
@@ -276,13 +311,13 @@ TEST_F(SampleTest, PinCandFilter) {
     ASSERT_TRUE(
         engine_->schema()->config()->SetItem("pin_cand_filter", single_list));
     JsFilter single(TicketFor("pin_cand_filter"), host_);
-    engine_->context()->set_input("le");
 
     CandidateList mixed_candidates;
     auto mixed_source = New<FifoTranslation>();
-    mixed_source->Append(New<SimpleCandidate>("abc", 0, 2, "了", "", "l"));
-    mixed_source->Append(New<SimpleCandidate>("abc", 0, 2, "乐", "", "le"));
-    mixed_source->Append(New<SimpleCandidate>("abc", 0, 2, "啦", "", "l"));
+    mixed_source->Append(New<SimpleCandidate>("le", 0, 2, "了", "", "l"));
+    mixed_source->Append(New<SimpleCandidate>("le", 0, 2, "乐", "", "le"));
+    mixed_source->Append(New<SimpleCandidate>("le", 0, 2, "啦", "", "l"));
+    type("le");
     EXPECT_EQ(Texts(single.Apply(mixed_source, &mixed_candidates)),
               (std::vector<std::string>{"乐", "了", "啦"}));
 }
