@@ -267,9 +267,11 @@ v2 follows it:
   fix: `use candidate.with({ ... }) instead of spreading it`.
 - `view.with({ comment })` returns a new view: same identity, overrides
   applied. This is the documented way to modify a candidate.
-- Overridable: `text`, `comment`, `type`. `start`, `end`, `quality` and
-  `preedit` belong to the origin segment; passing one to `with()` is an error
-  rather than a silent detach from what the candidate learns into.
+- Overridable: `text`, `comment`, `type`, `preedit`. `start`, `end` and
+  `quality` belong to the origin segment; passing one to `with()` is an error
+  rather than a silent detach from what the candidate learns into. `preedit` is
+  overridable because scripts rewrite what is displayed (tone removal, stroke
+  hints) without changing what the candidate is.
 - Yielding the view unchanged keeps the original candidate; that is the common
   case.
 - A view lives only as long as its translation. Yielding an old one ends the

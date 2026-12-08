@@ -253,9 +253,9 @@ round with a message naming the fix. Use `with()` instead:
 yield candidate.with({ comment: "old" });
 ```
 
-`with()` accepts `text`, `comment` and `type` only. `start`, `end`, `quality`
-and `preedit` belong to the origin segment; passing one is an error rather than
-a silent detach from what the candidate learns into.
+`with()` accepts `text`, `comment`, `type` and `preedit`. `start`, `end` and
+`quality` belong to the origin segment; passing one is an error rather than a
+silent detach from what the candidate learns into.
 
 A view lives for the duration of the call that produced it. Using one later
 throws instead of reading freed state. Anything that crossed a serialisation

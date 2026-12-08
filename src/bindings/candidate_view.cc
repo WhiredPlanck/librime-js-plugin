@@ -17,6 +17,24 @@ struct View {
     LeaseRef lease;
 };
 
+// ShadowCandidate takes text and comment but leaves preedit to the item, and a
+// script may rewrite the preedit without changing what the candidate is.
+class DerivedCandidate : public ShadowCandidate {
+public:
+    DerivedCandidate(const an<Candidate>& item,
+                     const std::string& type,
+                     const std::string& text,
+                     const std::string& comment,
+                     const std::string& preedit)
+        : ShadowCandidate(item, type, text, comment, false),
+          preedit_(preedit) {}
+
+    std::string preedit() const override { return preedit_; }
+
+private:
+    std::string preedit_;
+};
+
 void DestroyView(JSRuntime* runtime, JSValue object) {
     delete static_cast<View*>(
         JS_GetOpaque(object, Bindings(runtime).candidate_view));
@@ -173,7 +191,8 @@ JSValue With(JSContext* ctx,
             }
             if (std::strcmp(name, "text") != 0 &&
                 std::strcmp(name, "comment") != 0 &&
-                std::strcmp(name, "type") != 0) {
+                std::strcmp(name, "type") != 0 &&
+                std::strcmp(name, "preedit") != 0) {
                 rejected = name;
             }
             JS_FreeCString(ctx, name);
@@ -182,20 +201,22 @@ JSValue With(JSContext* ctx,
         if (!rejected.empty()) {
             return JS_ThrowTypeError(
                 ctx,
-                "candidate.with() cannot change '%s'; only text, comment and "
-                "type are overridable",
+                "candidate.with() cannot change '%s'; only text, comment, type "
+                "and preedit are overridable",
                 rejected.c_str());
         }
 
         std::string text = view->candidate->text();
         std::string comment = view->candidate->comment();
         std::string type = view->candidate->type();
+        std::string preedit = view->candidate->preedit();
         ReadOverride(ctx, overrides, "text", &text);
         ReadOverride(ctx, overrides, "comment", &comment);
         ReadOverride(ctx, overrides, "type", &type);
+        ReadOverride(ctx, overrides, "preedit", &preedit);
 
-        auto derived =
-            New<ShadowCandidate>(view->candidate, type, text, comment, false);
+        auto derived = New<DerivedCandidate>(view->candidate, type, text,
+                                             comment, preedit);
         return CandidateToView(ctx, Bindings(ctx).candidate_view, derived,
                                view->lease)
             .release();

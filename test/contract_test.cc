@@ -237,7 +237,10 @@ TEST_F(GearTest, WithKeepsIdentityAndOverridesOnlyItsFields) {
             return {
                 *filter(translation) {
                     for (const candidate of translation) {
-                        yield candidate.with({ comment: `#${candidate.text}` });
+                        yield candidate.with({
+                            comment: `#${candidate.text}`,
+                            preedit: `<${candidate.text}>`,
+                        });
                     }
                 },
             };
@@ -246,15 +249,18 @@ TEST_F(GearTest, WithKeepsIdentityAndOverridesOnlyItsFields) {
     an<Translation> result = RunFilter(filter, ThreeCandidates());
     ASSERT_TRUE(result);
     std::vector<std::string> comments;
+    std::vector<std::string> preedits;
     std::vector<std::string> types;
     while (!result->exhausted()) {
         if (const an<Candidate> candidate = result->Peek()) {
             comments.push_back(candidate->comment());
+            preedits.push_back(candidate->preedit());
             types.push_back(candidate->type());
         }
         result->Next();
     }
     EXPECT_EQ(comments, (std::vector<std::string>{"#a", "#b", "#c"}));
+    EXPECT_EQ(preedits, (std::vector<std::string>{"<a>", "<b>", "<c>"}));
     EXPECT_EQ(types, (std::vector<std::string>{"abc", "abc", "abc"}));
 }
 
@@ -271,7 +277,7 @@ TEST_F(GearTest, WithRefusesFieldsItCannotOwn) {
                         message = error.message;
                     }
                     yield {
-                        text: message.includes("only text, comment and type")
+                        text: message.includes("only text, comment, type")
                             ? "rejected"
                             : message,
                     };
