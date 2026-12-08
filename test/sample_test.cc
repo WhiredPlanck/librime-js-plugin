@@ -268,6 +268,23 @@ TEST_F(SampleTest, PinCandFilter) {
     short_source->Append(New<SimpleCandidate>("abc", 0, 3, "你好", "", "nih"));
     EXPECT_EQ(Texts(filter.Apply(short_source, &short_candidates)),
               (std::vector<std::string>{"你好", "你"}));
+
+    // A candidate whose code is the whole typed input is the best one for it,
+    // so it comes out ahead of the pinned candidate that preceded it.
+    auto single_list = New<ConfigList>();
+    single_list->Append(New<ConfigValue>("l\t了 啦"));
+    ASSERT_TRUE(
+        engine_->schema()->config()->SetItem("pin_cand_filter", single_list));
+    JsFilter single(TicketFor("pin_cand_filter"), host_);
+    engine_->context()->set_input("le");
+
+    CandidateList mixed_candidates;
+    auto mixed_source = New<FifoTranslation>();
+    mixed_source->Append(New<SimpleCandidate>("abc", 0, 2, "了", "", "l"));
+    mixed_source->Append(New<SimpleCandidate>("abc", 0, 2, "乐", "", "le"));
+    mixed_source->Append(New<SimpleCandidate>("abc", 0, 2, "啦", "", "l"));
+    EXPECT_EQ(Texts(single.Apply(mixed_source, &mixed_candidates)),
+              (std::vector<std::string>{"乐", "了", "啦"}));
 }
 
 TEST_F(SampleTest, F4Processor) {

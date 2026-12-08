@@ -55,6 +55,11 @@ export function create({ engine, name }) {
                 yield* translation;
                 return;
             }
+            // The whole typed code, which a candidate for the full input has
+            // as its own code. Such a candidate is the best one for the input
+            // as it stands and comes out before anything held back.
+            const typed = engine.context.getPreedit().text
+                                .replace(/[^A-Za-z]/g, "");
 
             const promoted = [];
             const others = [];
@@ -66,7 +71,11 @@ export function create({ engine, name }) {
                 if (!texts) {
                     // The menu has moved past the pinned codes, so what was
                     // read ahead is all there is for them.
-                    others.push(candidate);
+                    if (code === typed) {
+                        yield candidate;
+                    } else {
+                        others.push(candidate);
+                    }
                     break;
                 }
                 const index = texts.indexOf(candidate.text);
