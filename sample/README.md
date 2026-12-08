@@ -3,14 +3,18 @@
 Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 `default.custom.yaml`), then enable the components in a schema patch.
 
-| File | Component type |
-| --- | --- |
-| `js/date_translator.js` | translator |
-| `js/time_translator.js` | translator |
-| `js/number_translator.js` | translator |
-| `js/date_segmentor.js` | segmentor |
-| `js/drop_short_filter.js` | filter |
-| `js/f4_processor.js` | processor |
+| File | Component type | What it shows |
+| --- | --- | --- |
+| `js/date_translator.js` | translator | several candidates from one input |
+| `js/time_translator.js` | translator | the simplest translator |
+| `js/number_translator.js` | translator | a prefix, and reading a helper module |
+| `js/unicode_translator.js` | translator | a recognizer tag, and a config-driven prefix |
+| `js/calculator_translator.js` | translator | parsing instead of `eval`, and candidate quality |
+| `js/date_segmentor.js` | segmentor | adding a tagged segment |
+| `js/drop_short_filter.js` | filter | consuming the upstream lazily |
+| `js/long_word_filter.js` | filter | reordering with a bounded lookahead |
+| `js/select_key_comment_filter.js` | filter | `tagsMatch`, and reading the schema's select keys |
+| `js/f4_processor.js` | processor | toggling an option |
 
 The part after `@` is the file name; the part before it is the component type
 the plugin registers. `rime.js` demonstrates the single-file layout described in
@@ -32,10 +36,14 @@ patch:
     - js_translator@date_translator
     - js_translator@time_translator
     - js_translator@number_translator
+    - js_translator@unicode_translator
+    - js_translator@calculator_translator
     - script_translator
   engine/filters:
     - uniquifier
     - js_filter@drop_short_filter
+    - js_filter@long_word_filter
+    - js_filter@select_key_comment_filter
   engine/processors:
     - ascii_composer
     - recognizer
@@ -47,6 +55,30 @@ patch:
     - express_editor
     - js_processor@f4_processor
 ```
+
+Two of the translators only act on a tagged segment, so their recognizer
+patterns go in the same patch:
+
+```yaml
+  recognizer/patterns/unicode: "^U[a-fA-F0-9]+$"
+  recognizer/patterns/calculator: "^=.*$"
+```
+
+Three components read their own settings from their schema section, below
+`<name>/`, where `<name>` is the part after `@`:
+
+```yaml
+  unicode_translator: {}          # the defaults are fine
+  calculator_translator:
+    prefix: "="
+    showPrefix: false
+  long_word_filter:
+    count: 2                      # how many words to promote
+    idx: 4                        # leave the first idx-1 candidates alone
+```
+
+`select_key_comment_filter` needs nothing of its own: it reads
+`menu/select_keys` through `engine.schema.selectKeys`.
 
 The single-file sample is enabled the same way, by the exported name:
 

@@ -5,6 +5,7 @@
 #include <rime/candidate.h>
 #include <rime/context.h>
 #include <rime/key_event.h>
+#include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/translation.h>
 
@@ -75,6 +76,51 @@ TEST_F(SampleTest, NumberTranslator) {
     EXPECT_EQ(texts[0], "壹佰贰拾叁");
 }
 
+TEST_F(SampleTest, UnicodeTranslator) {
+    JsTranslator translator(TicketFor("unicode_translator"), host_);
+
+    Segment segment(0, 5);
+    segment.tags.insert("unicode");
+    const std::vector<std::string> texts =
+        Texts(translator.Query("U62fc", segment));
+    // The character itself, then the sixteen codes that extend "62fc" by one
+    // more hex digit.
+    ASSERT_EQ(texts.size(), 17U);
+    EXPECT_EQ(texts[0], "拼");
+    EXPECT_EQ(texts[1], "\U00062FC0");
+
+    // A segment without the tag is not this translator's business.
+    EXPECT_FALSE(translator.Query("U62fc", Segment(0, 5)));
+
+    Segment too_large(0, 7);
+    too_large.tags.insert("unicode");
+    const std::vector<std::string> rejected =
+        Texts(translator.Query("U110000", too_large));
+    ASSERT_EQ(rejected.size(), 1U);
+    EXPECT_EQ(rejected[0], "数值超限！");
+}
+
+TEST_F(SampleTest, CalculatorTranslator) {
+    JsTranslator translator(TicketFor("calculator_translator"), host_);
+    Segment segment(0, 6);
+    segment.tags.insert("calculator");
+
+    const std::vector<std::string> texts =
+        Texts(translator.Query("=1+2*3", segment));
+    ASSERT_EQ(texts.size(), 2U);
+    EXPECT_EQ(texts[0], "7");
+    EXPECT_EQ(texts[1], "1+2*3=7");
+
+    // A malformed expression is reported rather than thrown away silently.
+    const std::vector<std::string> broken =
+        Texts(translator.Query("=1/0", segment));
+    ASSERT_EQ(broken.size(), 1U);
+    EXPECT_EQ(broken[0], "1/0");
+
+    // Without the tag, the prefix means nothing.
+    EXPECT_FALSE(translator.Query("=1+2", Segment(0, 4)));
+}
+
 TEST_F(SampleTest, DateSegmentor) {
     JsSegmentor segmentor(TicketFor("date_segmentor"), host_);
     Segmentation segmentation;
@@ -113,6 +159,54 @@ TEST_F(SampleTest, DropShortFilter) {
     ASSERT_TRUE(result->Peek());
     EXPECT_EQ(result->Peek()->text(), "cd");
     EXPECT_EQ(result->Peek()->comment(), "筛");
+
+    EXPECT_FALSE(result->Next());
+}
+
+TEST_F(SampleTest, LongWordFilter) {
+    JsFilter filter(TicketFor("long_word_filter"), host_);
+
+    // The defaults are count 2 and idx 4, so the first three candidates stay
+    // put and the next two words longer than the first candidate are promoted
+    // ahead of them.
+    CandidateList candidates;
+    auto source = New<FifoTranslation>();
+    for (const char* text : {"a", "b", "c", "西安", "提案", "词"}) {
+        source->Append(New<SimpleCandidate>("abc", 0, 2, text));
+    }
+
+    const std::vector<std::string> texts =
+        Texts(filter.Apply(source, &candidates));
+    EXPECT_EQ(texts,
+              (std::vector<std::string>{"西安", "提案", "词", "a", "b", "c"}));
+}
+
+TEST_F(SampleTest, SelectKeyCommentFilter) {
+    engine_->schema()->set_select_keys("12345");
+
+    JsFilter filter(TicketFor("select_key_comment_filter"), host_);
+    Segment segment(0, 2);
+    segment.tags.insert("abc");
+    EXPECT_TRUE(filter.AppliesToSegment(&segment));
+
+    CandidateList candidates;
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "a"));
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "b", "kept"));
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "c"));
+
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->comment(), "1");
+
+    ASSERT_TRUE(result->Next());
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->comment(), "2 kept");
+
+    ASSERT_TRUE(result->Next());
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->comment(), "3");
 
     EXPECT_FALSE(result->Next());
 }
