@@ -45,9 +45,9 @@ void LoadSharedNamespace(js::Host* host) {
             host->runtime()->SetSharedNamespace(
                 host->runtime()->EvaluateModule(file));
             LOG(INFO) << "js: loaded " << file;
-        } catch (const js::Exception& error) {
+        } catch (const std::exception& error) {
             LOG(ERROR) << "js: failed to load " << file << ": " << error.what()
-                       << error.stack();
+                       << js::ErrorStack(error);
         }
         return;
     }

@@ -104,9 +104,9 @@ bool JsSegmentor::Proceed(Segmentation* segmentation) {
         }
         Value stop = GetProperty(ctx, result.get(), "stop");
         return JS_IsUndefined(stop.get()) || !ToBool(ctx, stop.get());
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         LOG(ERROR) << "js: segmentor '" << identity()
-                   << "' failed: " << error.what() << error.stack();
+                   << "' failed: " << error.what() << ErrorStack(error);
         return true;
     }
 }

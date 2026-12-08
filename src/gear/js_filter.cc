@@ -116,9 +116,9 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
         return New<JsTranslation>(host_, std::move(iterable), defaults,
                                   identity(), round, EntryKind::filter, anchor_,
                                   tee);
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         LOG(ERROR) << "js: filter '" << identity()
-                   << "' failed: " << error.what() << error.stack();
+                   << "' failed: " << error.what() << ErrorStack(error);
         round->Revoke();
         return MakeTeeTranslation(std::move(tee));
     }
@@ -142,9 +142,9 @@ bool JsFilter::AppliesToSegment(Segment* segment) {
         JSValueConst argv[] = {segment_value.get()};
         Value result = CallHandler("tagsMatch", 1, argv);
         return ToBool(ctx, result.get());
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         LOG(ERROR) << "js: tagsMatch of '" << identity()
-                   << "' failed: " << error.what() << error.stack();
+                   << "' failed: " << error.what() << ErrorStack(error);
         return false;
     }
 }

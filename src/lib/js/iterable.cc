@@ -31,10 +31,10 @@ Iterator::~Iterator() {
         if (JS_IsFunction(ctx_, method.get())) {
             Call(ctx_, method.get(), iterator_.get(), 0, nullptr);
         }
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         // A throwing `finally` must not escape a destructor.
         LOG(WARNING) << "js: closing an abandoned iterator failed: "
-                     << error.what() << error.stack();
+                     << error.what() << ErrorStack(error);
     }
 }
 

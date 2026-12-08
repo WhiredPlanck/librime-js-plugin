@@ -81,6 +81,13 @@ private:
     std::string stack_;
 };
 
+// The script stack an Exception carries, or nothing for any other error. The
+// host entry points catch std::exception so that nothing escapes into rime.
+inline std::string ErrorStack(const std::exception& error) {
+    const auto* script_error = dynamic_cast<const Exception*>(&error);
+    return script_error ? script_error->stack() : std::string();
+}
+
 // Throws the pending exception of the context. Only valid while one is set.
 [[noreturn]] void ThrowPending(JSContext* ctx);
 

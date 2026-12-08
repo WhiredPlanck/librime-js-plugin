@@ -48,9 +48,9 @@ bool JsTranslation::NextFromScript() {
         candidate_ = CandidateFromValue(access.context(), item.get(), defaults_,
                                         host_->classes().candidate_view);
         return true;
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         LOG(ERROR) << "js: translation error: " << error.what()
-                   << error.stack();
+                   << ErrorStack(error);
         failed_ = true;
         return false;
     }

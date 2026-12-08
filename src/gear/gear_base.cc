@@ -108,9 +108,10 @@ GearBase::GearBase(const Ticket& ticket, an<Host> host)
     Runtime::ComponentScope scope(runtime(), identity_);
     try {
         Load(ticket);
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         LOG(ERROR) << "js: cannot load component '" << identity_ << "' ("
-                   << ticket.klass << "): " << error.what() << error.stack();
+                   << ticket.klass << "): " << error.what()
+                   << ErrorStack(error);
         handlers_.Reset();
     }
 }
@@ -191,9 +192,9 @@ void GearBase::Dispose() {
         if (JS_IsFunction(ctx, dispose.get())) {
             Call(ctx, dispose.get(), handlers_.get(), 0, nullptr);
         }
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         LOG(ERROR) << "js: dispose of '" << identity_
-                   << "' failed: " << error.what() << error.stack();
+                   << "' failed: " << error.what() << ErrorStack(error);
     }
     subscriptions_.clear();
     handlers_.Reset();

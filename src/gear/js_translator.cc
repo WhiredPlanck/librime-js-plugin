@@ -49,9 +49,9 @@ an<Translation> JsTranslator::Query(const string& input,
             return nullptr;
         }
         return translation;
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         LOG(ERROR) << "js: translator '" << identity()
-                   << "' failed: " << error.what() << error.stack();
+                   << "' failed: " << error.what() << ErrorStack(error);
         return nullptr;
     }
 }

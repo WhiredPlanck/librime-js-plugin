@@ -585,11 +585,9 @@ void Dispatch(Runtime* runtime,
         }
         Call(ctx, callback->get(), JS_UNDEFINED,
              static_cast<int>(values.size()), values.data());
-    } catch (const Exception& error) {
-        LOG(ERROR) << "js: " << event << " callback failed: " << error.what()
-                   << error.stack();
     } catch (const std::exception& error) {
-        LOG(ERROR) << "js: " << event << " callback failed: " << error.what();
+        LOG(ERROR) << "js: " << event << " callback failed: " << error.what()
+                   << ErrorStack(error);
     }
 }
 

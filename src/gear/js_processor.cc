@@ -53,9 +53,9 @@ ProcessResult JsProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
             return kNoop;
         }
         return ParseResult(ctx, result.get());
-    } catch (const Exception& error) {
+    } catch (const std::exception& error) {
         LOG(ERROR) << "js: processor '" << identity()
-                   << "' failed: " << error.what() << error.stack();
+                   << "' failed: " << error.what() << ErrorStack(error);
         return kNoop;
     }
 }
