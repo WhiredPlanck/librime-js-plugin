@@ -40,9 +40,7 @@ SegmentAnchor CallStack::CurrentSegment() const {
 void CallStack::Keep(const std::shared_ptr<Subscription>& subscription) const {
     if (scopes_.empty() || !scopes_.back().keep) {
         throw Exception(
-            "on() must be called while a component is handling a "
-            "call",
-            "");
+            "on() must be called while a component is handling a call", "");
     }
     scopes_.back().keep(subscription);
 }

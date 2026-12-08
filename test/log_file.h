@@ -42,6 +42,16 @@ inline std::string ReadFile(const std::filesystem::path& file) {
     return buffer.str();
 }
 
+// Whether the newest log mentions something; logging may be compiled out.
+inline bool LogHas(const std::string& marker) {
+#ifdef RIME_ENABLE_LOGGING
+    const auto log = NewestInfoLog();
+    return !log.empty() && ReadFile(log).find(marker) != std::string::npos;
+#else
+    return true;
+#endif
+}
+
 }  // namespace test
 }  // namespace js
 }  // namespace rime

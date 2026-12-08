@@ -57,15 +57,6 @@ an<Translation> RunFilter(JsFilter& filter, an<Translation> source) {
     return filter.Apply(std::move(source), &candidates);
 }
 
-bool LogHas(const std::string& marker) {
-#ifdef RIME_ENABLE_LOGGING
-    const auto log = NewestInfoLog();
-    return !log.empty() && ReadFile(log).find(marker) != std::string::npos;
-#else
-    return true;
-#endif
-}
-
 TEST_F(GearTest, TranslatorThatDeclinesIsNotAnError) {
     WriteModule("declining_translator", R"(
         export function create() {

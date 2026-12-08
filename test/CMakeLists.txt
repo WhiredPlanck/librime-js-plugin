@@ -17,6 +17,7 @@ if(rime_js_test_objects AND rime_library)
     gear_test.cc
     gear_api_test.cc
     module_test.cc
+    schema_test.cc
     contract_test.cc
     sample_test.cc
     gear_test_main.cc)

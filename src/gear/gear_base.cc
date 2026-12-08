@@ -14,10 +14,9 @@ namespace js {
 
 namespace {
 
-// Every handler name the host may look for, across the four gears. A name the
-// script leaves out is normal: the gear then uses its own behaviour. Listing
-// the ones it does provide makes a typo visible, because a misspelled handler
-// is indistinguishable from an omitted one at call time.
+// Every handler name the host may look for, across the four gears. Listing the
+// ones a script does provide makes a typo visible, because a misspelled
+// handler is indistinguishable from an omitted one at call time.
 constexpr const char* kHandlerNames[] = {"translate", "filter",  "tagsMatch",
                                          "process",   "segment", "dispose"};
 
@@ -60,8 +59,6 @@ bool EndsWith(const std::string& text, const std::string& suffix) {
                0;
 }
 
-// The short name a specifier stands for, used for the config section, the
-// default candidate type and log labels.
 // Lua namespaces start with '*'; a ticket copied from a Lua config keeps it.
 std::string StripStar(const std::string& specifier) {
     if (specifier.empty() || specifier.front() != '*') {
@@ -72,6 +69,8 @@ std::string StripStar(const std::string& specifier) {
     return specifier.substr(1);
 }
 
+// The short name a specifier stands for, used for the config section, the
+// default candidate type and log labels.
 std::string DeriveIdentity(const std::string& specifier) {
     std::string identity = specifier;
     if (identity.rfind("./", 0) == 0) {

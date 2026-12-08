@@ -30,7 +30,7 @@ public:
 
 protected:
     // Marks one handler call: it publishes the entry kind and the segment the
-    // call works on, and revokes the call's leases when it ends.
+    // call works on.
     class Frame {
     public:
         Frame(GearBase& gear, EntryKind kind, SegmentAnchor anchor = {});
