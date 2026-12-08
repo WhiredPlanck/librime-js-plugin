@@ -113,7 +113,7 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
             return MakeTeeTranslation(std::move(tee));
         }
         return New<JsTranslation>(host_, std::move(iterable), defaults,
-                                  identity(), round, std::move(tee));
+                                  identity(), round, tee);
     } catch (const Exception& error) {
         LOG(ERROR) << "js: filter '" << identity()
                    << "' failed: " << error.what() << error.stack();
