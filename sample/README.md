@@ -17,6 +17,25 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/select_key_comment_filter.js` | filter | `tagsMatch`, and reading the schema's select keys |
 | `js/pin_cand_filter.js` | filter | a config list, and reading the upstream in two loops |
 | `js/f4_processor.js` | processor | toggling an option |
+| `js/autocap_filter.js` | filter | rewriting text from the typed case |
+| `js/t9_preedit.js` | filter | showing the reading as the preedit |
+| `js/postpone.js` | filter | remembering a choice across rounds |
+| `js/radicals.js` | filter | a tag, and a table from the user directory |
+| `js/number_conversion.js` | translator | many forms of one number, from a trigger |
+| `js/select_character.js` | processor | rewriting the composition from the selection |
+
+The last six are ports of components from existing schemas, kept close to the
+originals; each file opens by naming the project it came from. They also show
+how a real component reads its own settings:
+
+- `postpone` acts only while the `postpone` switch is on and the caret is at
+  the end of the input.
+- `radicals` reads `<user data>/lua/sbxlm/radicals.txt` and the tags in
+  `reverse_lookup/tags`; a fly-code segment cleans its comment first.
+- `number_conversion` takes its trigger from the second character of
+  `recognizer/patterns/number`, and tags the segment as it answers.
+- `select_character` reads `key_binder/select_first_character` and
+  `key_binder/select_last_character`; the other two need no settings.
 
 The part after `@` is the module, and the part before it is the component type
 the plugin registers. A bare name resolves to `js/<name>.js`; `./name.js` and
