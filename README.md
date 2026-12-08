@@ -98,9 +98,9 @@ cmake --build build
 ctest --test-dir build -R rime-js
 ```
 
-They cover the runtime, the four components against a real engine, and the
-shipped samples, so the documentation and the samples stay in step with the
-code.
+They cover the runtime, the four component types against a real engine, and
+every shipped sample, including a few components ported from existing schemas,
+so the documentation and the samples stay in step with the code.
 
 ## Not available
 

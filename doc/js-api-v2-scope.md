@@ -565,3 +565,23 @@ Sandboxing, async handlers, `js_formatter`/`js_grammar`, dictionary or user-dict
 access, cross-component event buses, and any API needing an unexported librime
 symbol. If a JS translator should learn, that goes through a plugin-side native
 memory adapter configured per component, not an exposed `UserDictionary`.
+
+## How far the three corpora get
+
+What the surface covers, measured against the scripts rather than guessed. A
+few representative components ship in `sample/js/`, each opening with the
+project it came from, and the behaviours that came out of the rest are tested
+in `test/filter_test.cc`, `test/translator_test.cc` and `test/processor_test.cc`.
+
+| Corpus | What ran on v2 | Still needed |
+| --- | --- | --- |
+| rime-ice | `autocap_filter`, `t9_preedit` and `select_character` ship in `sample/js/`, as does `pin_cand_filter`; script spacing, pronunciation comments, spacing after a commit, candidate demotion and identifiers were ported while the surface settled | `lunar` needs a database jar; `search` and the `cold_word_drop` family need `Memory`, `Projection` or the user dictionary; `force_gc` has no JS equivalent |
+| sbsrf | `postpone` and `radicals` ship in `sample/js/`, as does `select_key_to_comment`; `stroke_filter` was ported while the surface settled | `get_confirmed_position()` has no v2 read; `selector` constructs a processor and rewrites select keys; `fix` needs `.fixed.txt` and the `core` helpers; `lookup_filter` needs the sbsrf file loader. `composition:back()`, `empty()` and `toSegmentation():get_segments()` are `context.segment` and `context.segments` |
+| Wanxiang | `number_conversion` ships in `sample/js/`, as does `super_english`'s case derivation as `english_case_translator.js`; `random_tools` was ported while the surface settled | `candidate.getGenuine()` and `candidate.spans()`, `composition:spans()`; `charset_filter` needs `UserDb` and an option-update connection; `custom_phrase` builds a translator from a component; `super_tips` reads LevelDB. Of its forty-six `composition` calls, twenty-six are `back()` and fourteen are `empty()`, both covered by `context.segment` and `context.segments` |
+
+Ported scripts settled one addition: `preedit` became overridable through
+`with()` when the stroke filter asked to change what is shown without changing
+what the candidate is. The rest are additions, not shapes: `confirmedPosition`
+is one more getter, and `genuine`/`spans` are one more read on the candidate
+view. None is needed by rime-ice, so none is in v2 until a script that needs it
+is being ported.

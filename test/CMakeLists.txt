@@ -20,6 +20,9 @@ if(rime_js_test_objects AND rime_library)
     schema_test.cc
     contract_test.cc
     sample_test.cc
+    filter_test.cc
+    translator_test.cc
+    processor_test.cc
     gear_test_main.cc)
   target_link_libraries(rime-js-gear-test
     PRIVATE

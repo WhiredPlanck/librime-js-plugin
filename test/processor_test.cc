@@ -1,0 +1,93 @@
+// A processor that acts on the selection instead of on the input: two keys take
+// one character out of the chosen candidate and put what is left back in the
+// input, so the rest of the composition is not lost.
+
+#include <gtest/gtest.h>
+#include <rime/candidate.h>
+#include <rime/config.h>
+#include <rime/context.h>
+#include <rime/key_event.h>
+#include <rime/menu.h>
+#include <rime/schema.h>
+#include <rime/segmentation.h>
+#include <rime/translation.h>
+
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#include "gear/js_processor.h"
+#include "gear_fixture.h"
+
+#ifndef RIME_JS_SAMPLE_DIR
+#error "RIME_JS_SAMPLE_DIR must point at the sample directory"
+#endif
+
+namespace rime {
+namespace js {
+namespace test {
+namespace {
+
+const std::filesystem::path kSampleDir = RIME_JS_SAMPLE_DIR;
+
+class ProcessorTest : public GearTest {
+protected:
+    void SetUp() override {
+        GearTest::SetUp();
+        host_->runtime()->SetSearchPaths({kSampleDir / "js"});
+
+        Config* config = engine_->schema()->config();
+        ASSERT_TRUE(config->SetString("key_binder/select_first_character",
+                                      "bracketleft"));
+        ASSERT_TRUE(config->SetString("key_binder/select_last_character",
+                                      "bracketright"));
+        processor_ =
+            std::make_unique<JsProcessor>(TicketFor("select_character"), host_);
+    }
+
+    // A menu holding one candidate, as the processors would see it.
+    void Select(const std::string& input, const std::string& text) {
+        Context* context = engine_->context();
+        context->set_input(input);
+        Segment segment(0, input.length());
+        segment.status = Segment::kGuess;
+        segment.menu = New<Menu>();
+        auto source = New<FifoTranslation>();
+        source->Append(New<SimpleCandidate>("phrase", 0, input.length(), text));
+        segment.menu->AddTranslation(source);
+        segment.menu->Prepare(1);
+        ASSERT_TRUE(context->composition().AddSegment(segment));
+        ASSERT_TRUE(context->HasMenu());
+    }
+
+    ProcessResult Process(const KeyEvent& key) {
+        return processor_->ProcessKeyEvent(key);
+    }
+
+    std::unique_ptr<JsProcessor> processor_;
+};
+
+TEST_F(ProcessorTest, TakesTheFirstCharacter) {
+    Select("nihao", "你好");
+    EXPECT_EQ(Process(KeyEvent("bracketleft")), kAccepted);
+    EXPECT_EQ(engine_->context()->commit_history().latest_text(), "你");
+    EXPECT_TRUE(engine_->context()->input().empty());
+}
+
+TEST_F(ProcessorTest, TakesTheLastCharacter) {
+    Select("nihao", "你好");
+    EXPECT_EQ(Process(KeyEvent("bracketright")), kAccepted);
+    EXPECT_EQ(engine_->context()->commit_history().latest_text(), "好");
+    EXPECT_TRUE(engine_->context()->input().empty());
+}
+
+TEST_F(ProcessorTest, IgnoresOtherKeys) {
+    Select("nihao", "你好");
+    EXPECT_EQ(Process(KeyEvent("a")), kNoop);
+    EXPECT_EQ(engine_->context()->input(), "nihao");
+}
+
+}  // namespace
+}  // namespace test
+}  // namespace js
+}  // namespace rime
