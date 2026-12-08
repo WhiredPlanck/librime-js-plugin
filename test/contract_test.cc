@@ -8,10 +8,12 @@
 #include <rime/dict/vocabulary.h>
 #include <rime/gear/translator_commons.h>
 #include <rime/key_event.h>
+#include <rime/menu.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/translation.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -696,6 +698,61 @@ export function create({ engine }) {
     const std::vector<std::string> texts =
         Texts(RunFilter(engine_.get(), filter, ThreeCandidates()));
     EXPECT_EQ(texts, (std::vector<std::string>{"first", "end=3"}));
+}
+
+TEST_F(GearTest, EveryEventReachesItsCallback) {
+    WriteModule("event_recorder", R"(
+export function create({ engine }) {
+    const { context } = engine;
+    const seen = [];
+    const record = (entry) => {
+        seen.push(entry);
+        context.setProperty("events", seen.join(","));
+    };
+    context.on("commit", () => record("commit"));
+    context.on("update", () => record("update"));
+    context.on("select", () => record("select"));
+    context.on("delete", () => record("delete"));
+    context.on("abort", () => record("abort"));
+    context.on("optionUpdate", (name) => record(`optionUpdate:${name}`));
+    context.on("propertyUpdate", (name) => {
+        // Writing down what happened is itself a property change.
+        if (name !== "events") record(`propertyUpdate:${name}`);
+    });
+    context.on("unhandledKey", (key) => record(`unhandledKey:${key.repr}`));
+    return {};
+}
+)");
+    JsProcessor recorder(TicketFor("event_recorder"), host_);
+    Context* context = engine_->context();
+
+    // Only what one trigger added counts, so a callback that fires for the
+    // wrong notifier shows up as an extra entry.
+    const auto events_of = [context](const std::function<void()>& trigger) {
+        const std::string before = context->get_property("events");
+        trigger();
+        const std::string after = context->get_property("events");
+        return after.size() > before.size()
+                   ? after.substr(before.size() + (before.empty() ? 0 : 1))
+                   : std::string();
+    };
+
+    Segment segment(0, 3);
+    segment.menu = New<Menu>();
+    segment.menu->AddTranslation(ThreeCandidates());
+    context->set_input("abc");
+    context->composition().AddSegment(segment);
+
+    EXPECT_EQ(events_of([&] { context->Select(0); }), "select");
+    EXPECT_EQ(events_of([&] { context->DeleteCandidate(0); }), "delete");
+    EXPECT_EQ(events_of([&] { context->Commit(); }), "commit,update");
+    EXPECT_EQ(events_of([&] { context->AbortComposition(); }), "update,abort");
+    EXPECT_EQ(events_of([&] { context->set_option("some_option", true); }),
+              "optionUpdate:some_option");
+    EXPECT_EQ(events_of([&] { context->set_property("some_property", "v"); }),
+              "propertyUpdate:some_property");
+    EXPECT_EQ(events_of([&] { engine_->ProcessKey(KeyEvent("a")); }),
+              "unhandledKey:a");
 }
 
 TEST_F(GearTest, DeleteCandidateWithoutACandidateIsRefused) {
