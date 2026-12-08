@@ -738,13 +738,20 @@ export function create({ engine }) {
                    : std::string();
     };
 
-    Segment segment(0, 3);
-    segment.menu = New<Menu>();
-    segment.menu->AddTranslation(ThreeCandidates());
     context->set_input("abc");
-    context->composition().AddSegment(segment);
+    const auto mount = [&] {
+        Segment fresh(0, 3);
+        fresh.menu = New<Menu>();
+        fresh.menu->AddTranslation(ThreeCandidates());
+        context->composition().clear();
+        context->composition().AddSegment(fresh);
+    };
 
+    // Those two need a segment with candidates, and the engine may recompose
+    // between triggers.
+    mount();
     EXPECT_EQ(events_of([&] { context->Select(0); }), "select");
+    mount();
     EXPECT_EQ(events_of([&] { context->DeleteCandidate(0); }), "delete");
     EXPECT_EQ(events_of([&] { context->Commit(); }), "commit,update");
     EXPECT_EQ(events_of([&] { context->AbortComposition(); }), "update,abort");
