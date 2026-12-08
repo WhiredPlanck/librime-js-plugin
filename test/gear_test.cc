@@ -632,8 +632,12 @@ TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {
     };
 
     // The first pass loads the modules and registers what they touch; measure
-    // from there so one-time allocations are not mistaken for a leak.
+    // from there so one-time allocations are not mistaken for a leak, and give
+    // the caches a second pass to settle before comparing.
     cycle();
+    for (int i = 0; i < 100; ++i) {
+        cycle();
+    }
     const size_t baseline = host_->runtime()->GarbageCollect();
     for (int i = 0; i < 100; ++i) {
         cycle();
@@ -642,7 +646,7 @@ TEST_F(GearTest, ComponentLifecycleDoesNotLeak) {
 
     // Every value a component creates must be released when it is destroyed.
     // The slack covers atom and shape caches, which the engine keeps.
-    EXPECT_LT(after, baseline + 32 * 1024)
+    EXPECT_LT(after, baseline + 4 * 1024)
         << "heap grew from " << baseline << " to " << after << " bytes over "
         << "100 component lifecycles";
 }
