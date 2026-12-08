@@ -26,36 +26,26 @@ export function create({ engine, name }) {
             let firstLength = 0;
             let seen = 0;
             let promoted = 0;
-            let done = false;
 
             for (const candidate of translation) {
                 seen += 1;
-                if (done) {
-                    // Still draining a single pass: the translation cannot be
-                    // read twice, so nothing may be skipped over.
-                    yield candidate;
-                    continue;
-                }
                 const size = length(candidate.text);
-                if (firstLength === 0) {
-                    firstLength = size;
-                }
-                if (seen < index || size <= firstLength ||
-                    hasLetterOrDigit(candidate.text)) {
+                // Only the first candidate sets the length to beat.
+                if (firstLength === 0) firstLength = size;
+                if (seen < index) {
+                    yield candidate;
+                } else if (size <= firstLength ||
+                           hasLetterOrDigit(candidate.text)) {
                     held.push(candidate);
                 } else {
                     yield candidate;
                     promoted += 1;
                 }
-                if (promoted >= count || held.length > 50) {
-                    done = true;
-                }
+                if (promoted >= count || held.length > 50) break;
             }
-            // The held candidates follow the promoted ones, in their original
-            // order and without being rebuilt.
-            for (const candidate of held) {
-                yield candidate;
-            }
+            for (const candidate of held) yield candidate;
+            // Reading on continues after the candidates consumed above.
+            yield* translation;
         },
     };
 }
