@@ -59,6 +59,10 @@ bool ExportConstructor(JSContext* ctx,
         return false;
     }
     JSValue prototype = JS_GetClassProto(ctx, class_id);
+    if (JS_IsException(prototype)) {
+        JS_FreeValue(ctx, function);
+        return false;
+    }
     JS_SetConstructor(ctx, function, prototype);
     JS_FreeValue(ctx, prototype);
     // Takes ownership of the function.
@@ -79,17 +83,24 @@ bool ExportValue(JSContext* ctx,
     return JS_SetModuleExport(ctx, module, name, value) >= 0;
 }
 
+// Module initialisation runs inside quickjs's own frames, so nothing here may
+// throw: a C++ exception crossing them is undefined behaviour.
+bool ExportString(JSContext* ctx,
+                  JSModuleDef* module,
+                  const char* name,
+                  const std::string& text) {
+    return ExportValue(ctx, module, name,
+                       JS_NewStringLen(ctx, text.data(), text.size()));
+}
+
 bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
     const Deployer& deployer = Service::instance().deployer();
     return ExportValue(ctx, module, "apiVersion", JS_NewInt32(ctx, 2)) &&
-           ExportValue(ctx, module, "version",
-                       NewString(ctx, RIME_VERSION).release()) &&
-           ExportValue(
-               ctx, module, "userDataDir",
-               NewString(ctx, deployer.user_data_dir.string()).release()) &&
-           ExportValue(
-               ctx, module, "sharedDataDir",
-               NewString(ctx, deployer.shared_data_dir.string()).release());
+           ExportString(ctx, module, "version", RIME_VERSION) &&
+           ExportString(ctx, module, "userDataDir",
+                        deployer.user_data_dir.string()) &&
+           ExportString(ctx, module, "sharedDataDir",
+                        deployer.shared_data_dir.string());
 }
 
 int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
