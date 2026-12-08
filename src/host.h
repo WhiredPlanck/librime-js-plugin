@@ -16,8 +16,10 @@ public:
     const Classes& classes() const { return classes_; }
 
 private:
-    Runtime runtime_;
+    // Declared before the runtime: the runtime's finalizers reach for it while
+    // they run, which is during the runtime's own destruction.
     Classes classes_;
+    Runtime runtime_;
 };
 
 }  // namespace js

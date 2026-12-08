@@ -11,9 +11,9 @@ void DefineClass(JSContext* ctx,
                  const Method* methods,
                  size_t method_count,
                  JSClassFinalizer* finalizer) {
-    // Class ids belong to a runtime, and the runtime hands them out from one
-    // counter shared with its own classes, so an id is never reused across
-    // runtimes.
+    // Ids come from a counter owned by one runtime, so the caller's id is
+    // cleared first: a second runtime in the same process would otherwise
+    // inherit an id the first one has already handed out to its own classes.
     JSRuntime* runtime = JS_GetRuntime(ctx);
     *class_id = 0;
     JS_NewClassID(runtime, class_id);
