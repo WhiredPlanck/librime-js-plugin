@@ -698,6 +698,31 @@ export function create({ engine }) {
     EXPECT_EQ(texts, (std::vector<std::string>{"first", "end=3"}));
 }
 
+TEST_F(GearTest, DeleteCandidateWithoutACandidateIsRefused) {
+    WriteModule("deleting_translator", R"(
+export function create({ engine }) {
+    return {
+        *translate() {
+            // A segment that has no menu yet is what a composition looks like
+            // before its translators have answered.
+            yield { text: String(engine.context.deleteCandidate(0)) };
+            yield { text: String(engine.context.deleteCurrentSelection()) };
+            yield { text: engine.context.input };
+        },
+    };
+}
+)");
+    JsTranslator translator(TicketFor("deleting_translator"), host_);
+    engine_->context()->PushInput("abc");
+    Segment untranslated(0, 3);
+    engine_->context()->composition().AddSegment(untranslated);
+
+    // Upstream librime reads the candidate at the index without checking that
+    // one exists, so this has to be answered false before it gets there.
+    EXPECT_EQ(Texts(translator.Query("abc", Segment(0, 3))),
+              (std::vector<std::string>{"false", "false", "abc"}));
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace js

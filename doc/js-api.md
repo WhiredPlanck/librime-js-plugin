@@ -536,8 +536,8 @@ Composition actions, callable from any entry point:
 | `pushInput(text)`, `popInput(count = 1)`, `deleteInput(count = 1)` | boolean | |
 | `clear()` | nothing | |
 | `select(index)`, `highlight(index)` | boolean | |
-| `deleteCandidate(index)` | boolean | only updates the selection and fires the delete signal |
-| `confirmCurrentSelection()`, `deleteCurrentSelection()` | boolean | |
+| `deleteCandidate(index)` | boolean | false when there is no candidate at that index; otherwise only updates the selection and fires the delete signal |
+| `confirmCurrentSelection()`, `deleteCurrentSelection()` | boolean | the delete form answers false when the selection has no candidate |
 | `beginEditing()` | nothing | |
 | `clearTransientOptions()` | nothing | |
 | `refreshNonConfirmedComposition()`, `clearNonConfirmedComposition()` | boolean | may recompose |

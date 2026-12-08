@@ -64,6 +64,15 @@ size_t OptionalCountArg(JSContext* ctx, int argc, JSValueConst* argv) {
     return argc > 0 ? IndexArg(ctx, argv[0]) : 1;
 }
 
+// Context::DeleteCandidate() reads the candidate at the index without checking
+// that one exists, which is not safe for a segment no translator has answered
+// for yet. Answer false before it gets there.
+bool CanDelete(Context* context, size_t index) {
+    const Composition& composition = context->composition();
+    return !composition.empty() &&
+           composition.back().GetCandidateAt(index) != nullptr;
+}
+
 JSValue ReadInput(JSContext* ctx,
                   JSValueConst self,
                   int /*argc*/,
@@ -346,8 +355,10 @@ JSValue DeleteCandidate(JSContext* ctx,
         if (argc < 1) {
             return JS_ThrowTypeError(ctx, "deleteCandidate requires an index");
         }
+        Context* context = Self(ctx, self);
+        const size_t index = IndexArg(ctx, argv[0]);
         return JS_NewBool(
-            ctx, Self(ctx, self)->DeleteCandidate(IndexArg(ctx, argv[0])));
+            ctx, CanDelete(context, index) && context->DeleteCandidate(index));
     });
 }
 
@@ -365,7 +376,12 @@ JSValue DeleteCurrentSelection(JSContext* ctx,
                                int,
                                JSValueConst*) noexcept {
     return Guard(ctx, [&] {
-        return JS_NewBool(ctx, Self(ctx, self)->DeleteCurrentSelection());
+        Context* context = Self(ctx, self);
+        const Composition& composition = context->composition();
+        return JS_NewBool(
+            ctx, !composition.empty() &&
+                     CanDelete(context, composition.back().selected_index) &&
+                     context->DeleteCurrentSelection());
     });
 }
 
