@@ -273,6 +273,31 @@ TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
     EXPECT_EQ(engine_->context()->get_property("gated"), "ok");
 }
 
+TEST_F(GearTest, EveryEventNameCanBeSubscribed) {
+    WriteModule("event_probe", R"(
+        const events = ["commit", "update", "select", "delete", "abort",
+                        "optionUpdate", "propertyUpdate", "unhandledKey"];
+
+        export function create({ engine }) {
+            const subscriptions = events.map((event) =>
+                engine.context.on(event, () => {}));
+            if (subscriptions.some((one) => typeof one.off !== "function")) {
+                throw new Error("on() did not return a subscription");
+            }
+            let refused = false;
+            try { engine.context.on("commitment", () => {}); } catch { refused = true; }
+            if (!refused) throw new Error("an unknown event was accepted");
+            for (const one of subscriptions) one.off();
+            return { *translate() { yield { text: "events ok" }; } };
+        })");
+
+    JsTranslator translator(TicketFor("event_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "an event name in the doc is not accepted";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "events ok");
+}
+
 TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
     // The surface grows by decision, never by accident: a name that shows up
     // here without its line in doc/js-api.md fails this test.

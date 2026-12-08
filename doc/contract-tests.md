@@ -77,6 +77,7 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 | CT-16 | `SegmentViewWritesThrough` | a tag added to `context.segment` is on the segment afterwards |
 | CT-17 | `SubscriptionsDieWithTheComponent` | a subscription stops firing when its component is destroyed |
 | CT-17b | `SubscriptionCallbackErrorsAreContained` | a throwing callback is logged and does not escape into rime |
+| CT-18 | `EveryEventNameCanBeSubscribed` | every documented event name is accepted, `on()` returns an `off()`, and an unknown name throws |
 
 Notes:
 
