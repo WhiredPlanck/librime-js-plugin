@@ -438,7 +438,6 @@ prompt, or mark it selected. Wanxiang does this through
 | `hasTag(tag)`, `addTag(tag)`, `removeTag(tag)` | reads and edits the live tag set |
 | `setPrompt(text)` | writes the segment's prompt |
 | `setStatus(name)` | `"void"`, `"guess"`, `"selected"`, `"confirmed"` |
-| `syllables` | syllable boundaries in the candidate, or `null` |
 
 The `SegmentInfo` a translator or segmentor receives is this same view, so
 either handle writes to the same segment. Writes go to what rime is holding, so

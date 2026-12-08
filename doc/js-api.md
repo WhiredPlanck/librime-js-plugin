@@ -2,7 +2,8 @@
 
 A JavaScript component is an ES module that rime loads when a schema names it.
 This document is the contract: what the host passes in, what it expects back,
-and what a script can rely on.
+and what a script can rely on. It describes API version 2, which `rime.apiVersion`
+reports.
 
 ## Runtime baseline
 
@@ -43,16 +44,43 @@ is useless. Write handlers as synchronous functions or generators.
 
 ## Loading a component
 
-The component's name comes from the schema, e.g. `js_translator@date_translator`
-names `date_translator`. That name is resolved in this order:
+A schema names a component as `<class>@<specifier>`, e.g.
+`js_translator@date_translator`. Two notions are kept apart:
 
-1. An absolute path, `./path` or `../path`, used as is.
-2. `<user data>/js/<name>`
-3. `<user data>/js/<name>.js`
-4. `<user data>/js/<name>/index.js`
-5. The same three forms under `<shared data>/js/`.
-6. If nothing matches, the export called `<name>` in `rime.js`, taken from the
-   user data directory first and then the shared one.
+- the **specifier** is what the schema wrote, and may be a path or a name;
+- the **identity** is a clean name derived from it, and is what a script sees
+  as `name`, what config keys are built from, and what a candidate's `type`
+  defaults to.
+
+The specifier is resolved in this order:
+
+1. An absolute path, used as is.
+2. `./path` or `../path`: that file if it exists; otherwise the search roots.
+3. `<user data>/js/<specifier>`, then the same with `.js`, then `/index.js`.
+4. The same three forms under `<shared data>/js/`.
+5. If no file matches, the export called `<specifier>` in `rime.js`, taken from
+   the user data directory first and then the shared one.
+
+The identity drops a leading `*`, then a leading `./`, then a trailing `.js`,
+then a trailing `/index`. For `../…` or an absolute path only the file name is
+kept, because a path that escapes the search root must not become a config key.
+
+| Specifier | Identity | Config key | Default `type` |
+| --- | --- | --- | --- |
+| `date_translator` | `date_translator` | `date_translator/…` | `date_translator` |
+| `*date_translator` | `date_translator` | `date_translator/…` | `date_translator` |
+| `sub/date` | `sub/date` | `sub/date/…` | `sub/date` |
+| `./date.js` | `date` | `date/…` | `date` |
+| `./sub/index.js` | `sub` | `sub/…` | `sub` |
+| `../shared/date.js` | `date` | `date/…` | `date` |
+
+`*` is accepted only because a ported Lua config carries it. It changes
+nothing, and the first use per component is logged so the user learns it is not
+needed:
+
+```
+js: ignoring the '*' in '*date_translator'; it is a Lua convention and has no effect here
+```
 
 A relative import inside a module, such as `./utils/date.js`, is resolved
 against the file that imports it. Module names are canonical, so two spellings
@@ -81,10 +109,10 @@ export function date_translator({ engine }) {
 }
 ```
 
-If the module exports `create`, it is called with the object described under
-"What a factory receives" and its return value is the handler object;
-otherwise the module namespace itself is the handler object. An export taken
-from `rime.js` may also be a function, which is called the same way.
+If the module exports `create`, it is called with `{ engine, name }` and its
+return value is the handler object; otherwise the module namespace itself is
+the handler object. An export taken from `rime.js` may also be a function, which
+is called the same way.
 
 A component that fails to load, or whose `create` throws, is disabled: every
 call falls back to the neutral behaviour described below. The error, with its
@@ -110,10 +138,8 @@ export function create() {
 ```
 
 Both are accepted, and if a component defines both then `dispose()` is the one
-that runs, once. `Symbol.dispose` is there because the engine implements the
-standard protocol; `dispose()` is the shorter name and the one used in the
-examples. Inside a handler you can use `using` for your own resources: the host
-only calls this one teardown method when it drops the component.
+that runs, once. Inside a handler you can use `using` for your own resources:
+the host only calls this one teardown method when it drops the component.
 
 `[Symbol.asyncDispose]` is not used, and neither is an `async` teardown: the
 host never awaits, so only the part before the first `await` would run.
@@ -129,7 +155,7 @@ does depends on the handler:
 | `create` | The module namespace itself is the handler object. |
 | `translate` | No candidates; the next translator is asked. |
 | `filter` | The upstream translation passes through unchanged. |
-| `tagsMatch` | The schema's `<name>/tags` list decides; with no list, every segment. |
+| `tagsMatch` | The schema's `<identity>/tags` list decides; with no list, every segment. |
 | `process` | `"noop"`: the key goes on to later processors. |
 | `segment` | The segmentor chain continues. |
 | `dispose` / `[Symbol.dispose]` | Nothing is released on the host's behalf. |
@@ -149,12 +175,10 @@ and is never called by the host.
 
 ## What a factory receives
 
-A factory is called with the two things the component cannot derive for itself:
-
 ```js
 {
   engine: Engine,             // owns this component; see "rime module"
-  name: "date_translator",    // the name from the schema
+  name: "date_translator",    // the identity
 }
 ```
 
@@ -162,19 +186,13 @@ Everything else hangs off the engine, which carries `engine.context` and
 `engine.schema`. There are no aliases for them, on purpose: one handle, one way
 to reach the rest.
 
-The common shape is to take what you need and drop the wrapper:
-
 ```js
 export function create({ engine, name }) {
   const { context, schema } = engine;
+  const enabled = schema.config.getBool(name + "/enabled");
   ...
 }
 ```
-
-`name` is the key of the component's own section in the schema config, so
-`engine.schema.config.getBool(name + "/enabled")` reads what the schema wrote
-under this component. A component that needs nothing can simply declare
-`create()`.
 
 The object is created per component, so two components never share it. What they
 do share is the JavaScript context itself; see "State and lifetime".
@@ -211,6 +229,67 @@ candidates.
 writes to stdout, which a daemon usually discards. `console` is the channel to
 use.
 
+## Candidates
+
+A candidate that comes from rime — the upstream of a filter, the `candidates`
+snapshot, or a selected candidate read from the context — is either a **view**
+or plain data.
+
+A view carries the candidate's identity, not a copy of its fields. Its fields
+are prototype getters, so reading, destructuring and `JSON.stringify` all work,
+while `Object.keys(view)` is empty:
+
+```js
+const { text, comment } = candidate;   // fine
+const copy = { ...candidate };         // {}, and yielding it fails
+```
+
+Yielding `{ ...candidate }` produces a candidate without `text`, which ends the
+round with a message naming the fix. Use `with()` instead:
+
+```js
+// Same candidate, one field changed. The result keeps the identity, so rime
+// still knows which dictionary entry it came from.
+yield candidate.with({ comment: "old" });
+```
+
+`with()` accepts `text`, `comment` and `type` only. `start`, `end`, `quality`
+and `preedit` belong to the origin segment; passing one is an error rather than
+a silent detach from what the candidate learns into.
+
+A view lives for the duration of the call that produced it. Using one later
+throws instead of reading freed state. Anything that crossed a serialisation
+boundary — a JSON round trip, a hand-built object — is plain data: it becomes a
+new candidate and is not learned. One rule: **identity lives in the object, a
+copy is data.**
+
+Views are frozen, so `candidate.comment = "x"` throws.
+
+A candidate a script creates itself is a string or a plain object:
+
+```js
+yield "拼";
+yield {
+  text: "拼",
+  comment: "pīn",          // optional
+  preedit: "pin",          // optional
+  quality: 100000,         // optional, higher sorts first
+  type: "completion",      // optional, defaults to the component identity
+  start, end,              // optional, default to the segment's range
+};
+```
+
+The seven fields, whether on a view or a plain object:
+
+```js
+{
+  text, comment, preedit,   // strings
+  quality,                  // number, higher wins
+  type,                     // string; the kind
+  start, end,               // numbers; range in the input
+}
+```
+
 ## Translators
 
 ```js
@@ -225,8 +304,9 @@ export function create() {
 ```
 
 - `input` is the text of the segment being translated.
-- `segment` is a `SegmentInfo` (see "Data objects").
-- The return value is any iterable of `CandidateSpec` or plain strings. It is
+- `segment` is the current segment as a writable view; see "The current
+  segment".
+- The return value is any iterable of candidates or plain strings. It is
   consumed lazily, one candidate at a time, so a generator is the natural
   shape and a large result set is never materialised.
 - Returning `undefined`, or yielding nothing, means "no candidates"; the next
@@ -237,16 +317,13 @@ export function create() {
   loop that breaks would. Cleanup therefore does not wait for the engine to
   collect the script object.
 
-`start` and `end` on a candidate default to the segment's own range, and `type`
-defaults to the component's name space, so the common case needs only `text`.
-
 ## Filters
 
 ```js
 export function create() {
   return {
     tagsMatch(segment) {
-      return segment.tags.includes("abc");
+      return segment.hasTag("abc");
     },
     *filter(translation, candidates) {
       for (const candidate of translation) {
@@ -257,18 +334,20 @@ export function create() {
 }
 ```
 
-- `tagsMatch(segment)` is optional. Without it the schema's `<name>/tags`
+- `tagsMatch(segment)` is optional. Without it the schema's `<identity>/tags`
   list decides, and a filter with no list applies to every segment. The list
   is read once, when the component is created.
-- `filter(translation, candidates)` receives the upstream translation as a
-  lazy iterable produced by `for (const candidate of translation)`. It is
-  single-pass: read it once.
+- `filter(translation, candidates)` receives the upstream translation as an
+  iterable of views. Reading it twice continues after the candidates already
+  read, so a filter may look ahead, `break`, and pick up the rest in a second
+  loop without losing or repeating anything.
 - `candidates` is a read-only snapshot array of the candidates materialised so
   far. Mutating it changes nothing.
-- The return value is again an iterable of `CandidateSpec` or strings. Items
-  that came from the upstream translation can be yielded back unchanged.
+- The return value is again an iterable of candidates or strings. Items that
+  came from the upstream translation can be yielded back unchanged, which keeps
+  their identity.
 - If `filter` is missing or throws, the upstream translation passes through
-  untouched.
+  untouched — including the part the script had already read.
 - Yielding nothing is a legitimate result: the filter drops every candidate.
 
 ## Processors
@@ -290,9 +369,12 @@ export function create({ engine }) {
 - `key` is a `KeyInfo`.
 - The result is one of `"accepted"` (the key is consumed), `"rejected"` (it
   goes back to the system) or `"noop"` (later processors may handle it).
-- Anything else, including `undefined`, is a script error: it is logged and
-  treated as `"noop"`. The string form is deliberate — a misspelled result is
-  loud instead of silently changing behaviour.
+  Returning `undefined` means `"noop"`.
+- Any other value is a script error: it is logged and treated as `"noop"`. The
+  string form is deliberate — a misspelled result is loud instead of silently
+  changing behaviour.
+- A processor may change the composition directly; those members are listed in
+  "Context".
 
 ## Segmentors
 
@@ -310,11 +392,11 @@ export function create() {
 }
 ```
 
-- `segmentation` is a `SegmentationInfo`: the input and the segments found so
-  far.
+- `segmentation` is `{ input, segments, segment, currentStart, currentEnd }`,
+  where `segments` is an array of segment views and `segment` is the last one.
 - Returning `undefined` means "nothing to say".
-- Returning an object adds its `segments`. Each entry is a `SegmentSpec`;
-  `start` defaults to the current start position, `end` to `start`.
+- Returning an object adds its `segments`. Each entry may set `start` (defaults
+  to the current start position), `end` (defaults to `start`) and `tags`.
 - The host rewinds the segmentation to each segment's `start` before adding it,
   which is what the built-in matchers do. `forward()` and `trim()` are never
   needed in a script.
@@ -322,33 +404,31 @@ export function create() {
   later segmentors do not see it. Note that rime stops as soon as the segment
   boundary advances, so most segmentors never need this.
 
+## The current segment
+
+`context.segment` is the segment of the current call, as a writable view. A
+translator, filter and segmentor all receive the same view as an argument, so
+either handle writes to the same segment.
+
+| Member | Kind |
+| --- | --- |
+| `start`, `end`, `length`, `status`, `selectedIndex`, `prompt` | readable |
+| `tags` | read-only array, freshly built |
+| `hasTag(tag)`, `addTag(tag)`, `removeTag(tag)` | reads and edits the live tag set |
+| `setPrompt(text)` | writes the segment's prompt |
+| `setStatus(name)` | `"void"`, `"guess"`, `"selected"`, `"confirmed"` |
+
+Writes go to what rime is holding, so they take effect for the rest of the
+round. The view is a lease: valid during the call, and a later use throws.
+
+Outside a call the getter returns the last segment of the composition, or
+`null` when there is none.
+
 ## Data objects
 
-All of these are plain objects built for the duration of the call. Writing to
-them has no effect on the composition; use the `Context` methods for that.
+`KeyInfo` is a plain object built for the duration of the call:
 
 ```js
-SegmentInfo = {
-  start, end, length,           // numbers
-  tags,                         // string[]
-  status,                       // "void" | "guess" | "selected" | "confirmed"
-  selectedIndex,
-  prompt,
-}
-
-SegmentationInfo = {
-  input,                        // whole composition input
-  segments,                     // SegmentInfo[]
-  currentStart, currentEnd,
-}
-
-CandidateSpec = {
-  text,                         // required unless the item is a plain string
-  comment, preedit,
-  quality,                      // number, higher sorts first
-  type, start, end,
-}
-
 KeyInfo = {
   repr,                         // e.g. "F4", "Shift+space"
   keycode, modifier,            // raw values from rime
@@ -356,8 +436,12 @@ KeyInfo = {
 }
 ```
 
-A `CandidateSpec` handed to a script carries all fields. The host fills `start`,
-`end` and `type` for any field the script omits on the way back.
+`getPreedit()` and `getCandidatePreview()` return plain objects:
+
+```js
+{ text, caretPos, selStart, selEnd }
+{ textBeforeSelection, selectedText, textAfterSelection }
+```
 
 ## `rime` module
 
@@ -366,51 +450,130 @@ import { Context, Config, Schema, Engine } from "rime";
 ```
 
 The constructors exist so `instanceof` works; none of these types can be built
-from a script, because the host owns every instance.
+from a script, because the host owns every instance. The module also exports
+`Candidate`, `Segment` and `Subscription` the same way, and:
+
+| Export | Type | Meaning |
+| --- | --- | --- |
+| `apiVersion` | number | the contract described here; currently `2` |
+| `version` | string | librime's version |
+| `userDataDir`, `sharedDataDir` | string | the directories rime is using |
 
 ### `Schema`
 
-Own properties, read when the wrapper is created:
-
-| Property | Type |
+| Member | Type |
 | --- | --- |
 | `schemaId`, `schemaName`, `selectKeys` | string |
-| `pageSize` | number |
+| `pageSize`, `pageDownCycle` | number |
 | `config` | `Config` |
 
 ### `Config`
 
-`path` is a slash-separated path such as `"menu/page_size"`. Getters return
-`undefined` when the path is absent, so "missing" stays distinguishable from a
-default value.
+`path` is a slash-separated path such as `"menu/page_size"`.
 
 | Method | Result |
 | --- | --- |
+| `get(path)` | the value as data: boolean, number, string, array, `null`, or `undefined` for an absent path |
+| `set(path, value)` | boolean; writes a boolean, number, string, array, object or `null` |
 | `getBool(path)`, `getInt(path)`, `getDouble(path)`, `getString(path)` | value or `undefined` |
 | `getListSize(path)` | number |
 | `isNull(path)`, `isValue(path)`, `isList(path)`, `isMap(path)` | boolean |
 | `setBool(path, v)`, `setInt(path, v)`, `setDouble(path, v)`, `setString(path, v)` | boolean |
 
-The setters change the loaded config in memory. Writing it back to disk is not
-exposed, deliberately: a script must not be able to overwrite a user's files.
+Scalars are converted on the way out: `true` and `false` become booleans, a
+number stays a number, and anything else is a string — `"0012"` keeps its
+leading zeroes and stays a string. An empty value reads as `null`, and a list
+reads as an array, recursively.
+
+`get()` cannot return a map as an object, because enumerating one needs a
+symbol a shared librime does not export. Read a map's entries one at a time by
+path instead:
+
+```js
+const size = config.get("menu/page_size");
+const tags = config.get("my_filter/tags");     // array
+const first = config.get("my_filter/words/0"); // one entry
+```
+
+Writes change the loaded config in memory. Writing it back to disk is not
+exposed: the deploy step that would make that meaningful belongs to rime, not
+to a script, and a component has no way to ask for it.
 
 ### `Context`
 
+Properties, read on each access:
+
+| Property | Type |
+| --- | --- |
+| `input` | string, the whole composition input |
+| `caretPos` | number |
+| `segments` | array of segment views |
+| `segment` | the current or last segment view, or `null` |
+| `commitHistory` | array of `{ type, text }`, oldest first, at most 20 |
+| `options`, `properties` | read-only objects, copied |
+
+Methods that read:
+
 | Method | Result |
 | --- | --- |
-| `commit()` | boolean |
-| `getCommitText()` | string |
-| `isComposing()`, `hasMenu()` | boolean |
+| `getCommitText()`, `getScriptText()` | string |
 | `getPreedit()` | `{ text, caretPos, selStart, selEnd }` |
-| `getSelectedCandidate()` | `CandidateSpec` or `null` |
-| `pushInput(text)`, `popInput(count = 1)`, `deleteInput(count = 1)` | boolean |
-| `clear()` | nothing |
-| `select(index)`, `highlight(index)` | boolean |
-| `confirmCurrentSelection()`, `deleteCurrentSelection()`, `reopenPreviousSelection()` | boolean |
+| `getCandidatePreview()` | `{ textBeforeSelection, selectedText, textAfterSelection }` |
+| `getSelectedCandidate()` | plain `CandidateSpec` or `null` |
+| `isComposing()`, `hasMenu()`, `hasFinishedComposition()` | boolean |
 | `getOption(name)` | boolean |
-| `setOption(name, value)` | nothing |
 | `getProperty(name)` | string |
-| `setProperty(name, value)` | nothing |
+
+Composition actions, callable from any entry point:
+
+| Method | Result | Notes |
+| --- | --- | --- |
+| `commit()` | boolean | |
+| `pushInput(text)`, `popInput(count = 1)`, `deleteInput(count = 1)` | boolean | |
+| `clear()` | nothing | |
+| `select(index)`, `highlight(index)` | boolean | |
+| `deleteCandidate(index)` | boolean | only updates the selection and fires the delete signal |
+| `confirmCurrentSelection()`, `deleteCurrentSelection()` | boolean | |
+| `beginEditing()` | nothing | |
+| `clearTransientOptions()` | nothing | |
+| `refreshNonConfirmedComposition()`, `clearNonConfirmedComposition()` | boolean | may recompose |
+
+These re-run the filters and may start a new round, which is why they are
+grouped apart from the plain input edits.
+
+Processor only — calling one from another entry point throws
+`"<name> is only available to a processor"`:
+
+| Method | Result |
+| --- | --- |
+| `setCaretPos(pos)` | nothing |
+| `setInput(text)` | nothing |
+| `clearPreviousSegment()` | nothing |
+| `reopenPreviousSegment()` | nothing |
+| `reopenPreviousSelection()` | nothing |
+| `abortComposition()` | nothing |
+
+They are the remaining actions on rime's `update_notifier_`, where no ported
+component has shown a need outside a processor.
+
+Events subscribe with `on(name, callback)` and return a subscription:
+
+```js
+const subscription = context.on("commit", () => { /* ... */ });
+subscription.off();
+```
+
+| Event | Callback argument |
+| --- | --- |
+| `commit`, `update`, `select`, `delete`, `abort` | none |
+| `optionUpdate`, `propertyUpdate` | the option or property name |
+| `unhandledKey` | `KeyInfo` |
+
+A subscription is dropped when the component is destroyed, whether or not
+`off()` was called. A callback that throws is logged and swallowed: rime calls
+it from its own C++ stack, which a script must not unwind. The `update` callback
+runs during `Compose`, so treat it as re-entrant. There is no `Connection` and
+no way to subscribe outside a component.
 
 ### `Engine`
 
@@ -420,6 +583,9 @@ exposed, deliberately: a script must not be able to overwrite a user's files.
 | `commitText(text)` | commits text directly |
 | `processKey(repr)` | boolean, feeds a key back into the engine |
 
+`schemaId`, `schemaName`, `pageSize`, `selectKeys` and `pageDownCycle` are also
+available on `engine.schema`.
+
 ## Errors
 
 A handler that throws does not break the engine. The host logs the message and
@@ -428,13 +594,14 @@ the script stack, then applies the neutral behaviour:
 | Component | Fallback |
 | --- | --- |
 | translator | no candidates |
-| filter | upstream translation passes through |
+| filter | upstream translation passes through, including what was read |
 | processor | `"noop"` |
 | segmentor | continue with the segmentation unchanged |
 | `tagsMatch` | `false`, so the filter does not apply |
 
 A candidate that is neither a string nor an object, or that has no `text`,
-aborts that translation for the rest of the round in the same way.
+aborts that translation for the rest of the round in the same way. A candidate
+built by spreading a view hits exactly that case, and the message says so.
 
 ## State and lifetime
 
@@ -447,11 +614,12 @@ session. Two consequences:
 - **Components live as long as the engine that created them.** They are
   destroyed on reload or shutdown, which is when `dispose()` runs.
 
-For the same reason, an `engine` (and the `context` and `schema` reached
-through it) is only valid while its component is alive. Keep the one you were
-given in your closure; do not store it in module-level state for a later
-component to use, because the native engine behind it may already be destroyed
-and such a call reads freed memory instead of failing cleanly.
+`engine`, `engine.context`, `engine.schema`, `engine.schema.config` and any
+candidate or segment view are leased. A handle to the engine or its parts is
+valid while the component is alive; using one after `dispose()` throws
+`"<name> is no longer live; it belonged to a component that has been
+destroyed"` instead of reading freed memory. A view is narrower: it is valid
+only for the call that produced it.
 
 Calls into JavaScript are serialised by the host, and the engine's stack limit
 is refreshed on every entry, so a script may call back into the engine (for
