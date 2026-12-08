@@ -55,6 +55,9 @@ void ApplySegments(JSContext* ctx,
         const size_t start = ReadSize(ctx, spec.get(), "start",
                                       segmentation->GetCurrentStartPosition());
         const size_t end = ReadSize(ctx, spec.get(), "end", start);
+        if (end < start) {
+            throw Exception("segment(): end must not come before start", "");
+        }
         Segment segment(static_cast<int>(start), static_cast<int>(end));
         ReadTags(ctx, spec.get(), &segment);
 
