@@ -9,7 +9,7 @@ export function create() {
         *filter(translation) {
             for (const candidate of translation) {
                 if (candidate.text.length < 2) continue;
-                yield { ...candidate, comment: candidate.comment || "筛" };
+                yield candidate.with({ comment: candidate.comment || "筛" });
             }
         },
     };

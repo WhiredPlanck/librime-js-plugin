@@ -15,6 +15,7 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/drop_short_filter.js` | filter | consuming the upstream lazily |
 | `js/long_word_filter.js` | filter | reordering with a bounded lookahead |
 | `js/select_key_comment_filter.js` | filter | `tagsMatch`, and reading the schema's select keys |
+| `js/pin_cand_filter.js` | filter | a config list, and reading the upstream in two loops |
 | `js/f4_processor.js` | processor | toggling an option |
 
 The part after `@` is the file name; the part before it is the component type
@@ -46,6 +47,7 @@ patch:
     - js_filter@drop_short_filter
     - js_filter@long_word_filter
     - js_filter@select_key_comment_filter
+    - js_filter@pin_cand_filter
   engine/processors:
     - ascii_composer
     - recognizer
@@ -66,7 +68,7 @@ patterns go in the same patch:
   recognizer/patterns/calculator: "^=.*$"
 ```
 
-Three components read their own settings from their schema section, below
+Four components read their own settings from their schema section, below
 `<name>/`, where `<name>` is the part after `@`:
 
 ```yaml
@@ -77,6 +79,9 @@ Three components read their own settings from their schema section, below
   long_word_filter:
     count: 2                      # how many words to promote
     idx: 4                        # leave the first idx-1 candidates alone
+  pin_cand_filter:
+    - "l\t了 啦"                    # a code, a tab, then the texts in order
+    - "ni hao\t你好"                # also matches the short form "nih"
 ```
 
 `select_key_comment_filter` needs nothing of its own: it reads

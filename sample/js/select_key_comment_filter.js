@@ -27,7 +27,7 @@ export function create({ engine }) {
                 const comment = candidate.comment
                     ? `${key} ${candidate.comment}`
                     : key;
-                yield { ...candidate, comment };
+                yield candidate.with({ comment });
             }
         },
     };
