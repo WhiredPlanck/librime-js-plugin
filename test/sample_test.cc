@@ -100,6 +100,40 @@ TEST_F(SampleTest, UnicodeTranslator) {
     EXPECT_EQ(rejected[0], "数值超限！");
 }
 
+TEST_F(SampleTest, EnglishCaseTranslator) {
+    JsTranslator translator(TicketFor("english_case_translator"), host_);
+    Context* context = engine_->context();
+
+    // Off unless the schema asked for English: "w" belongs to the dictionaries.
+    EXPECT_FALSE(translator.Query("w", Segment(0, 1)));
+
+    context->set_option("english", true);
+    an<Translation> translation = translator.Query("w", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "w");
+    ASSERT_TRUE(translation->Next());
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "W");
+    EXPECT_FALSE(translation->Next());
+
+    // The other way round: typing the capital keeps it first.
+    an<Translation> upper = translator.Query("W", Segment(0, 1));
+    ASSERT_TRUE(upper);
+    ASSERT_TRUE(upper->Peek());
+    EXPECT_EQ(upper->Peek()->text(), "W");
+    ASSERT_TRUE(upper->Next());
+    EXPECT_EQ(upper->Peek()->text(), "w");
+
+    // ascii_mode hands the letter to the application, so it offers nothing.
+    context->set_option("ascii_mode", true);
+    EXPECT_FALSE(translator.Query("w", Segment(0, 1)));
+
+    // Only a single letter; anything longer is a word, not a case question.
+    context->set_option("ascii_mode", false);
+    EXPECT_FALSE(translator.Query("ww", Segment(0, 2)));
+}
+
 TEST_F(SampleTest, CalculatorTranslator) {
     JsTranslator translator(TicketFor("calculator_translator"), host_);
     Segment segment(0, 6);

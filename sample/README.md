@@ -10,6 +10,7 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/number_translator.js` | translator | a prefix, and reading a helper module |
 | `js/unicode_translator.js` | translator | a recognizer tag, and a config-driven prefix |
 | `js/calculator_translator.js` | translator | parsing instead of `eval`, and candidate quality |
+| `js/english_case_translator.js` | translator | offering both letter cases, gated on an option |
 | `js/date_segmentor.js` | segmentor | adding a tagged segment |
 | `js/drop_short_filter.js` | filter | consuming the upstream lazily |
 | `js/long_word_filter.js` | filter | reordering with a bounded lookahead |
@@ -38,6 +39,7 @@ patch:
     - js_translator@number_translator
     - js_translator@unicode_translator
     - js_translator@calculator_translator
+    - js_translator@english_case_translator
     - script_translator
   engine/filters:
     - uniquifier
@@ -79,6 +81,10 @@ Three components read their own settings from their schema section, below
 
 `select_key_comment_filter` needs nothing of its own: it reads
 `menu/select_keys` through `engine.schema.selectKeys`.
+
+`english_case_translator` acts only while the `english` switch is on and
+`ascii_mode` is off, which mirrors how it is gated in Wanxiang. Turn the switch
+on in a schema or by key binding before expecting it to contribute.
 
 The single-file sample is enabled the same way, by the exported name:
 
