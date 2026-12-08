@@ -45,7 +45,8 @@ JSValue NextCandidate(JSContext* ctx,
         auto* state = static_cast<IteratorState*>(
             JS_GetOpaque2(ctx, this_value, Bindings(ctx).translation_iterator));
         if (!state) {
-            return JS_ThrowTypeError(ctx, "not a translation iterator");
+            // JS_GetOpaque2 has thrown already.
+            return JS_EXCEPTION;
         }
         const an<Candidate> candidate =
             PullFromTee(*state->tee, state->tee->position);
@@ -71,15 +72,18 @@ JSValue StartIteration(JSContext* ctx,
         auto* holder = static_cast<IterableState*>(
             JS_GetOpaque2(ctx, this_value, Bindings(ctx).translation));
         if (!holder) {
-            return JS_ThrowTypeError(ctx, "not a translation");
+            // JS_GetOpaque2 has thrown already.
+            return JS_EXCEPTION;
         }
         JSValue iterator =
             JS_NewObjectClass(ctx, Bindings(ctx).translation_iterator);
         if (JS_IsException(iterator)) {
             return iterator;
         }
-        if (JS_SetOpaque(iterator,
-                         new IteratorState{holder->tee, holder->lease}) < 0) {
+        // Owned by the iterator once it is attached; the finalizer frees it.
+        IteratorState* state = new IteratorState{holder->tee, holder->lease};
+        if (JS_SetOpaque(iterator, state) < 0) {
+            delete state;
             JS_FreeValue(ctx, iterator);
             return JS_ThrowInternalError(ctx, "cannot attach iterator state");
         }
@@ -120,7 +124,11 @@ public:
         }
         candidate_ = PullFromTee(*tee_, position_);
         set_exhausted(!candidate_);
-        return !exhausted();
+        if (exhausted()) {
+            candidate_.reset();
+            return false;
+        }
+        return true;
     }
 
     an<Candidate> Peek() override { return candidate_; }
@@ -172,10 +180,10 @@ JSValue MakeTranslationIterable(JSContext* ctx,
     if (JS_IsException(iterable)) {
         return iterable;
     }
-    auto state = std::make_unique<IterableState>();
-    state->tee = std::move(tee);
-    state->lease = std::move(lease);
-    if (JS_SetOpaque(iterable, state.release()) < 0) {
+    // Owned by the iterable once it is attached; the finalizer frees it.
+    auto* state = new IterableState{std::move(tee), std::move(lease)};
+    if (JS_SetOpaque(iterable, state) < 0) {
+        delete state;
         JS_FreeValue(ctx, iterable);
         return JS_ThrowInternalError(ctx, "cannot attach translation");
     }
