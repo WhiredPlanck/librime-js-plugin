@@ -2,7 +2,7 @@
 
 > A librime plugin that adds `js_translator`, `js_filter`, `js_processor` and
 > `js_segmentor` components to RIME. Components are ES modules and receive
-> plain data, not librime objects. The script contract is API version 2.
+> plain data, not librime objects. The script contract is API version 1.
 >
 > Repository: https://github.com/WhiredPlanck/librime-js-plugin
 
@@ -11,7 +11,7 @@ The authoritative component contract is `doc/js-api.md`. The samples under
 
 ## Reference
 
-- [JavaScript component API](doc/js-api.md): loading, handlers, candidates, the `rime` module, `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
+- [JavaScript component API](doc/js-api.md): loading, handlers, candidates, the `rime` module (`dictionary`, `reverse`, `userDictionary`, `projection`, `store`, `time`), `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
 - [Sample components](sample/README.md): what each sample demonstrates, the settings it reads, and a schema patch that enables all of them.
 - [Sample source](sample/js/): translators, filters, processors and segmentors, including ports of real schema components.
 

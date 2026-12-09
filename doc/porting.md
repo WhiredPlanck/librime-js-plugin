@@ -29,6 +29,27 @@ to use. The API decisions that follow are in [`doc/design.md`](design.md).
    export, a misuse mode and maintenance. It earns its place only by removing a
    class of workaround.
 
+## Status today
+
+The portable parts are tested; the rest are recorded with the reason they are
+not, rather than guessed at.
+
+The representative scripts stay in `sample/js`, one per capability, with the
+source scheme named in the file header. The complete ports, and the tests that
+drive them, are kept in `lua-ports/` beside the corpora rather than in this
+repository.
+
+| Corpus | Representative scripts here | Full ports in `lua-ports/` | Still out |
+| --- | --- | --- | --- |
+| rime-ice | the sample translators and filters, plus the pure-JS lunar and cold-word components | autocap, spacers, corrector, reducer, t9, uuid, v-filter and selection keys | `search` (`Memory`, `UserDb`) |
+| sbsrf | `sample/js` number and datetime helpers and select-key comments | postpone, stroke, radical, emoji, fixed-phrase and stroke-lookup filters, the two back-fill processors and the table-driven key binder | `selector`, `ascii_composer`, `popping`, `auto_length` and `hint` |
+| Wanxiang | the English case helper in `sample/js` | number conversion, random tools and Unicode | the dictionary, user-database and `spans` components |
+
+A component that needs `UserDb`, `Memory`, a built-in component's
+internals or `composition:spans()` stays out of the contract. A component that
+needs only the four gears, the context, config, a lookup or a small persistent
+map can be ported.
+
 ## Three kinds of component
 
 | Kind | Test | What it means |

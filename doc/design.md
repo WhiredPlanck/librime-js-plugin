@@ -16,13 +16,16 @@ A component is one of four entry points a schema can inject:
 | processor | `process(key)` | handle a key |
 | segmentor | `segment(segmentation)` | recognise segments |
 
-Everything a script can reach must serve one of them. API version 2 keeps the
+Everything a script can reach must serve one of them. The current API keeps the
 shape version 1 already had:
 
 - scripts get plain data and iterables, never a librime object;
 - config is read through string paths, not `ConfigItem` handles;
-- `Menu`, `Translation`, candidate subclasses, `Memory`, dictionaries and the
-  `Service`/`Session`/`Deployer` group are absent;
+- `Menu`, `Translation`, candidate subclasses, `Memory`, `UserDb`, `LevelDb` and
+  the `Service`/`Session`/`Deployer` group are absent; `dictionary(name)`,
+  `reverse(name)`, `userDictionary(name)`, `projection(rules)` and `store(name)`
+  are narrow facades for lookups, learning and text transforms, not handles on
+  those classes;
 - a candidate is an output specification, so a script never constructs one.
 
 The alternative — mirroring librime's class graph, as librime-lua does — would
@@ -93,7 +96,7 @@ API that needs them cannot work in both build modes.
 The rule is therefore:
 
 > An API that needs an unexported symbol or a built-in gear's internal header is
-> not an API version 2 entry. Add an adapter on public headers, or export it
+> not a supported entry. Add an adapter on public headers, or export it
 > upstream first.
 
 librime-lua breaks this rule in `LuaFilter : Filter, TagMatching`,
@@ -327,8 +330,8 @@ exactly those of a schema.
 
 | Request | Asked by | Why not |
 | --- | --- | --- |
-| `candidate.genuine()` or a view of the pre-shadow candidate | Wanxiang `super_filter`, `super_comment_preedit`, `auto_phrase`, `custom_phrase`; sbsrf `hint`; rime-ice `corrector` | Core unwraps a shadow for one fact only: the type. `source` covers that. The rest is the earlier candidate's text and comment, which exist to be seen past another filter's rewrite; that is filter order, and the schema settles it. `super_comment_preedit` also writes back into the genuine candidate, which is the aliasing this API removes. |
-| `Memory`, `UserDb`, `Projection`, `LevelDb`, `ReverseDb` | rime-ice `search`; sbsrf `auto_length`, `hint`; Wanxiang `auto_phrase`, `super_lookup`, `charset_filter`, `context_reorder`, `super_replacer`, `super_sequence`, `super_tips` | Dictionary-layer semantics. Exposing them makes the dictionary's implementation the component contract. `Memory` also has no `RIME_DLL` upstream and would not link on Windows. |
+| A write-through `candidate.genuine` | Wanxiang `super_filter`, `super_comment_preedit`, `auto_phrase`, `custom_phrase`; sbsrf `hint`; rime-ice `corrector` | The view already exposes a read-only `genuine` and `source` for the two facts a filter may use. Writing back into the earlier candidate would alias another filter's output; a filter returns `candidate.with(...)` instead. |
+| `Memory`, `UserDb`, `LevelDb` | rime-ice `search`; sbsrf `auto_length`, `hint`; Wanxiang `auto_phrase`, `super_lookup`, `charset_filter`, `context_reorder`, `super_replacer`, `super_sequence`, `super_tips` | Dictionary-layer implementation. `Memory` also has no `RIME_DLL` upstream and would not link on Windows. `dictionary`, `reverse` and `userDictionary` cover static lookup, reverse lookup and explicit user-dictionary writes; a candidate that must participate in native learning still needs a plugin-side adapter. |
 | Constructing a component: `Component.Translator`, `rime.Processor(...)` | sbsrf `ascii_composer`, `selector`, `popping`; Wanxiang `custom_phrase` | The script would be assembling the engine. |
 | `composition:spans()` | Wanxiang `partial_commit`, `force_upper_aux`, `super_processor` | Not in core librime; it is an addition on the Lua plugin's C++ side. No unexported symbol. |
 | `eval` / `load` | rime-ice `calc_translator`, `super_calculator` | Input as code. `sample/js/calculator_translator.js` parses instead. |
@@ -361,8 +364,11 @@ segment as re-editable.
 and `input.slice`. Cutting inside a segment needs the input-to-commit alignment
 that `spans()` would give, and core librime does not have it.
 
-**Learning.** A component cannot ask rime to remember a choice. That is the
-dictionary decision above.
+**Learning.** `userDictionary(name)` can query and update the user dictionary
+explicitly, but it does not pretend to be the composition's native learning
+transaction. A component that should learn from the current selection still
+needs a plugin-side native memory adapter; `dictionary` and `reverse` only read,
+and `store` keeps a component's own small map.
 
 **Two components on one candidate.** A filter sees the previous filter's output,
 not the dictionary's. Order the filters in the schema with that in mind.
@@ -378,18 +384,22 @@ not the dictionary's. Order the filters in the schema with that in mind.
 - `processKey` injects a synthetic key, so it is not recorded in commit
   history. No shipped sample uses this entry point.
 - New reads and actions on `Context`, `pageDownCycle`, nested config reads,
-  events, and `apiVersion`/`version`/data directories on `rime`: additions only.
+  events, `userDictionary`, `projection`, and `apiVersion`/`version`/data
+  directories on `rime`: additions only.
+- `apiVersion` is the contract revision (`1`); it is independent of the package
+  version and only changes with an incompatible contract change.
 - `create({ name })` receives the identity, not the raw specifier. For a plain
   name they are the same string, so only `*name` and path specifiers change.
 - A malformed `RIME_JS_*` value is ignored with a warning.
 
 ## Out of scope
 
-Sandboxing, async handlers, `js_formatter`, `js_grammar`, dictionary or user-dict
-access, cross-component event buses, and any API that needs an unexported
-librime symbol. If a JavaScript translator should learn, that goes through a
-plugin-side native memory adapter configured per component, not an exposed
-`UserDictionary`.
+Sandboxing, async handlers, `js_formatter`, `js_grammar`, raw `Memory`,
+`UserDb`, `LevelDb`, cross-component event buses, and any API that needs an
+unexported librime symbol. `dictionary`, `reverse`, `userDictionary` and
+`projection` are in scope; a translator that should learn from the current
+selection still needs a plugin-side native memory adapter configured per
+component, not an exposed `UserDictionary`.
 
 ## Evidence
 

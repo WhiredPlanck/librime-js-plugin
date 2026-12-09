@@ -90,8 +90,8 @@ const { text, comment } = candidate;       // reads fine
 yield candidate.with({ comment: "old" });  // same identity, one field changed
 ```
 
-- `with()` accepts `text`, `comment`, `type` and `preedit`.
-- `start`, `end` and `quality` cannot be changed; yield a new candidate instead.
+- `with()` accepts `text`, `comment`, `type`, `preedit` and `quality`.
+- `start` and `end` cannot be changed; yield a new candidate instead.
 - `{ ...candidate }` is `{}` and fails when yielded. Use `with()`.
 - `type` is the current kind that rime acts on. `source` is the kind the
   candidate was produced with; a copy has no `source`.
@@ -190,6 +190,23 @@ context.segment.setStatus("selected");
 
 `reopenPreviousSegment()` is not "undo the last confirmation"; it reopens the
 trailing zero-length segment for pending input.
+
+For data, the `rime` module has narrow facades:
+
+```js
+const dict = dictionary("luna_pinyin");
+const user = userDictionary("luna_pinyin");
+const p = projection(["xlit/ABCD/abcd/"]);
+
+user.learn({ text: "你好", customCode: "ni hao" });
+user.lookup("ni hao");
+p.apply("ABC");   // "abc" or null
+```
+
+These handles are not `Memory`/`UserDb`/`LevelDb`. `userDictionary()` writes
+the user database explicitly and does not replace the composition's native
+learning transaction. `projection()` compiles schema spelling-algebra rules;
+it is not a general regex engine.
 
 ## 7. Compare keys the way rime does
 

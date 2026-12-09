@@ -163,6 +163,31 @@ for these helpers. The request is to mark `TagMatching`, the `Config` and
 `ModuleManager` with `RIME_DLL`. The export set already exists for this purpose;
 these are omissions inside it, not new ABI.
 
+## The 1.18.0 compatibility baseline
+
+The plugin now keeps its librime calls in `src/compat`. The minimum source
+baseline is **librime 1.18.0**. The formal cross-platform baseline is the
+**merged plugin build** at 1.18.0: Windows builds merged by default, so the
+plugin shares `rime.dll`'s internal symbols and `applySchema` works even though
+1.18.0 does not export `Schema`.
+
+For an external plugin:
+
+- 1.18.0 exports `UserDictionary::LookupWords/UpdateEntry/Reload` and
+  `Projection::Load/Apply`, so `userDictionary` and `projection` can work;
+- the component factories are entered through the virtual `Create(Ticket)`
+  interface with a small private schema, not the unexported
+  `Create(string, ...)` overloads;
+- `Schema` is exported only after 1.18.0 (`eac2a8ad`), so `engine.applySchema`
+  is a capability of the merged build or a newer external build;
+- `ReverseLookupDictionary` methods, `Memory`, `UserDb` and `LevelDb` are not
+  exported, so those remain optional or unavailable in an external plugin.
+
+`dictionary`, `reverse` and `userDictionary` are bound to the component that
+opened them; after the component is destroyed their handles report the defined
+lifetime error. A capability that is not available throws a normal script
+error, never a silent fallback.
+
 ## What this plugin does instead
 
 None of this is required for the plugin to work on Windows, because Windows

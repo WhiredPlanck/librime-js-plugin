@@ -2,7 +2,10 @@
 
 Status: implemented. Behaviour tests are in `test/contract_test.cc`, surface
 tests in `test/gear_api_test.cc`, and `test/schema_test.cc` composes a whole
-schema through the plugin. No test is gated; all run unconditionally.
+schema through the plugin. Corpus-specific ports are kept outside this
+repository in `lua-ports/`; the samples and neutral tests here show the same
+capabilities without making one schema's files part of the plugin. No test is
+gated; all run unconditionally.
 
 The tests do two jobs:
 
@@ -64,9 +67,9 @@ question is identity, not a user-dict write. It links on exported symbols only:
 `FifoTranslation` and `GetGenuineCandidate` are `RIME_DLL`, and `Phrase` and
 `DictEntry` are header-inline.
 
-A test that commits and writes the user dictionary is out of scope: it needs a
-deployed `.table.bin`/`.prism.bin` and turns a one-second test into a fixture
-problem.
+`UserDictionaryLearnsAndLooksUp` covers the explicit user-dictionary facade:
+learn, lookup, forget, and lookup again, against a temporary user database.
+`ProjectionAppliesRules` covers the compiled spelling-algebra value.
 
 ## Behaviour tests
 
@@ -105,6 +108,9 @@ problem.
 | CT-17b | `SubscriptionCallbackErrorsAreContained` | a throwing callback is logged and does not escape into rime |
 | CT-17c | `TranslatorCanSubscribeWhileItRuns` | a subscription made by a translation body is kept, and still fires |
 | CT-18 | `EveryEventNameCanBeSubscribed` | every documented event name is accepted, `on()` returns an `off()`, and an unknown name throws |
+| CT-19 | `OffsetsAreStringIndicesNotBytes`, `CandidateOffsetsAreStringIndices` | CJK input and candidate ranges use JS string indices |
+| CT-20 | `ComponentsOfOneEngineShareState` | components of one engine see the same `engine.shared` object |
+| CT-21 | `StoreKeepsStringsAcrossComponents` | a store write is visible to a later component and a delete sticks |
 
 Notes:
 
@@ -149,12 +155,12 @@ this is where adding a name gets reviewed.
 
 | ID | Assertion |
 | --- | --- |
-| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Subscription`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir` |
+| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Subscription`, `Dictionary`, `Reverse`, `Store`, `UserDictionary`, `Projection`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir`, `userId`, `syncDir`, `distribution`, `time`, `dictionary`, `reverse`, `store`, `userDictionary`, `projection` |
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
 | SL-03 | `Engine` has none of `applySchema`, `activeEngine`, `compose`, `create` |
 | SL-04 | `Context` has none of `composition`, `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
 | SL-05 | A view has no own keys and no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type` and `preedit`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
-| SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()` each throw |
+| SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()`, `new UserDictionary()`, `new Projection()` each throw |
 
 SL-01..SL-04 are `RimeModuleExportsTypes` and `UndocumentedNamesAreUnreachable`;
 SL-05 is `CandidateViewHasExactlyTheDocumentedShape`; SL-06 is
@@ -190,6 +196,9 @@ tests landed; the last two when the surface was locked.
 | CT-17c | refuse `on()` once the handler has returned |
 | SL-02 | add `saveToFile` to `Config` |
 | SL-05 | make the prototype fields enumerable, or drop the freeze |
+| CT-19 | report candidate or segment offsets as UTF-8 bytes |
+| CT-20 | give each component a fresh `engine.shared` object |
+| CT-21 | skip the store write, or keep a deleted key |
 
 ## Not checked
 

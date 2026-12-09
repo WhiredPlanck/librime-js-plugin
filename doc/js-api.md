@@ -2,7 +2,7 @@
 
 A component is an ES module that rime loads when a schema names it. This
 document is its contract: what the host passes in, what it expects back, and
-what a script can rely on. It describes API version 2, the value of
+what a script can rely on. It describes API version 1, the value of
 `rime.apiVersion`.
 
 ## Runtime
@@ -177,12 +177,20 @@ and is never called by the host.
 {
   engine: Engine,             // owns this component; see "rime module"
   name: "date_translator",    // the identity
+  kind: "translator",         // translator, filter, segmentor or processor
+  role: "T",                  // from a *T/*F/*P suffix, otherwise null
 }
 ```
 
-Everything else hangs off the engine, which carries `engine.context` and
-`engine.schema`. There are no aliases for them: one handle, one way to reach the
-rest.
+Everything else hangs off the engine, which carries `engine.context`,
+`engine.schema` and `engine.shared`. There are no aliases for the first two:
+one handle, one way to reach the rest. `engine.shared` is a plain object scoped
+to that engine, for the state components of one engine need to share:
+
+```js
+// One component writes; another reads.
+engine.shared.superEnglish = { upper: new Set() };
+```
 
 ```js
 export function create({ engine, name }) {
@@ -253,10 +261,9 @@ yield candidate.with({ comment: "old" });
 ```
 
 `with()` returns a new view with the same identity and the given fields
-overridden. It accepts `text`, `comment`, `type` and `preedit`. `start`, `end`
-and `quality` describe where the candidate was found in the input; passing one
-to `with()` is an error rather than a silent detach from what the candidate
-learns into.
+overridden. It accepts `text`, `comment`, `type`, `preedit` and `quality`. `start` and
+`end` are the range the candidate was found at; passing one to `with()` is an
+error rather than a silent detach from what the candidate learns into.
 
 `type` is the candidate's current kind, and it is what rime reads to decide
 behaviour (auto-selection, punctuation, completion). A filter may set it the way
@@ -267,8 +274,10 @@ with, before any relabel, and is read-only:
 candidate.with({ type: "hint" }).source === "table"   // if it began as one
 ```
 
-`source` is a view property only. A candidate that crossed a serialisation
-boundary is a copy, and a copy has no provenance.
+`genuine` unwraps any shadow a filter added and returns the candidate rime would
+learn into; a plain candidate is its own genuine. `source` and `genuine` are view
+properties only. A candidate that crossed a serialisation boundary is a copy,
+and a copy has no provenance.
 
 A view is valid during the call that produced it and, for a candidate read from
 a translation, as long as that translation. Using one later throws instead of
@@ -301,8 +310,9 @@ The fields of a view and of a plain object:
 | `preedit` | string | optional |
 | `quality` | number | higher wins |
 | `type` | string | the kind, and what rime acts on |
-| `start`, `end` | number | range in the input |
+| `start`, `end` | number | range in the input, as JavaScript string indices |
 | `source` | string | view only; the kind it was produced with |
+| `genuine` | candidate view | view only; the candidate under any shadow |
 
 ## Translators
 
@@ -434,9 +444,11 @@ either handle writes to the same segment.
 Writes go to what rime is holding, so they take effect for the rest of the
 round. The view is a lease: valid during the call, and a later use throws.
 
-`start`, `end`, `length` and `context.caretPos` are byte offsets into
-`context.input`, as rime stores them. A JavaScript string's `.length` counts
-UTF-16 units instead, so the two agree only for ASCII input.
+`start`, `end`, `length`, `context.caretPos` and `context.confirmedPos` are
+indices into the JavaScript string `context.input`, so they line up with
+`.length`, `.slice()` and `.indexOf()`. rime stores UTF-8 byte offsets
+internally; the host converts at the boundary. The same rule applies to
+candidate ranges, `getPreedit()`, and the segments a segmentor describes.
 
 Outside a call the getter returns the last segment of the composition, or
 `null` when there is none.
@@ -468,15 +480,24 @@ import { Context, Config, Schema, Engine } from "rime";
 
 The constructors exist so `instanceof` works; none of these types can be built
 from a script, because the host owns every instance. The module also exports
-`Candidate`, `Segment` and `Subscription` the same way, and:
+`Candidate`, `Segment`, `Subscription`, `Reverse`, `Store`, `Dictionary`,
+`UserDictionary` and `Projection` the same way, and:
 
 | Export | Type | Meaning |
 | --- | --- | --- |
-| `apiVersion` | number | the contract described here; currently `2` |
+| `apiVersion` | number | the contract revision described here; currently `1` |
 | `version` | string | librime's version |
 | `userDataDir`, `sharedDataDir` | string | the directories rime is using |
+| `userId`, `syncDir` | string | the user id and sync directory rime is using |
+| `distribution` | `{ name, codeName, version }` | the running distribution |
+| `time()` | number | milliseconds since the epoch |
 | `parseKey(text)` | `KeyInfo` or `null` | parses a key name the way rime does |
 | `parseSequence(text)` | `KeyInfo[]` or `null` | parses a key sequence the way rime does |
+| `reverse(name)` | `Reverse` | opens a reverse lookup dictionary |
+| `store(name)` | `Store` | opens a persistent string store for this component |
+| `dictionary(name)` | `Dictionary` | opens a compiled static dictionary |
+| `userDictionary(name)` | `UserDictionary` | opens the user dictionary for learning and lookup |
+| `projection(rules)` | `Projection` | compiles a list of spelling-algebra rules |
 
 `parseKey` is what a component uses to compare an incoming key against a key
 written in a schema, such as a `key_binder` `accept`. Rime owns the key names,
@@ -575,6 +596,8 @@ Methods that read:
 | `getPreedit()` | `{ text, caretPos, selStart, selEnd }` |
 | `getCandidatePreview()` | `{ textBeforeSelection, selectedText, textAfterSelection }` |
 | `getSelectedCandidate()` | a plain candidate object, or `null` |
+| `getCandidate(index)` | a live candidate view, or `null` |
+| `getConfirmedPosition()` | the same number as `confirmedPos` |
 | `isComposing()`, `hasMenu()`, `hasFinishedComposition()` | boolean |
 | `getOption(name)` | boolean |
 | `getProperty(name)` | string |
@@ -660,7 +683,8 @@ subscribe outside a component.
 
 | Member | Result |
 | --- | --- |
-| `context`, `schema` | the engine's context and schema |
+| `context`, `schema`, `shared` | the engine's context, schema and per-engine shared object |
+| `applySchema(id)` | switches to another schema |
 | `commitText(text)` | commits text directly |
 | `processKey(repr)` | boolean, feeds a key back into the engine |
 
@@ -676,6 +700,73 @@ process(key) {
     return "accepted";
 }
 ```
+
+### `Reverse`
+
+`reverse(name)` opens a reverse lookup dictionary from the schema's data
+directory. It is a handle, not a snapshot:
+
+| Method | Result |
+| --- | --- |
+| `lookup(text)` | the code rime stored for `text`, or `null` |
+| `lookupStems(text)` | the stems rime stored for `text`, or `null` |
+
+### `Dictionary`
+
+`dictionary(name)` opens `<name>.table.bin` and `<name>.prism.bin` from the
+schema data directory. It is read-only.
+
+```js
+const dict = dictionary("luna_pinyin");
+for (const entry of dict.lookup("ni hao", { predictive: true, limit: 20 })) {
+    // entry: { text, comment, preedit, weight }
+}
+```
+
+### `UserDictionary`
+
+`userDictionary(name)` opens the user dictionary that belongs to `name`. It is
+a handle bound to the component that opened it. The methods write through to
+the user database immediately; they do not participate in the current
+composition's transaction.
+
+| Method | Result |
+| --- | --- |
+| `lookup(code, { predictive, limit })` | an array of `{ text, comment, preedit, customCode, weight }` |
+| `learn(entry, commits = 1)` | boolean; `entry` is `{ text, customCode }` |
+| `forget(entry)` | boolean; removes one commit from `entry` |
+| `reload()` | boolean; rebuilds the in-memory cache after an external sync |
+
+`customCode` is the code rime should store, usually with the syllables
+separated by spaces. It is required; the host does not guess it from the text.
+
+### `Projection`
+
+`projection(rules)` compiles the spelling-algebra rules a schema would put in
+a `spelling_algebra` list. `apply(text)` returns the transformed text, or
+`null` when no rule applies.
+
+```js
+const p = projection(["xlit/ABCD/abcd/"]);
+p.apply("ABC");   // "abc"
+p.apply("123");   // null
+```
+
+### `Store`
+
+`store(name)` opens a small persistent key/value store under the user data
+directory. Values are strings; writing is immediate, so the next process sees
+the same entries. It is a handle bound to the component that opened it: open it
+in `create()` and use that handle from the handlers. `name` is a plain file
+name, not a path.
+
+| Method | Result |
+| --- | --- |
+| `get(key)` | the value, or `undefined` |
+| `set(key, value)` | writes a string |
+| `delete(key)` | boolean, true when the key existed |
+| `entries()` | a plain object of all entries |
+| `clear()` | removes every entry |
 
 ## Errors
 
@@ -701,7 +792,8 @@ session. Two consequences:
 
 - **Module top-level state is process-wide.** A `let` at module scope is shared
   by every schema and every user session in that process. Per-component state
-  belongs in the `create` closure.
+  belongs in the `create` closure; state shared by the components of one engine
+  belongs in `engine.shared`.
 - **Components live as long as the engine that created them.** They are
   destroyed on reload or shutdown, which is when `dispose()` runs.
 

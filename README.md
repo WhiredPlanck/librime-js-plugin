@@ -4,7 +4,10 @@
 
 A librime plugin that lets a schema extend the engine with JavaScript. It
 provides the same four component types as librime-lua, but the script contract
-is ES modules and plain data rather than a mirrored C++ API:
+is ES modules and plain data rather than a mirrored C++ API. Views carry
+JavaScript string offsets, and the `rime` module adds `dictionary`, `reverse`,
+`userDictionary`, `projection` and `store` for components that need data or
+persistence:
 
 ```js
 // js/date_translator.js
@@ -61,7 +64,10 @@ that is better left as one.
 
 ## Requirements
 
-- librime with `ENABLE_EXTERNAL_PLUGINS=ON` (not needed on Windows; see below)
+- librime 1.18.0 or newer; `ENABLE_EXTERNAL_PLUGINS=ON` is needed for a
+  separately built plugin (not on Windows; see below). The formal cross-platform
+  baseline is the merged build at 1.18.0; external plugins have the capability
+  limits listed in `doc/windows-abi.md`.
 - quickjs-ng, bundled as a submodule and linked statically into the plugin
 - CMake 3.25 or newer, which is what librime itself requires; the plugin's own
   `cmake_minimum_required` is lower because it is only ever a subdirectory
