@@ -18,7 +18,9 @@ struct View {
 };
 
 // ShadowCandidate takes text and comment but leaves preedit to the item, and a
-// script may rewrite the preedit without changing what the candidate is.
+// script may rewrite the preedit without changing what the candidate is. The
+// type comes from the caller, because a filter may relabel a candidate the way
+// rime's own simplifier does; the type it came from stays readable as `source`.
 class DerivedCandidate : public ShadowCandidate {
 public:
     DerivedCandidate(const an<Candidate>& item,
@@ -77,6 +79,20 @@ JSValue Preedit(JSContext* ctx,
     return Guard(ctx, [&] {
         return NewString(ctx, Live(ctx, this_value)->candidate->preedit())
             .release();
+    });
+}
+
+// The type the candidate was produced with, before a filter changed it. rime
+// asks the same question of its own gears: speller and single_char_filter both
+// unwrap a shadow to find the type a candidate came from.
+JSValue Source(JSContext* ctx,
+               JSValueConst this_value,
+               int /*argc*/,
+               JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const an<Candidate> genuine =
+            Candidate::GetGenuineCandidate(Live(ctx, this_value)->candidate);
+        return NewString(ctx, genuine->type()).release();
     });
 }
 
@@ -235,8 +251,8 @@ void RegisterCandidateView(JSContext* ctx, JSClassID* class_id) {
 
     static const Getter kGetters[] = {
         {"text", Text},       {"comment", Comment}, {"preedit", Preedit},
-        {"quality", Quality}, {"type", Type},       {"start", Start},
-        {"end", End},
+        {"quality", Quality}, {"type", Type},       {"source", Source},
+        {"start", Start},     {"end", End},
     };
     DefineGetters(ctx, *class_id, kGetters,
                   sizeof(kGetters) / sizeof(kGetters[0]));

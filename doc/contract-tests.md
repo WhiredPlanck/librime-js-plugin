@@ -57,7 +57,7 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 | CT-03 | `FilterReplaysAfterReadingAhead` | same, after consuming the whole upstream first |
 | CT-03b | `ReadingOnPicksUpWhereTheLastLoopStopped` | a second loop over the argument continues rather than restarting |
 | CT-04 | `FilterKeepsTheSameCandidate` | a yielded phrase is the same object, and still a `Phrase` under learning's predicate |
-| CT-04b | `CandidateViewHasNoOwnFields` | `Object.keys` is empty; `JSON.stringify` gives the seven fields |
+| CT-04b | `CandidateViewHasNoOwnFields` | `Object.keys` is empty; `JSON.stringify` gives the seven data fields, without `source` |
 | CT-04c | `SpreadCandidateIsRefused` | `{ ...candidate }` ends the round with an error naming `with()` |
 | CT-04d | `JsonRoundTripMakesANewCandidate` | `JSON.parse(JSON.stringify(candidate))` is accepted as data, and is not the original |
 | CT-05 | `WithKeepsIdentityAndOverridesOnlyItsFields` | `with()` keeps the object, overrides what it is given, leaves the rest |
@@ -66,6 +66,8 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 | CT-08 | `PartialTranslationKeepsWhatWasYielded` | a translator that throws mid-stream keeps what it served |
 | CT-09 | `ViewFromAnEarlierRoundIsNotLive` | a view kept past its call fails with a defined error |
 | CT-09b | `WithRefusesFieldsItCannotOwn` | `with({ start })` throws; `with({})` and `with({ comment })` work |
+| CT-09c | `WithCanRelabelAndKeepsWhereItCameFrom` | `with({ type })` relabels the candidate rime sees, and `GetGenuineCandidate` still reports the original type |
+| CT-09d | `SourceIsTheOriginalTypeBehindARelabel` | after `with({ type })`, the view reads the new `type` and the old `source` |
 | CT-10 | `AssigningToAViewFieldThrows` | `c.comment = "x"` throws instead of doing nothing |
 | CT-11 | `ConfigValuesComeBackAsData` | `get` returns a list, a number, `undefined` and `null` as documented |
 | CT-12 | `ContextReadsTheComposition` | `input`, `caretPos` and `segments` describe the composition |
@@ -128,7 +130,7 @@ this is where adding a name gets reviewed.
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
 | SL-03 | `Engine` has none of `applySchema`, `activeEngine`, `compose`, `create` |
 | SL-04 | `Context` has none of `composition`, `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
-| SL-05 | A view has no own keys, no enumerable surface; its prototype holds exactly the seven fields, `with`, `toJSON` and `constructor`; it is frozen; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
+| SL-05 | A view has no own keys, no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type` and `preedit`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
 | SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()` each throw |
 
 SL-01..SL-04 are `RimeModuleExportsTypes` and `UndocumentedNamesAreUnreachable`;

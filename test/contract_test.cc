@@ -196,7 +196,9 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
         import { Candidate, Segment } from "rime";
 
         const methods = ["toJSON", "with"];
-        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end"];
+        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end", "source"];
+        // A copy is data: provenance is not part of it.
+        const data = ["text", "comment", "preedit", "type", "quality", "start", "end"];
         const absent = ["toPhrase", "toSentence", "getGenuine", "getGenuineCandidates",
                         "append", "toShadowCandidate", "toUniquifiedCandidate",
                         "dynamicType"];
@@ -230,8 +232,11 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
                         const extra = absent.filter((name) => name in candidate);
                         if (extra.length) throw new Error(`view grew ${extra}`);
                         const keys = Object.keys(JSON.parse(JSON.stringify(candidate))).sort();
-                        if (keys.join() !== [...fields].sort().join()) {
+                        if (keys.join() !== [...data].sort().join()) {
                             throw new Error(`view fields are ${keys}`);
+                        }
+                        if (candidate.source !== candidate.type) {
+                            throw new Error(`source is ${candidate.source}`);
                         }
                         yield candidate.with({ comment: "checked" });
                     }
@@ -361,7 +366,7 @@ TEST_F(GearTest, WithRefusesFieldsItCannotOwn) {
                         message = error.message;
                     }
                     yield {
-                        text: message.includes("only text, comment, type")
+                        text: message.includes("only text, comment")
                             ? "rejected"
                             : message,
                     };
@@ -372,6 +377,53 @@ TEST_F(GearTest, WithRefusesFieldsItCannotOwn) {
     JsFilter filter(TicketFor("rejecting_filter"), host_);
     EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"rejected", "a"}));
+}
+
+TEST_F(GearTest, WithCanRelabelAndKeepsWhereItCameFrom) {
+    WriteModule("relabelling_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield candidate.with({ type: "hint" });
+                    }
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("relabelling_filter"), host_);
+    an<Translation> result =
+        RunFilter(engine_.get(), filter, ThreeCandidates());
+    for (const char* text : {"a", "b", "c"}) {
+        ASSERT_TRUE(result->Peek());
+        EXPECT_EQ(result->Peek()->text(), text);
+        // The candidate rime sees is relabelled, the way its own simplifier
+        // relabels, but the type it came from is still there.
+        EXPECT_EQ(result->Peek()->type(), "hint");
+        EXPECT_EQ(Candidate::GetGenuineCandidate(result->Peek())->type(),
+                  "abc");
+        result->Next();
+    }
+    EXPECT_FALSE(result->Peek());
+}
+
+TEST_F(GearTest, SourceIsTheOriginalTypeBehindARelabel) {
+    WriteModule("source_reader", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        const relabelled = candidate.with({ type: "completion" });
+                        yield {
+                            text: `${relabelled.type}/${relabelled.source}`,
+                        };
+                    }
+                },
+            };
+        })");
+    JsFilter filter(TicketFor("source_reader"), host_);
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
+              (std::vector<std::string>{"completion/abc", "completion/abc",
+                                        "completion/abc"}));
 }
 
 TEST_F(GearTest, AssigningToAViewFieldThrows) {

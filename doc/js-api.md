@@ -256,6 +256,18 @@ yield candidate.with({ comment: "old" });
 `quality` belong to the origin segment; passing one is an error rather than a
 silent detach from what the candidate learns into.
 
+`type` is the candidate's current kind, and it is what rime reads to decide
+behaviour (auto-selection, punctuation, completion), so a filter may set it the
+way rime's own `simplifier` does. `source` is the kind the candidate was
+produced with, before any relabel, and is read-only:
+
+```js
+candidate.with({ type: "hint" }).source === "table"   // if it began as one
+```
+
+`source` is a view property only. A candidate that crossed a serialisation
+boundary is a copy, and a copy has no provenance.
+
 A view lives as long as the call that produced it and, for a candidate read
 from a translation, as long as that translation. Using one later throws instead
 of reading freed state. Anything that crossed a serialisation boundary — a JSON
@@ -278,14 +290,15 @@ yield {
 };
 ```
 
-The seven fields, whether on a view or a plain object:
+The fields of a view, and of a plain object:
 
 ```js
 {
   text, comment, preedit,   // strings
   quality,                  // number, higher wins
-  type,                     // string; the kind
+  type,                     // string; the kind, and what rime acts on
   start, end,               // numbers; range in the input
+  source,                   // view only; the kind it was produced with
 }
 ```
 
