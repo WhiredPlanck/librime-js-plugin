@@ -1,0 +1,29 @@
+# librime-js
+
+> A librime plugin that adds `js_translator`, `js_filter`, `js_processor` and
+> `js_segmentor` components to RIME. Components are ES modules and receive
+> plain data, not librime objects. The script contract is API version 2.
+>
+> Repository: https://github.com/WhiredPlanck/librime-js-plugin
+
+The authoritative component contract is `doc/js-api.md`. The samples under
+`sample/js/` are complete, tested components and the best place to start.
+
+## Reference
+
+- [JavaScript component API](doc/js-api.md): loading, handlers, candidates, the `rime` module, `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
+- [Sample components](sample/README.md): what each sample demonstrates, the settings it reads, and a schema patch that enables all of them.
+- [Sample source](sample/js/): translators, filters, processors and segmentors, including ports of real schema components.
+
+## Porting and design
+
+- [Porting existing components](doc/porting.md): how 57 Lua components were judged, which 39 fit, the five pilots, and what the corpus could not express.
+- [Design notes](doc/design.md): why the API has this shape, the rules for exposing more, the rejected requests, and the accepted limitations.
+- [Contract tests](doc/contract-tests.md): the behaviour and surface tests, plus the mutations that make each fail.
+- [Windows ABI](doc/windows-abi.md): which librime symbols a Windows plugin cannot link, and the workarounds this plugin uses.
+
+## Optional
+
+- [Repository README](README.md): build, install and test the plugin.
+- [OpenCode skill](.opencode/skills/librime-js/SKILL.md): a compact workflow for writing or reviewing a component.
+- [Single-file layout](sample/rime.js): several components exported from one `rime.js`.

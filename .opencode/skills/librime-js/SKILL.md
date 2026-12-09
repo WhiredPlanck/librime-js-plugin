@@ -1,0 +1,249 @@
+---
+name: librime-js
+description: Write, review, or port a JavaScript component for the librime-js RIME plugin. Use when a schema needs a js_translator, js_filter, js_processor, or js_segmentor, or when porting a librime-lua component.
+---
+
+# Writing a librime-js component
+
+The full contract is `doc/js-api.md`. This page is the working checklist; the
+files in `sample/js/` are complete, tested examples of the same rules. Paths
+here are relative to the librime-js repository root, not to this skill
+directory.
+
+## 1. Choose the component type
+
+| Schema class | Handler | Use it to |
+| --- | --- | --- |
+| `js_translator` | `translate(input, segment)` | produce candidates |
+| `js_filter` | `filter(translation)`, optional `tagsMatch(segment)` | rewrite or reorder candidates |
+| `js_processor` | `process(key)` | handle a key or edit the composition |
+| `js_segmentor` | `segment(segmentation)` | mark a part of the input with tags |
+
+## 2. Put the file where the specifier points
+
+A schema names a component as `<class>@<specifier>`:
+
+```yaml
+patch:
+  engine/translators:
+    - js_translator@date_translator
+```
+
+- A bare name resolves under `<user data>/js/` and then `<shared data>/js/`,
+  trying `<name>`, `<name>.js` and `<name>/index.js`. If no file matches, it is
+  an export of `rime.js`.
+- `./date.js` and `sub/date` name a file directly.
+- A leading `*` from a Lua config is accepted and ignored.
+
+The **identity** is the name after removing `*`, `./`, `.js` and `/index`; a
+path outside the search root keeps only its file name. It is `name` in
+`create({ name })`, the prefix of the component's config keys, and the default
+candidate `type`.
+
+## 3. Export handlers
+
+Prefer a factory when the component has state:
+
+```js
+export function create({ engine, name }) {
+    const { context, schema } = engine;
+    const limit = schema.config.getInt(`${name}/limit`) ?? 10;
+
+    return {
+        *translate(input, segment) {
+            if (input !== "date") return;
+            yield { text: "2026-01-01", comment: "date" };
+        },
+        dispose() {
+            // optional; must be idempotent and must not throw
+        },
+    };
+}
+```
+
+A stateless component may export the handler directly. Missing handlers are not
+errors: a missing `translate` means no candidates, a missing `filter` passes the
+upstream through, a missing `process` means `"noop"`.
+
+Do not use `async` handlers or return a `Promise`: the host never awaits.
+
+## 4. Produce candidates
+
+A candidate a component creates is a string or a plain object:
+
+```js
+yield "拼";
+yield {
+    text: "拼",
+    comment: "pīn",         // optional
+    preedit: "pin",         // optional
+    quality: 100000,        // optional, higher sorts first
+    type: "completion",     // optional, defaults to the identity
+    // start and end are optional and default to the segment range
+};
+```
+
+A candidate that comes from rime is a **view**, not a copy:
+
+```js
+const { text, comment } = candidate;       // reads fine
+yield candidate.with({ comment: "old" });  // same identity, one field changed
+```
+
+- `with()` accepts `text`, `comment`, `type` and `preedit`.
+- `start`, `end` and `quality` cannot be changed; yield a new candidate instead.
+- `{ ...candidate }` is `{}` and fails when yielded. Use `with()`.
+- `type` is the current kind that rime acts on. `source` is the kind the
+  candidate was produced with; a copy has no `source`.
+- A view is valid for the call that produced it and, if it came from a
+  translation, as long as that translation. Storing it is an error.
+
+## 5. Handler shapes
+
+Translator: the return value is an iterable, consumed lazily. `undefined` or an
+empty result means "no candidates".
+
+Filter: the argument is the upstream translation. It replays what was already
+read, so lookahead and a second loop are safe. Yield upstream candidates
+unchanged to keep their identity and learning.
+
+```js
+export function create() {
+    return {
+        tagsMatch(segment) {
+            return segment.hasTag("abc");
+        },
+        *filter(translation) {
+            for (const candidate of translation) {
+                if (candidate.text.length > 1) yield candidate;
+            }
+        },
+    };
+}
+```
+
+Without `tagsMatch`, the schema's `<identity>/tags` list decides; with no list,
+the filter applies to every segment.
+
+Processor: return `"accepted"`, `"rejected"` or `"noop"`. `undefined` means
+`"noop"`; any other value is a logged error.
+
+```js
+export function create({ engine }) {
+    const { context } = engine;
+    return {
+        process(key) {
+            if (key.repr !== "F4") return "noop";
+            context.setOption("simplified", !context.getOption("simplified"));
+            return "accepted";
+        },
+    };
+}
+```
+
+Segmentor: return `undefined` for nothing, or `{ segments, stop }`. Each segment
+may set `start` (defaults to the current start), `end` and `tags`.
+
+## 6. Read config and context
+
+Config paths are under the identity, for example `date_translator/limit`:
+
+```js
+const config = engine.schema.config;
+const limit = config.getInt(`${name}/limit`) ?? 10;
+const bindings = config.get(`${name}/bindings`);   // array of maps
+const accept = config.getString(`${name}/bindings/@0/accept`);
+```
+
+- List entries are spelled `@0`; `get()` also accepts a bare `0`.
+- A list reads as an array and a map as an object, recursively.
+- Writing changes the loaded config in memory; there is no save.
+
+Context reads: `input`, `caretPos`, `confirmedPos`, `segments`, `segment`,
+`commitHistory`, `options`, `properties`, `getSelectedCandidate()`,
+`getPreedit()`, `getCommitText()`. `confirmedPos` is the end of the last
+selected or confirmed segment, which is where the accepted prefix ends.
+
+Context edits: `pushInput`, `popInput`, `deleteInput`, `clear`, `select`,
+`highlight`, `commit`, `setOption`, `setProperty`,
+`refreshNonConfirmedComposition`, `deleteCandidate`.
+`setCaretPos`, `setInput`, `abortComposition`, `reopenPreviousSegment` and the
+other reopen/clear-previous methods are processor-only; calling one elsewhere
+throws.
+
+`engine.commitText(text)` commits text directly; `context.commit()` commits the
+current selection.
+
+The current segment is `context.segment` (also the `segment` argument of a
+translator), and `context.segments` lists all of them. A segment has `start`,
+`end`, `status`, `selectedIndex`, `prompt`, `tags`, `hasTag`, `addTag`,
+`removeTag`, `setPrompt` and `setStatus`.
+
+`start`, `end` and `caretPos` are byte offsets into `input`; JavaScript string
+lengths are UTF-16 units.
+
+To keep a confirmed segment editable, set its status back to `selected`:
+
+```js
+context.segment.setStatus("selected");
+```
+
+`reopenPreviousSegment()` is not "undo the last confirmation"; it reopens the
+trailing zero-length segment for pending input.
+
+## 7. Compare keys the way rime does
+
+Schema keys are not always spelled canonically: `` ` `` comes back as `grave`.
+Parse both sides and compare numbers:
+
+```js
+import { parseKey, parseSequence } from "rime";
+
+const wanted = parseKey(binding.accept);
+if (wanted && key.keycode === wanted.keycode &&
+    key.modifier === wanted.modifier) { /* match */ }
+
+for (const one of parseSequence("{Up}a{Control+j}")) {
+    engine.processKey(one.repr);
+}
+```
+
+Keys sent with `engine.processKey()` re-enter the processor chain, including
+this component. Guard with a `sending` flag so a processor does not handle its
+own injected keys.
+
+## 8. Rules that are easy to get wrong
+
+- Module top-level state is shared by every schema and session in the process.
+  Put per-component state in the `create` closure.
+- A handler error is logged and the neutral result is used: no candidates, the
+  upstream passes through, `"noop"`, or the segmentation is unchanged. Do not
+  use `try/catch` to hide a typo.
+- `type` is a kind, not an identity. Use `source` to read the kind behind a
+  relabel.
+- A filter sees the previous filter's output, not the dictionary's. Order
+  filters in the schema accordingly.
+- Do not construct built-in components, open `Memory`/`UserDb`, or reach
+  librime symbols the plugin does not export; those are outside the contract.
+- Use `console.warn`/`console.error` for diagnostics; `console` writes to
+  rime's log, not stdout.
+- Check `rime.apiVersion` if a component depends on a newer contract.
+
+## 9. Verify
+
+- `node --check <file>` catches syntax errors.
+- Enable the component in a schema patch and run the plugin tests with
+  `ctest --test-dir build -R rime-js`.
+- On load, the log lists the handlers the component provides:
+  `js: 'date_translator' provides: translate`. If the list is empty, the export
+  shape is wrong.
+- A source that needs no engine can be exercised by importing it in Node only
+  if it does not import `rime`; otherwise use a sample test.
+
+## 10. Where to read more
+
+- `doc/js-api.md` — complete contract, including `Schema`, `Engine`, events and
+  lifetime.
+- `sample/README.md` — what each sample shows and the settings it reads.
+- `doc/porting.md` — how to judge an existing Lua component before porting it.
+- `doc/design.md` — why an API is missing and what to do instead.

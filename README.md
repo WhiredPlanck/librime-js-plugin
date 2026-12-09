@@ -52,6 +52,8 @@ named exports.
 | [`doc/design.md`](doc/design.md) | why the API has this shape, what it rejects, and what that costs |
 | [`doc/contract-tests.md`](doc/contract-tests.md) | the tests that lock the surface and behaviour, plus the mutations that break them |
 | [`doc/windows-abi.md`](doc/windows-abi.md) | which librime symbols a Windows plugin cannot link, and what this one does instead |
+| [`llms.txt`](llms.txt) | a compact index of these documents for LLM tools |
+| [`.opencode/skills/librime-js/SKILL.md`](.opencode/skills/librime-js/SKILL.md) | an OpenCode skill for writing or reviewing a component |
 
 Start with `doc/js-api.md`; read `doc/porting.md` before rewriting a Lua
 component, because the existing implementation may be working around a limit
