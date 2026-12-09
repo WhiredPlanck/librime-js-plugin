@@ -94,10 +94,13 @@ bool ExportString(JSContext* ctx,
                        JS_NewStringLen(ctx, text.data(), text.size()));
 }
 
-bool ExportParseKey(JSContext* ctx, JSModuleDef* module) {
-    JSValue function =
+bool ExportParseFunctions(JSContext* ctx, JSModuleDef* module) {
+    JSValue parse_key =
         JS_NewCFunction2(ctx, ParseKey, "parseKey", 1, JS_CFUNC_generic, 0);
-    return ExportValue(ctx, module, "parseKey", function);
+    JSValue parse_sequence = JS_NewCFunction2(
+        ctx, ParseSequence, "parseSequence", 1, JS_CFUNC_generic, 0);
+    return ExportValue(ctx, module, "parseKey", parse_key) &&
+           ExportValue(ctx, module, "parseSequence", parse_sequence);
 }
 
 bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
@@ -110,6 +113,29 @@ bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
                         deployer.shared_data_dir.string());
 }
 
+// One row per exported class: the name a script sees, the key it has in the
+// module-private class table, and how it is registered. The same table drives
+// registration, the table handed to InitRimeModule, and the export list, so the
+// three cannot drift apart.
+struct ClassExport {
+    const char* name;
+    const char* key;
+    JSClassID Classes::* id;
+    void (*register_class)(JSContext*, JSClassID*);
+};
+
+const ClassExport kClassExports[] = {
+    {"Context", "context", &Classes::context, RegisterContext},
+    {"Config", "config", &Classes::config, RegisterConfig},
+    {"Schema", "schema", &Classes::schema, RegisterSchema},
+    {"Engine", "engine", &Classes::engine, RegisterEngine},
+    {"Candidate", "candidate_view", &Classes::candidate_view,
+     RegisterCandidateView},
+    {"Segment", "segment_view", &Classes::segment_view, RegisterSegmentView},
+    {"Subscription", "subscription", &Classes::subscription,
+     RegisterSubscription},
+};
+
 int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     JSValue table = JS_GetModulePrivateValue(ctx, module);
     if (!JS_IsObject(table)) {
@@ -117,23 +143,11 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
         JS_ThrowInternalError(ctx, "rime module lost its class table");
         return -1;
     }
-    static const struct {
-        const char* export_name;
-        const char* key;
-    } kClassExports[] = {
-        {"Context", "context"},
-        {"Config", "config"},
-        {"Schema", "schema"},
-        {"Engine", "engine"},
-        {"Candidate", "candidate_view"},
-        {"Segment", "segment_view"},
-        {"Subscription", "subscription"},
-    };
     int status = 0;
     for (const auto& entry : kClassExports) {
         JSClassID class_id = 0;
         if (!ReadClassId(ctx, table, entry.key, &class_id) ||
-            !ExportConstructor(ctx, module, entry.export_name, class_id)) {
+            !ExportConstructor(ctx, module, entry.name, class_id)) {
             status = -1;
             break;
         }
@@ -142,7 +156,7 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     if (status == 0 && !ExportSettings(ctx, module)) {
         status = -1;
     }
-    if (status == 0 && !ExportParseKey(ctx, module)) {
+    if (status == 0 && !ExportParseFunctions(ctx, module)) {
         status = -1;
     }
     return status;
@@ -152,13 +166,9 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
 
 void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     Classes& classes = *out;
-    RegisterCandidateView(ctx, &classes.candidate_view);
-    RegisterSegmentView(ctx, &classes.segment_view);
-    RegisterSubscription(ctx, &classes.subscription);
-    RegisterContext(ctx, &classes.context);
-    RegisterConfig(ctx, &classes.config);
-    RegisterSchema(ctx, &classes.schema);
-    RegisterEngine(ctx, &classes.engine);
+    for (const auto& entry : kClassExports) {
+        entry.register_class(ctx, &(classes.*entry.id));
+    }
     RegisterTranslationIterable(ctx, iterator_atom, classes);
 
     JSModuleDef* module = JS_NewCModule(ctx, "rime", InitRimeModule);
@@ -167,26 +177,19 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     }
 
     Value table = NewObject(ctx);
-    SetProperty(ctx, table.get(), "context",
-                NewNumber(ctx, classes.context).get());
-    SetProperty(ctx, table.get(), "config",
-                NewNumber(ctx, classes.config).get());
-    SetProperty(ctx, table.get(), "schema",
-                NewNumber(ctx, classes.schema).get());
-    SetProperty(ctx, table.get(), "engine",
-                NewNumber(ctx, classes.engine).get());
-    SetProperty(ctx, table.get(), "candidate_view",
-                NewNumber(ctx, classes.candidate_view).get());
-    SetProperty(ctx, table.get(), "segment_view",
-                NewNumber(ctx, classes.segment_view).get());
-    SetProperty(ctx, table.get(), "subscription",
-                NewNumber(ctx, classes.subscription).get());
+    for (const auto& entry : kClassExports) {
+        SetProperty(ctx, table.get(), entry.key,
+                    NewNumber(ctx, classes.*entry.id).get());
+    }
     JS_SetModulePrivateValue(ctx, module, table.release());
 
-    for (const char* name :
-         {"Context", "Config", "Schema", "Engine", "Candidate", "Segment",
-          "Subscription", "apiVersion", "version", "userDataDir",
-          "sharedDataDir", "parseKey"}) {
+    for (const auto& entry : kClassExports) {
+        if (JS_AddModuleExport(ctx, module, entry.name) < 0) {
+            ThrowPending(ctx);
+        }
+    }
+    for (const char* name : {"apiVersion", "version", "userDataDir",
+                             "sharedDataDir", "parseKey", "parseSequence"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }

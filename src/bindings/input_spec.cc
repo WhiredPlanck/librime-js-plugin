@@ -8,14 +8,10 @@
 namespace rime {
 namespace js {
 
-Value SegmentationToValue(JSContext* ctx,
-                          const Classes& classes,
-                          Segmentation& segmentation,
-                          LeaseRef lease) {
-    Value object = NewObject(ctx);
-    SetProperty(ctx, object.get(), "input",
-                NewString(ctx, segmentation.input()).get());
-
+Value SegmentsToArray(JSContext* ctx,
+                      const Classes& classes,
+                      Segmentation& segmentation,
+                      LeaseRef lease) {
     Value segments = NewArray(ctx);
     for (size_t index = 0; index < segmentation.size(); ++index) {
         const SegmentAnchor anchor{&segmentation, index, nullptr};
@@ -23,7 +19,18 @@ Value SegmentationToValue(JSContext* ctx,
             ctx, segments.get(), static_cast<uint32_t>(index),
             SegmentToView(ctx, classes.segment_view, anchor, lease).get());
     }
-    SetProperty(ctx, object.get(), "segments", segments.get());
+    return segments;
+}
+
+Value SegmentationToValue(JSContext* ctx,
+                          const Classes& classes,
+                          Segmentation& segmentation,
+                          LeaseRef lease) {
+    Value object = NewObject(ctx);
+    SetProperty(ctx, object.get(), "input",
+                NewString(ctx, segmentation.input()).get());
+    SetProperty(ctx, object.get(), "segments",
+                SegmentsToArray(ctx, classes, segmentation, lease).get());
 
     if (!segmentation.empty()) {
         const SegmentAnchor anchor{&segmentation, segmentation.size() - 1,
@@ -81,6 +88,30 @@ JSValue ParseKey(JSContext* ctx,
             return JS_NULL;
         }
         return KeyEventToValue(ctx, key).release();
+    });
+}
+
+JSValue ParseSequence(JSContext* ctx,
+                      JSValueConst /*this_value*/,
+                      int argc,
+                      JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "parseSequence requires a sequence");
+        }
+        // Same parser rime uses for send_sequence, so braces, modifiers and
+        // named keys all follow the schema's syntax without a copy here.
+        KeySequence sequence;
+        if (!sequence.Parse(ToString(ctx, argv[0]))) {
+            return JS_NULL;
+        }
+        Value result = NewArray(ctx);
+        uint32_t index = 0;
+        for (const KeyEvent& key : sequence) {
+            SetElement(ctx, result.get(), index++,
+                       KeyEventToValue(ctx, key).get());
+        }
+        return result.release();
     });
 }
 

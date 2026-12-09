@@ -318,6 +318,9 @@ Two places change with the implementation:
 
 - `get(path)` returns a JS value, `undefined` when absent, `null` when present
   and empty; `set(path, value)` writes the same shapes.
+- A list reads as an array and a map as an object, recursively. A map is walked
+  through the C API's `config_begin_map`, because `ConfigMap::begin/end` are not
+  exported from a shared build.
 - Typed getters stay for compatibility.
 - No `getItem`/`setItem`/`getList`/`getMap`/`ConfigValue` handles: the tree is
   copied in and out, so a script cannot hold a reference across a reload.
@@ -334,7 +337,7 @@ Reads, all plain values or copies:
 
 | Member | Result |
 | --- | --- |
-| `input`, `caretPos` | string, number |
+| `input`, `caretPos`, `confirmedPos` | string, number, number |
 | `segments` | `SegmentInfo[]`, with `hasMenu` rather than a `Menu` |
 | `commitHistory` | `{ type, text }[]`, oldest first, at most 20 |
 | `options`, `properties` | read-only string-keyed objects |
@@ -483,6 +486,7 @@ not the runtime.
 | `apiVersion` | the plugin's own contract version; lets a test skip instead of fail |
 | `version` | librime's version string |
 | `userDataDir`, `sharedDataDir` | from the deployer |
+| `parseKey`, `parseSequence` | the key-name and key-sequence parsers rime already has |
 
 Nothing else. No factory functions that build a component by name, and no
 `Service`, `Session` or `Switcher`.

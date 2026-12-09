@@ -113,6 +113,21 @@ JSValue ReadCaretPos(JSContext* ctx,
     });
 }
 
+JSValue ReadConfirmedPos(JSContext* ctx,
+                         JSValueConst self,
+                         int /*argc*/,
+                         JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        // Exported on Segmentation, so this is rime's own rule: the end of the
+        // last segment the user has accepted, zero when there is none.
+        return NewNumber(
+                   ctx,
+                   static_cast<double>(
+                       Self(ctx, self)->composition().GetConfirmedPosition()))
+            .release();
+    });
+}
+
 JSValue ReadSegment(JSContext* ctx,
                     JSValueConst self,
                     int /*argc*/,
@@ -142,16 +157,10 @@ JSValue ReadSegments(JSContext* ctx,
                      JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
         Runtime* runtime = SelfState(ctx, self).runtime;
-        Segmentation& composition = Self(ctx, self)->composition();
-        Value result = NewArray(ctx);
-        for (size_t index = 0; index < composition.size(); ++index) {
-            const SegmentAnchor anchor{&composition, index, nullptr};
-            SetElement(ctx, result.get(), static_cast<uint32_t>(index),
-                       SegmentToView(ctx, Bindings(ctx).segment_view, anchor,
-                                     runtime->calls().FrameLease())
-                           .get());
-        }
-        return result.release();
+        return SegmentsToArray(ctx, Bindings(ctx),
+                               Self(ctx, self)->composition(),
+                               runtime->calls().FrameLease())
+            .release();
     });
 }
 
@@ -758,6 +767,7 @@ void RegisterContext(JSContext* ctx, JSClassID* class_id) {
     static const Getter kGetters[] = {
         {"input", ReadInput},
         {"caretPos", ReadCaretPos},
+        {"confirmedPos", ReadConfirmedPos},
         {"segment", ReadSegment},
         {"segments", ReadSegments},
         {"commitHistory", ReadCommitHistory},

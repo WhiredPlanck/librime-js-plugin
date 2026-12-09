@@ -65,7 +65,9 @@ Four components moved class on review. `is_in_user_dict` first looked like a
 compensation for a missing flag, but `type` already answers the question. Both
 `key_binder`s looked like they needed a new object, and needed a path fix and
 nothing else. `editor` and `sp_editor` looked blocked on a confirmed position,
-and need a writable segment status, which is also how the position is found.
+and need a writable segment status; the position itself is rime's exported
+`GetConfirmedPosition`.
+
 And the first pass counted nine host compensations per corpus by counting
 *files* that touched a missing capability; measured per registered component the
 real figure is seven. That correction is the point of doing this on
@@ -142,11 +144,13 @@ the composition is committed, a confirmed segment is put back to `selected` so
 rime's own editor still treats it as re-editable; the rest is schema-specific
 pinyin arithmetic. Emits a status change and input edits. Keeps the stroke
 property.
-*Needs:* `segments` with a writable `status`, which is also how the confirmed
-prefix is found (the `end` of the last segment at or past `selected`). Verified
-in `test/spec_test.cc`. `reopenPreviousSegment()` turned out to mean something
-else — reopening the trailing zero-length segment, not undoing a confirmation —
-and the doc now says so.
+*Needs:* `segments` with a writable `status`; the accepted prefix is also the
+exported `confirmedPos` getter (the `end` of the last segment at or past
+`selected`). The two general parts ship as `sample/js/confirmed_prefix.js`, with
+the pinyin arithmetic left out because it is scheme-specific; the pilot that
+came first is in `test/spec_test.cc`. `reopenPreviousSegment()` turned out to
+mean something else — reopening the trailing zero-length segment, not undoing a
+confirmation — and the doc now says so.
 
 **`key_binder`, both corpora (product, partly host compensation).**
 Observes the incoming key, the input, the schema's `key_binder/bindings` list,
@@ -156,11 +160,12 @@ actions are key sequences fed back to the engine and option changes that keep
 the highlighted candidate. Emits the engine's answer plus whatever the actions
 changed. Keeps the parsed bindings.
 *Needs:* `context` reads and writes, `setOption`, `refreshNonConfirmedComposition`,
-`highlight`, `engine.processKey`, `key_binder/bindings` read per entry, and
-`parseKey` for the `accept` string. Ships as `sample/js/key_binder.js` and is
-tested in `test/sample_test.cc`; the pilot that came first is in
-`test/spec_test.cc` and also found that v2 spelled a list index `0` where rime
-spells it `@0`, so only `get()` worked and the typed getters did not.
+`highlight`, `engine.processKey`, the `key_binder/bindings` list read as data,
+`parseKey` for the `accept` string, and `parseSequence` for `send_sequence`.
+Ships as `sample/js/key_binder.js` and is tested in `test/sample_test.cc`; the
+pilot that came first is in `test/spec_test.cc` and also found that v2 spelled a
+list index `0` where rime spells it `@0`, so only `get()` worked and the typed
+getters did not.
 *Not needed:* the stock `key_binder` can already bind a literal key to a
 sequence; what it cannot do is condition on the input. That condition is a
 processor's work, which is what both scripts already are.
@@ -186,8 +191,9 @@ component.
 **`editor` / `sp_editor` (sbsrf, product).**
 Observes the confirmed position, the input and key bindings. Decides whether to
 reopen a confirmed segment for a correction. Emits input edits.
-*Needs:* `confirmedPosition`, which is computable: the `end` of the last segment
-whose `status` is `selected` or later. A getter is convenient, not required.
+*Needs:* `context.confirmedPos`, the `end` of the last segment whose `status`
+is `selected` or later. It is rime's exported `GetConfirmedPosition`, so no
+arithmetic is needed.
 
 **`super_filter` (Wanxiang, product).**
 Observes each candidate's type and comment, and its "genuine" values. Decides
@@ -261,12 +267,15 @@ be answered explicitly.
 Five pilots now cover the component shapes that put pressure on the contract:
 a correction table, a promotion, hide-with-persistence, a schema key binding and
 a re-editable confirmed segment. Together they needed one path fix (a list index
-is spelled `@0`), one read (a candidate's `source` type) and one function
-(`parseKey`, so a schema's `accept` string can be compared without a copy of
-rime's key-name table). Nothing else. Two of the five — the key binding and the
-confirmed prefix — now ship as `sample/js/key_binder.js` and
-`sample/js/confirmed_prefix.js`; the other three are in `sample/js/` or
-`test/spec_test.cc`.
+is spelled `@0`), one read (a candidate's `source` type), one getter
+(`confirmedPos`, which is rime's exported `GetConfirmedPosition`), and two
+functions (`parseKey` and `parseSequence`, so a schema's `accept` and
+`send_sequence` can be read without copies of rime's key table and parser). The
+key binding also exposed a map that a shared rime does not export an iterator
+for, so `config.get()` reads maps through the C API instead. Two of the five —
+the key binding and the confirmed prefix — now ship as
+`sample/js/key_binder.js` and `sample/js/confirmed_prefix.js`; the other three
+are in `sample/js/` or `test/spec_test.cc`.
 
 Everything left needs one of: constructing a built-in component, dictionary
 learning, LevelDB, a reverse-lookup database, or `composition:spans()`. These are

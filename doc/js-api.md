@@ -474,6 +474,7 @@ from a script, because the host owns every instance. The module also exports
 | `version` | string | librime's version |
 | `userDataDir`, `sharedDataDir` | string | the directories rime is using |
 | `parseKey(text)` | `KeyInfo` or `null` | parses a key name the way rime does |
+| `parseSequence(text)` | `KeyInfo[]` or `null` | parses a key sequence the way rime does |
 
 `parseKey` is what a component compares an incoming key against when the key
 comes from a schema string, such as a `key_binder` `accept`. Rime owns the key
@@ -490,6 +491,14 @@ if (wanted && key.keycode === wanted.keycode &&
 schema wrote: the backtick comes back as `grave`. Compare the numbers, not the
 text.
 
+`parseSequence` reads the syntax a schema writes in `send_sequence`, so a
+component that forwards keys does not need its own parser:
+
+```js
+const keys = parseSequence("{Up}a{Control+j}");   // three KeyInfo objects
+for (const one of keys) engine.processKey(one.repr);
+```
+
 ### `Schema`
 
 | Member | Type |
@@ -504,7 +513,7 @@ text.
 
 | Method | Result |
 | --- | --- |
-| `get(path)` | the value as data: boolean, number, string, array, `null`, or `undefined` for an absent path |
+| `get(path)` | the value as data: boolean, number, string, array, object, `null`, or `undefined` for an absent path |
 | `set(path, value)` | boolean; writes a boolean, number, string, array, object or `null` |
 | `getBool(path)`, `getInt(path)`, `getDouble(path)`, `getString(path)` | value or `undefined` |
 | `getListSize(path)` | number |
@@ -513,8 +522,10 @@ text.
 
 Scalars are converted on the way out: `true` and `false` become booleans, a
 number stays a number, and anything else is a string — `"0012"` keeps its
-leading zeroes and stays a string. An empty value reads as `null`, and a list
-reads as an array, recursively.
+leading zeroes and stays a string. An empty value reads as `null`; a list reads
+as an array and a map as an object, recursively. A key name or sequence that is
+stored as a bare number therefore arrives as a number, so read a field with
+`getString` when its exact text matters.
 
 A list entry is named `@0`, `@1`, … as rime's own paths do, and rime's typed
 getters accept only that spelling. `get()` also takes a bare integer, which is
@@ -525,21 +536,17 @@ config.getString("key_binder/bindings/@0/accept");  // the canonical form
 config.get("key_binder/bindings/0/accept");         // the same entry
 ```
 
-`get()` cannot return a map as an object, because enumerating one needs a
-symbol a shared librime does not export. Read the keys a component knows one at
-a time:
+A list of maps reads in one call. This is the standard shape of
+`key_binder/bindings` and of the switch list:
 
 ```js
-const size = config.get("menu/page_size");
-const tags = config.get("my_filter/tags");           // array
-const count = config.getListSize("key_binder/bindings");
-const accept = config.getString(`key_binder/bindings/@${i}/accept`);
+const bindings = config.get("key_binder/bindings");   // an array of maps
+const accept = config.getString("key_binder/bindings/@0/accept");
 ```
 
-A list whose entries are maps therefore cannot be read in one call; reading
-`get("key_binder/bindings")` throws and says so. This is the standard shape of
-`key_binder/bindings` and of the switch list, so it comes up as soon as a
-component reads rime's own settings.
+Map entries are enumerated through rime's C API, which walks the same config
+tree inside librime; the C++ iterator is not exported from a shared build, so a
+direct walk would not link on Windows.
 
 Writes change the loaded config in memory. Writing it back to disk is not
 exposed: the deploy step that would make that meaningful belongs to rime, not
@@ -553,6 +560,7 @@ Properties, read on each access:
 | --- | --- |
 | `input` | string, the whole composition input |
 | `caretPos` | number |
+| `confirmedPos` | number, where the accepted prefix ends |
 | `segments` | array of segment views |
 | `segment` | the current or last segment view, or `null` |
 | `commitHistory` | array of `{ type, text }`, oldest first, at most 20 |
@@ -570,9 +578,10 @@ Methods that read:
 | `getOption(name)` | boolean |
 | `getProperty(name)` | string |
 
-`segments` is enough to find the confirmed prefix, which rime itself exposes
-only as a C++ method. The `end` of the last segment whose `status` is `selected`
-or `confirmed` is where the still-editable input begins:
+`confirmedPos` is where the still-editable input begins: the end of the last
+segment whose `status` is `selected` or `confirmed`, or `0` when there is none.
+It is rime's own `Segmentation::GetConfirmedPosition`, which a shared build
+exports, so the same number is available to `segments` readers:
 
 ```js
 let confirmed = 0;
@@ -581,6 +590,7 @@ for (const segment of context.segments) {
         confirmed = segment.end;
     }
 }
+// confirmed === context.confirmedPos
 ```
 
 The statuses are writable with `segment.setStatus(name)`, so a processor can put

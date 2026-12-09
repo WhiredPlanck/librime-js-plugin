@@ -482,6 +482,13 @@ TEST_F(GearTest, ConfigValuesComeBackAsData) {
     list->Append(New<ConfigValue>(2));
     ASSERT_TRUE(config->SetItem("shapes/list", list));
     ASSERT_TRUE(config->SetItem("shapes/number", New<ConfigValue>(7)));
+    auto nested = New<ConfigMap>();
+    nested->Set("enabled", New<ConfigValue>(true));
+    nested->Set("count", New<ConfigValue>(3));
+    auto map = New<ConfigMap>();
+    map->Set("nested", nested);
+    map->Set("items", list);
+    ASSERT_TRUE(config->SetItem("shapes/map", map));
 
     WriteModule("config_reader", R"(
         export function create({ engine }) {
@@ -489,12 +496,16 @@ TEST_F(GearTest, ConfigValuesComeBackAsData) {
             return {
                 *translate() {
                     const list = config.get("shapes/list");
+                    const map = config.get("shapes/map");
                     const ok =
                         Array.isArray(list) && list[0] === 1 && list[1] === 2 &&
                         config.get("shapes/text") === "plain" &&
                         config.get("shapes/number") === 7 &&
                         config.get("shapes/absent") === undefined &&
-                        config.get("shapes/empty") === null;
+                        config.get("shapes/empty") === null &&
+                        map.nested.enabled === true &&
+                        map.nested.count === 3 &&
+                        map.items[1] === 2;
                     yield { text: String(ok) };
                 },
             };
@@ -529,6 +540,39 @@ TEST_F(GearTest, ContextReadsTheComposition) {
               (std::vector<std::string>{"abc:3:0:3:3"}));
 }
 
+TEST_F(GearTest, ConfirmedPosEndsAtTheLastAcceptedSegment) {
+    Context* context = engine_->context();
+    context->set_input("abc");
+    Segment first(0, 1);
+    first.status = Segment::kSelected;
+    context->composition().push_back(first);
+    Segment second(1, 2);
+    second.status = Segment::kGuess;
+    context->composition().push_back(second);
+    Segment third(2, 3);
+    third.status = Segment::kConfirmed;
+    context->composition().push_back(third);
+
+    WriteModule("confirmed_pos_reader", R"(
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    yield { text: String(engine.context.confirmedPos) };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("confirmed_pos_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"3"}));
+
+    // A guess after the accepted prefix does not move it.
+    Segment tail(3, 4);
+    tail.status = Segment::kGuess;
+    context->composition().push_back(tail);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"3"}));
+}
+
 TEST_F(GearTest, ConfigPathsNameAListEntryTheWayRimeDoes) {
     Config* config = engine_->schema()->config();
     auto bindings = New<ConfigList>();
@@ -548,7 +592,8 @@ TEST_F(GearTest, ConfigPathsNameAListEntryTheWayRimeDoes) {
                             "Control+p" &&
                         config.get("shapes/bindings/@0/accept") ===
                             "Control+p" &&
-                        config.get("shapes/bindings/0/accept") === "Control+p";
+                        config.get("shapes/bindings/0/accept") === "Control+p" &&
+                        config.get("shapes/bindings/0").accept === "Control+p";
                     yield { text: String(ok) };
                 },
             };
@@ -580,6 +625,32 @@ TEST_F(GearTest, ParseKeyUsesRimeKeyNames) {
             };
         })");
     JsTranslator translator(TicketFor("key_name_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true"}));
+}
+
+TEST_F(GearTest, ParseSequenceUsesRimeSyntax) {
+    WriteModule("key_sequence_reader", R"(
+        import { parseSequence } from "rime";
+        export function create() {
+            return {
+                *translate() {
+                    const keys = parseSequence("ab{space}");
+                    const chord = parseSequence("{Control+j}");
+                    const named = parseSequence("{Up}{Home}");
+                    const ok =
+                        keys !== null && keys.length === 3 &&
+                        keys[0].repr === "a" && keys[2].keycode === 0x20 &&
+                        chord !== null && chord.length === 1 &&
+                        chord[0].ctrl === true && chord[0].repr === "Control+j" &&
+                        named !== null && named.length === 2 &&
+                        named[0].repr === "Up" && named[1].repr === "Home" &&
+                        parseSequence("{no such key}") === null;
+                    yield { text: String(ok) };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("key_sequence_reader"), host_);
     EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
               (std::vector<std::string>{"true"}));
 }

@@ -9,18 +9,6 @@ namespace rime {
 namespace js {
 namespace {
 
-size_t ReadSize(JSContext* ctx,
-                JSValueConst object,
-                const char* name,
-                size_t fallback) {
-    Value value = GetProperty(ctx, object, name);
-    if (JS_IsUndefined(value.get()) || JS_IsNull(value.get())) {
-        return fallback;
-    }
-    const int32_t number = ToInt32(ctx, value.get());
-    return number < 0 ? fallback : static_cast<size_t>(number);
-}
-
 void ReadTags(JSContext* ctx, JSValueConst spec, Segment* segment) {
     Value tags = GetProperty(ctx, spec, "tags");
     if (!JS_IsArray(tags.get())) {
@@ -54,9 +42,9 @@ void ApplySegments(JSContext* ctx,
         if (!JS_IsObject(spec.get())) {
             throw Exception("segment(): each segment must be an object", "");
         }
-        const size_t start = ReadSize(ctx, spec.get(), "start",
-                                      segmentation->GetCurrentStartPosition());
-        const size_t end = ReadSize(ctx, spec.get(), "end", start);
+        const size_t start = GetSizeProperty(
+            ctx, spec.get(), "start", segmentation->GetCurrentStartPosition());
+        const size_t end = GetSizeProperty(ctx, spec.get(), "end", start);
         if (end < start) {
             throw Exception("segment(): end must not come before start", "");
         }
@@ -108,8 +96,7 @@ bool JsSegmentor::Proceed(Segmentation* segmentation) {
         Value stop = GetProperty(ctx, result.get(), "stop");
         return JS_IsUndefined(stop.get()) || !ToBool(ctx, stop.get());
     } catch (const std::exception& error) {
-        LOG(ERROR) << "js: segmentor '" << identity()
-                   << "' failed: " << error.what() << ErrorStack(error);
+        ReportFailure("segmentor", error);
         return true;
     }
 }

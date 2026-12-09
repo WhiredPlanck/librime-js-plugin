@@ -30,14 +30,16 @@ The last eight are ports of components from existing schemas, kept close to the
 originals; each file opens by naming the project it came from. They also show
 how a real component reads its own settings:
 
-- `key_binder` reads `key_binder/bindings`, a list of maps read one entry at a
-  time, and `key_binder/tags`, which defaults to `["abc"]`. Each binding is
+- `key_binder` reads `key_binder/bindings`, a list of maps read as data, and
+  `key_binder/tags`, which defaults to `["abc"]`. Each binding is
   `{ accept, match, send_sequence }`, with `match` optional and
-  `{option:name=toggle}` allowed anywhere in the sequence.
+  `{option:name=toggle}` allowed anywhere in the sequence. `send_sequence` is
+  parsed with `parseSequence`, so it follows rime's own key syntax.
 - `confirmed_prefix` reads `confirmed_prefix/option`, a switch it acts only
   while on, and `confirmed_prefix/digits`, whether a digit counts as a key that
-  finishes the composition. It exports `confirmedPrefix(context)` for a scheme
-  that needs the accepted prefix to do its own arithmetic.
+  finishes the composition. It exports `confirmedPrefix(context)`, which is
+  `context.confirmedPos`, for a scheme that wants the accepted prefix to do its
+  own arithmetic.
 - `postpone` acts only while the `postpone` switch is on and the caret is at
   the end of the input.
 - `radicals` reads `<user data>/lua/sbxlm/radicals.txt` and the tags in

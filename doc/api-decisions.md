@@ -79,13 +79,36 @@ fails for every key whose schema spelling is not rime's canonical one (the
 backtick is written `\``, and comes back as `grave`). Alternative: tell authors
 to write canonical names. Cost: one function; no state, no lifetime.
 
+**`parseSequence(text)` is exported** — the same `key_binder` reads
+`send_sequence`, whose syntax is rime's `KeySequence`: bare characters, braced
+names, modifiers. Re-implementing it in a script is a copy of the parser, and
+the first port got multi-character names wrong by sending their letters.
+Alternative: parse `{...}` in JavaScript and call `parseKey` on each name; that
+is the parser again, with its escaping and modifier rules. Cost: one function
+over an exported `KeySequence`.
+
+**`config.get()` reads a map** — `key_binder/bindings` and the switch list are
+lists of maps, and a component reads their fields. `ConfigMap::begin()`/`end()`
+are not exported from a shared rime, but the C API's `config_begin_map()` walks
+the same tree inside `rime.dll`, so a map can be returned as an object without
+an unexported symbol. Alternative: keep reading every field by path, which
+works but makes a component repeat rime's path syntax and cannot see a key it
+does not already know. Cost: a map is materialised when read, which is what an
+array already does.
+
+**The accepted prefix is a getter** — `Segmentation::GetConfirmedPosition()` is
+exported and is exactly the number the editors need: the end of the last
+segment at or past `selected`. Alternative: compute it over `segments` in the
+script, which was the first recipe and is still correct. Cost: one getter; the
+loop and the getter cannot disagree because the getter is the same function.
+
 **List entries are named `@0` in a config path** — that is rime's own spelling,
-and its typed getters accept only that, so `getListSize` plus `getString` can
-walk `key_binder/bindings` one field at a time. `get()` also takes a bare
-integer, because that is what someone reading a JavaScript array writes.
-Alternative: a bare index everywhere. Cost: none; the two spellings name the
-same node, and the divergence this replaced (v2 spelled it `0`, rime spelled it
-`@0`) meant a port read the list with one API and then failed with the other.
+and its typed getters accept only that, so `getString` can name a field in a
+list of maps. `get()` also takes a bare integer, because that is what someone
+reading a JavaScript array writes. Alternative: a bare index everywhere. Cost:
+none; the two spellings name the same node, and the divergence this replaced
+(v2 spelled it `0`, rime spelled it `@0`) meant a port read the list with one
+API and then failed with the other.
 
 ## Rejected, with the reason
 
@@ -109,11 +132,6 @@ These cannot be expressed, and each has a way to live with it.
 component that needs the pinyin scrapes the comment (`［gei yu］`) the way
 `corrector` does, with `translator/spelling_hints` providing it. Fragile if the
 mode changes, and the alternative is exposing dictionary entries.
-
-**Confirmed position.** `GetConfirmedPosition` is exported, but it is also four
-lines of arithmetic over `segments`: the `end` of the last segment whose
-`status` is `selected`, `confirmed`; zero if there is none. Computed in a script
-rather than added as a getter; `test/spec_test.cc` uses the recipe.
 
 **Undoing a confirmation.** There is no "unconfirm" call, and
 `reopenPreviousSegment()` is not one: it reopens the trailing zero-length segment

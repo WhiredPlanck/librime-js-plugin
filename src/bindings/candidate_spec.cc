@@ -17,18 +17,6 @@ std::string OptionalString(JSContext* ctx,
     return ToString(ctx, value.get());
 }
 
-size_t OptionalSize(JSContext* ctx,
-                    JSValueConst object,
-                    const char* name,
-                    size_t fallback) {
-    Value value = GetProperty(ctx, object, name);
-    if (JS_IsUndefined(value.get()) || JS_IsNull(value.get())) {
-        return fallback;
-    }
-    const int64_t number = ToInt32(ctx, value.get());
-    return number < 0 ? fallback : static_cast<size_t>(number);
-}
-
 double OptionalNumber(JSContext* ctx,
                       JSValueConst object,
                       const char* name,
@@ -86,8 +74,8 @@ an<Candidate> CandidateFromValue(JSContext* ctx,
     const std::string type = OptionalString(ctx, value, "type");
     auto candidate = New<SimpleCandidate>(
         type.empty() ? defaults.type : type,
-        OptionalSize(ctx, value, "start", defaults.start),
-        OptionalSize(ctx, value, "end", defaults.end),
+        GetSizeProperty(ctx, value, "start", defaults.start),
+        GetSizeProperty(ctx, value, "end", defaults.end),
         ToString(ctx, text.get()), OptionalString(ctx, value, "comment"),
         OptionalString(ctx, value, "preedit"));
     candidate->set_quality(OptionalNumber(ctx, value, "quality", 0.0));

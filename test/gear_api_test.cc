@@ -125,6 +125,7 @@ TEST_F(GearTest, EveryContextMemberHasTheDocumentedType) {
                         // Reads on a fresh composition.
                         ["context.input", () => context.input, "string"],
                         ["context.caretPos", () => context.caretPos, "number"],
+                        ["context.confirmedPos", () => context.confirmedPos, "number"],
                         ["context.segments", () => context.segments, "object"],
                         ["context.segment", () => context.segment, "object"],
                         ["context.commitHistory", () => context.commitHistory, "object"],
@@ -194,11 +195,10 @@ TEST_F(GearTest, EveryContextMemberHasTheDocumentedType) {
                             failures.push(`${path} read back as ${actual}`);
                         }
                     }
-                    // A map cannot be read whole: the ABI cannot enumerate
-                    // one, so it is read entry by entry.
-                    const nested = config.get("smoke/nested/a");
-                    if (!Array.isArray(nested) || nested[0] !== 1 ||
-                        nested[1] !== "two") {
+                    // A nested map comes back as an object, recursively.
+                    const nested = config.get("smoke/nested");
+                    if (!nested || nested.a?.[0] !== 1 ||
+                        nested.a?.[1] !== "two") {
                         failures.push("config.set stored a nested value it cannot read back");
                     }
 
@@ -319,8 +319,8 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
 
         const exported = [
             "Candidate", "Config", "Context", "Engine", "Schema", "Segment",
-            "Subscription", "apiVersion", "parseKey", "sharedDataDir",
-            "userDataDir", "version",
+            "Subscription", "apiVersion", "parseKey", "parseSequence",
+            "sharedDataDir", "userDataDir", "version",
         ];
 
         function complain(where, names) {

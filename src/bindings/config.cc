@@ -1,9 +1,12 @@
 #include "bindings/rime_module.h"
 
 #include <rime/config.h>
+#include <rime_api.h>
 
 #include <cmath>
 #include <cstdlib>
+#include <string>
+#include <vector>
 
 #include "bindings/handle.h"
 #include "lib/js/class.h"
@@ -82,58 +85,115 @@ JSValue ScalarToValue(JSContext* ctx, const std::string& text) {
     return NewString(ctx, text).release();
 }
 
+// A node found by path, together with the path rime itself would write for it:
+// list entries spelled "@0" rather than "0". The canonical path is needed to
+// read a map, because enumeration goes through rime's own walker.
+struct Located {
+    an<ConfigItem> item;
+    std::string path;
+};
+
 // Config keeps its tree behind a protected accessor, but the public conversion
 // on ConfigItemRef is inline and reaches it through the vtable, so no
 // unexported symbol is involved. Node lookup then uses Get() and GetAt(), both
 // of which a shared rime exports.
-an<ConfigItem> Lookup(const Config& config, const std::string& path) {
+Located Lookup(const Config& config, const std::string& path) {
     an<ConfigItem> item = static_cast<const ConfigItemRef&>(config);
+    std::string canonical;
     if (path.empty()) {
-        return item;
+        return {item, canonical};
     }
     size_t at = 0;
     while (item) {
+        const size_t slash = path.find('/', at);
+        std::string key =
+            path.substr(at, slash == std::string::npos ? slash : slash - at);
         if (item->type() == ConfigItem::kMap) {
-            const size_t slash = path.find('/', at);
-            item = As<ConfigMap>(item)->Get(path.substr(
-                at, slash == std::string::npos ? slash : slash - at));
-            if (slash == std::string::npos) {
-                return item;
-            }
-            at = slash + 1;
+            item = As<ConfigMap>(item)->Get(key);
         } else if (item->type() == ConfigItem::kList) {
-            const size_t slash = path.find('/', at);
-            const std::string key = path.substr(
-                at, slash == std::string::npos ? slash : slash - at);
             size_t index = 0;
             if (!ListIndex(key, &index)) {
-                return nullptr;
+                return {};
             }
             item = As<ConfigList>(item)->GetAt(index);
-            if (slash == std::string::npos) {
-                return item;
-            }
-            at = slash + 1;
+            key = "@" + std::to_string(index);
         } else {
-            return nullptr;
+            return {};
         }
+        if (!item) {
+            return {};
+        }
+        if (!canonical.empty()) {
+            canonical += '/';
+        }
+        canonical += key;
+        if (slash == std::string::npos) {
+            return {item, canonical};
+        }
+        at = slash + 1;
     }
-    return nullptr;
+    return {};
 }
 
-Value ItemToValue(JSContext* ctx, const an<ConfigItem>& item);
+Value ItemToValue(JSContext* ctx,
+                  Config* root,
+                  const std::string& path,
+                  const an<ConfigItem>& item);
 
-Value ListToValue(JSContext* ctx, const an<ConfigList>& list) {
+std::string ChildPath(const std::string& path, const std::string& key) {
+    return path.empty() ? key : path + "/" + key;
+}
+
+Value ListToValue(JSContext* ctx,
+                  Config* root,
+                  const std::string& path,
+                  const an<ConfigList>& list) {
     Value array = NewArray(ctx);
     for (size_t index = 0; index < list->size(); ++index) {
-        Value element = ItemToValue(ctx, list->GetAt(index));
+        Value element =
+            ItemToValue(ctx, root, ChildPath(path, "@" + std::to_string(index)),
+                        list->GetAt(index));
         SetElement(ctx, array.get(), static_cast<uint32_t>(index),
                    element.get());
     }
     return array;
 }
 
-Value ItemToValue(JSContext* ctx, const an<ConfigItem>& item) {
+// A map cannot be walked through the C++ API: ConfigMap::begin()/end() are not
+// exported from a shared rime. The C API's config_begin_map() does the same
+// walk inside rime, so reading a map needs no unexported symbol. Keys are
+// collected before any value is converted, which closes the iterator even when
+// a conversion throws.
+Value MapToValue(JSContext* ctx,
+                 Config* root,
+                 const std::string& path,
+                 const an<ConfigMap>& map) {
+    RimeConfig handle = {};
+    handle.ptr = root;
+    const RimeApi* api = rime_get_api();
+    RimeConfigIterator iterator = {};
+    if (!api->config_begin_map(&iterator, &handle, path.c_str())) {
+        throw Exception{"cannot read the map at '" + path + "'", ""};
+    }
+    std::vector<std::string> keys;
+    while (api->config_next(&iterator)) {
+        keys.emplace_back(iterator.key);
+    }
+    api->config_end(&iterator);
+
+    Value object = NewObject(ctx);
+    for (const std::string& key : keys) {
+        Value value =
+            ItemToValue(ctx, root, ChildPath(path, key), map->Get(key));
+        SetProperty(ctx, object.get(), key.c_str(), value.get());
+    }
+    return object;
+}
+
+Value ItemToValue(JSContext* ctx,
+                  Config* root,
+                  const std::string& path,
+                  const an<ConfigItem>& item) {
     if (!item) {
         return Value(ctx, JS_UNDEFINED);
     }
@@ -146,13 +206,9 @@ Value ItemToValue(JSContext* ctx, const an<ConfigItem>& item) {
             }
             return Value(ctx, ScalarToValue(ctx, As<ConfigValue>(item)->str()));
         case ConfigItem::kList:
-            return ListToValue(ctx, As<ConfigList>(item));
+            return ListToValue(ctx, root, path, As<ConfigList>(item));
         case ConfigItem::kMap:
-            // Enumerating a map needs ConfigMap::begin(), which rime does not
-            // export from a shared library. Its entries are still reachable by
-            // path, so a script reads them one at a time instead.
-            throw Exception{
-                "config.get() cannot read a map; read its entries by path", ""};
+            return MapToValue(ctx, root, path, As<ConfigMap>(item));
     }
     return Value(ctx, JS_UNDEFINED);
 }
@@ -288,8 +344,9 @@ JSValue Get(JSContext* ctx,
         if (argc < 1) {
             return JS_ThrowTypeError(ctx, "get requires a path");
         }
-        return ItemToValue(ctx, Lookup(*Self(ctx, self), PathArg(ctx, argv[0])))
-            .release();
+        Config* config = Self(ctx, self);
+        const Located located = Lookup(*config, PathArg(ctx, argv[0]));
+        return ItemToValue(ctx, config, located.path, located.item).release();
     });
 }
 
@@ -369,10 +426,10 @@ JSValue IsMap(JSContext* ctx,
     });
 }
 
-// The four setters below build the ConfigValue and write it through SetItem
-// instead of calling Config::SetBool, SetDouble or SetString. Those forward to
-// SetItem as well, but are not exported from a shared librime, so a plugin
-// that links against rime.lib would not find them on Windows.
+// The four setters build the ConfigValue and write it through SetItem. The
+// typed Config::SetBool and SetDouble are not exported from a shared rime, and
+// SetString is exported only for its const char* overload, so SetItem is the
+// one path that links on Windows while keeping the value's type.
 JSValue SetBool(JSContext* ctx,
                 JSValueConst self,
                 int argc,

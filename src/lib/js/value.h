@@ -2,6 +2,7 @@
 
 #include <quickjs.h>
 
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -111,6 +112,12 @@ Value NewBool(JSContext* ctx, bool value);
 Value GetProperty(JSContext* ctx, JSValueConst object, const char* name);
 Value GetProperty(JSContext* ctx, JSValueConst object, JSAtom name);
 Value GetElement(JSContext* ctx, JSValueConst object, uint32_t index);
+// Reads an optional non-negative integer property. Absent, null or a negative
+// number yields `fallback`.
+size_t GetSizeProperty(JSContext* ctx,
+                       JSValueConst object,
+                       const char* name,
+                       size_t fallback);
 void SetProperty(JSContext* ctx,
                  JSValueConst object,
                  const char* name,

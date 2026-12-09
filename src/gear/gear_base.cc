@@ -232,5 +232,11 @@ CallStack::KeepFunction GearBase::Keeper() const {
     };
 }
 
+void GearBase::ReportFailure(const char* role,
+                             const std::exception& error) const {
+    LOG(ERROR) << "js: " << role << " '" << identity_
+               << "' failed: " << error.what() << ErrorStack(error);
+}
+
 }  // namespace js
 }  // namespace rime

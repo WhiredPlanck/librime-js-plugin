@@ -3,6 +3,7 @@
 #include <rime/common.h>
 #include <rime/ticket.h>
 
+#include <exception>
 #include <memory>
 #include <string>
 #include <vector>
@@ -52,6 +53,10 @@ protected:
     // Calls handlers[name]. The caller holds Runtime::Access. An empty value
     // means the handler is absent.
     Value CallHandler(const char* name, int argc, JSValueConst* argv);
+
+    // Logs a handler failure with the component that produced it. The role is
+    // the gear's name in the message ("processor", "filter", ...).
+    void ReportFailure(const char* role, const std::exception& error) const;
 
     // The identity derived from the ticket's specifier, which names the config
     // section and defaults each candidate's type.

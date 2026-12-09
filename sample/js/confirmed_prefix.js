@@ -11,7 +11,9 @@
 // The sample is the two parts that are general:
 //
 //   - `confirmedPrefix(context)`: the end of the last accepted segment, which
-//     rime does not expose as a getter. Anything scheme-specific starts here.
+//     is where rime's own `Segmentation::GetConfirmedPosition` puts it. It is
+//     exported as `context.confirmedPos`; the wrapper stays for a scheme that
+//     already calls the name.
 //   - the handler: on a key that would finish the composition, step every
 //     `confirmed` segment back to `selected` and let the key carry on.
 //
@@ -31,14 +33,7 @@ const COMMIT_KEYS = ["space", "Return"];
 // it is `selected` (chosen but still editable) or `confirmed` (taken as part of
 // the sentence), and the prefix is the end of the last one.
 export function confirmedPrefix(context) {
-    const accepted = (status) => status === "selected" || status === "confirmed";
-    let prefix = 0;
-    for (const segment of context.segments) {
-        if (accepted(segment.status)) {
-            prefix = segment.end;
-        }
-    }
-    return prefix;
+    return context.confirmedPos;
 }
 
 export function create({ engine }) {
@@ -58,7 +53,7 @@ export function create({ engine }) {
         process(key) {
             if (!finishing(key)) return "noop";
             if (option && !context.getOption(option)) return "noop";
-            if (confirmedPrefix(context) === 0) return "noop";
+            if (context.confirmedPos === 0) return "noop";
 
             // A confirmed segment is one rime will neither learn nor reopen, so
             // step it back. The key is not consumed: the editor after this

@@ -179,6 +179,9 @@ builds are merged. The plugin avoids the gaps rather than depending on them:
 - writes config values through the exported `SetItem`, building a
   `ConfigValue`, instead of the unexported setters;
 - walks `ConfigList` by index instead of range-for;
+- enumerates a `ConfigMap` through the exported `rime_api` iterator
+  (`config_begin_map`/`config_next`/`config_end`), which does the walk inside
+  `rime.dll`, instead of `ConfigMap::begin/end`;
 - sets up modules in tests through the `rime_api` C API instead of
   `ModuleManager`.
 

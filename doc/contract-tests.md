@@ -69,11 +69,13 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 | CT-09c | `WithCanRelabelAndKeepsWhereItCameFrom` | `with({ type })` relabels the candidate rime sees, and `GetGenuineCandidate` still reports the original type |
 | CT-09d | `SourceIsTheOriginalTypeBehindARelabel` | after `with({ type })`, the view reads the new `type` and the old `source` |
 | CT-10 | `AssigningToAViewFieldThrows` | `c.comment = "x"` throws instead of doing nothing |
-| CT-11 | `ConfigValuesComeBackAsData` | `get` returns a list, a number, `undefined` and `null` as documented |
+| CT-11 | `ConfigValuesComeBackAsData` | `get` returns a list, a map, a number, `undefined` and `null` as documented, recursively |
 | CT-12 | `ContextReadsTheComposition` | `input`, `caretPos` and `segments` describe the composition |
 | CT-12b | `CommitHistoryIsACopy` | a key press reaches `commitHistory`, and writing to the copy changes nothing |
+| CT-12c | `ConfirmedPosEndsAtTheLastAcceptedSegment` | `confirmedPos` is the end of the last selected/confirmed segment and ignores what follows |
 | CT-13 | `HandleKeptPastTheComponentIsRefused` | a handle used after its component died fails with a defined error |
 | CT-13c | `ParseKeyUsesRimeKeyNames` | `parseKey("`")` and `parseKey("grave")` agree, `space` is 0x20, a chord reports `ctrl`, and garbage is `null` |
+| CT-13d | `ParseSequenceUsesRimeSyntax` | `parseSequence` expands bare characters, braced names and chords, and rejects a bad name |
 | CT-13b | `ConfigPathsNameAListEntryTheWayRimeDoes` | `key_binder/bindings/@0/accept` reads through both `getString` and `get`, and a bare `0` reads through `get` |
 | CT-14 | `EveryContextMemberHasTheDocumentedType` | every documented read, action and config member exists and returns its documented type |
 | CT-14b | `ProcessorOnlyMembersAreGated`, `ProcessorReachesEveryGatedMember` | the same member throws from a translator and runs from a processor |
@@ -95,9 +97,9 @@ Notes:
   spread yielding `{}` are the same fact; `with()` must return a view, not a
   spec, or the candidate is rebuilt and learning lost.
 - **CT-11** needs setup written from C++ (`SetItem` with a `ConfigList` and a
-  `ConfigValue`), because the fixture's schema config starts empty. `get()`
-  cannot return a map: `ConfigMap::begin/end` are not exported, so map entries
-  are read by path.
+  `ConfigValue`), because the fixture's schema config starts empty. A map is
+  read through the C API, because the C++ iterator is not exported from a
+  shared rime, and the test reads a nested map to pin that path.
 - **CT-12b** pushes a record through `Engine::ProcessKey` rather than through
   `CommitHistory::Push`, which is not exported. The engine does it internally,
   so the test still runs on Windows and over `rime.lib`.
@@ -128,7 +130,7 @@ this is where adding a name gets reviewed.
 
 | ID | Assertion |
 | --- | --- |
-| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Subscription`, `apiVersion`, `version`, `userDataDir`, `sharedDataDir` |
+| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Subscription`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir` |
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
 | SL-03 | `Engine` has none of `applySchema`, `activeEngine`, `compose`, `create` |
 | SL-04 | `Context` has none of `composition`, `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
@@ -164,6 +166,9 @@ tests landed; the last two when the surface was locked.
 | CT-17 | keep subscriptions alive after the component is destroyed |
 | CT-17b | let a callback's exception propagate out of the signal |
 | CT-17c | refuse `on()` once the handler has returned |
+| CT-11 | make `ItemToValue` throw for a map, or convert only its first level |
+| CT-12c | return the last segment's end whatever its status |
+| CT-13d | split a sequence on `{`/`}` in the plugin instead of asking rime |
 | SL-02 | add `saveToFile` to `Config` |
 | SL-05 | make the prototype fields enumerable, or drop the freeze |
 

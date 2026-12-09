@@ -50,8 +50,7 @@ an<Translation> JsTranslator::Query(const string& input,
         }
         return translation;
     } catch (const std::exception& error) {
-        LOG(ERROR) << "js: translator '" << identity()
-                   << "' failed: " << error.what() << ErrorStack(error);
+        ReportFailure("translator", error);
         return nullptr;
     }
 }

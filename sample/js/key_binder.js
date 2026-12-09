@@ -21,15 +21,26 @@
 // A key sent from here re-enters the engine's processor chain, this component
 // included, so presses it sends are ignored until the sequence is finished.
 
-import { parseKey } from "rime";
+import { parseKey, parseSequence } from "rime";
 
 const OPTION = /^option:\s*([\w.]+)\s*=\s*(\w+)$/;
 
-// A key sequence is bare characters and {braced names}, as rime writes it.
-// An {option:...} block is taken out here, before the rest is sent as keys.
-function parseSequence(text) {
+// A send_sequence is keys with {option:...} actions in between. The keys follow
+// rime's own syntax, so rime parses them; only the option blocks are this
+// component's extension.
+function readSequence(text) {
     const actions = [];
     let keys = "";
+
+    function flushKeys() {
+        if (!keys) return true;
+        const parsed = parseSequence(keys);
+        if (parsed === null) return false;
+        if (parsed.length) actions.push({ keys: parsed });
+        keys = "";
+        return true;
+    }
+
     for (let at = 0; at < text.length; at += 1) {
         if (text[at] !== "{") {
             keys += text[at];
@@ -45,32 +56,34 @@ function parseSequence(text) {
                 : option[2] === "false" ? false
                 : option[2] === "toggle" ? "toggle"
                 : undefined;
-            if (value === undefined) return null;
-            if (keys) actions.push({ keys });
-            keys = "";
+            if (value === undefined || !flushKeys()) return null;
             actions.push({ option: option[1], value });
         } else {
-            keys += inner;
+            keys += `{${inner}}`;
         }
     }
-    if (keys) actions.push({ keys });
-    return actions;
+    return flushKeys() ? actions : null;
 }
 
-// Every entry is a map, and a map cannot be read in one call, so read the
-// fields this component uses by path.
+// Config scalars come back as numbers or booleans when they look like one; a
+// key name or sequence is text either way.
+function asText(value) {
+    return value === undefined || value === null ? "" : String(value);
+}
+
 function readBindings(config) {
+    const entries = config.get("key_binder/bindings");
     const bindings = [];
-    const count = config.getListSize("key_binder/bindings");
-    for (let at = 0; at < count; at += 1) {
-        const path = `key_binder/bindings/@${at}`;
-        const sequence = config.getString(`${path}/send_sequence`);
+    if (!Array.isArray(entries)) return bindings;
+    for (const entry of entries) {
+        if (!entry || typeof entry !== "object") continue;
+        const sequence = asText(entry.send_sequence);
         if (!sequence) continue;
-        const actions = parseSequence(sequence);
+        const actions = readSequence(sequence);
         if (!actions) continue;
-        const accept = config.getString(`${path}/accept`);
+        const accept = asText(entry.accept);
         const key = accept ? parseKey(accept) : null;
-        const match = config.getString(`${path}/match`);
+        const match = asText(entry.match);
         let pattern = null;
         if (match) {
             try {
@@ -134,8 +147,8 @@ export function create({ engine }) {
                 try {
                     for (const action of binding.actions) {
                         if (action.keys !== undefined) {
-                            for (const piece of action.keys) {
-                                engine.processKey(piece);
+                            for (const one of action.keys) {
+                                engine.processKey(one.repr);
                             }
                         } else {
                             setOption(action.option, action.value);

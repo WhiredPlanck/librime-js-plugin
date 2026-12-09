@@ -357,6 +357,11 @@ TEST_F(SampleTest, KeyBinder) {
     chained->Set("accept", New<ConfigValue>("b"));
     chained->Set("send_sequence", New<ConfigValue>("{c}"));
     bindings->Append(chained);
+    // A named key in a sequence is one key, not its letters.
+    auto spacers = New<ConfigMap>();
+    spacers->Set("accept", New<ConfigValue>("Control+s"));
+    spacers->Set("send_sequence", New<ConfigValue>("{space}"));
+    bindings->Append(spacers);
 
     // A schema-driven component is loaded by the process-wide host, whose
     // search path is the user's js directory, so put the shipped sample there
@@ -423,6 +428,11 @@ TEST_F(SampleTest, KeyBinder) {
         << context->commit_history().repr();
     EXPECT_TRUE(engine_->ProcessKey(KeyEvent("b")));
     EXPECT_EQ(context->commit_history().latest_text(), "c");
+
+    // "{space}" is the space key. Sending its letters instead would leave "e"
+    // in the history.
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+s")));
+    EXPECT_EQ(context->commit_history().latest_text(), " ");
 
     // The option binding flips the switch, once per press. Rebuilding the menu
     // drops the segment, and this harness has no segmentor to make another, so

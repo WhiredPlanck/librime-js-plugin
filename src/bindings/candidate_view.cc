@@ -5,6 +5,7 @@
 
 #include <rime/candidate.h>
 
+#include "bindings/candidate_spec.h"
 #include "bindings/rime_module.h"
 #include "lib/js/class.h"
 
@@ -137,31 +138,13 @@ JSValue End(JSContext* ctx,
     });
 }
 
-void SetFields(JSContext* ctx,
-               JSValueConst object,
-               const an<Candidate>& candidate) {
-    SetProperty(ctx, object, "text", NewString(ctx, candidate->text()).get());
-    SetProperty(ctx, object, "comment",
-                NewString(ctx, candidate->comment()).get());
-    SetProperty(ctx, object, "preedit",
-                NewString(ctx, candidate->preedit()).get());
-    SetProperty(ctx, object, "quality",
-                NewNumber(ctx, candidate->quality()).get());
-    SetProperty(ctx, object, "type", NewString(ctx, candidate->type()).get());
-    SetProperty(ctx, object, "start",
-                NewNumber(ctx, static_cast<double>(candidate->start())).get());
-    SetProperty(ctx, object, "end",
-                NewNumber(ctx, static_cast<double>(candidate->end())).get());
-}
-
 JSValue ToJSON(JSContext* ctx,
                JSValueConst this_value,
                int /*argc*/,
                JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        Value result = NewObject(ctx);
-        SetFields(ctx, result.get(), Live(ctx, this_value)->candidate);
-        return result.release();
+        return CandidateToValue(ctx, Live(ctx, this_value)->candidate)
+            .release();
     });
 }
 

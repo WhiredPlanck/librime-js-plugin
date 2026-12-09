@@ -1,7 +1,5 @@
 #include "gear/js_processor.h"
 
-#include <rime/common.h>
-
 #include "bindings/input_spec.h"
 #include "host.h"
 
@@ -54,8 +52,7 @@ ProcessResult JsProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
         }
         return ParseResult(ctx, result.get());
     } catch (const std::exception& error) {
-        LOG(ERROR) << "js: processor '" << identity()
-                   << "' failed: " << error.what() << ErrorStack(error);
+        ReportFailure("processor", error);
         return kNoop;
     }
 }

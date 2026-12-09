@@ -134,6 +134,18 @@ Value GetElement(JSContext* ctx, JSValueConst object, uint32_t index) {
     return Value(ctx, value);
 }
 
+size_t GetSizeProperty(JSContext* ctx,
+                       JSValueConst object,
+                       const char* name,
+                       size_t fallback) {
+    Value value = GetProperty(ctx, object, name);
+    if (JS_IsUndefined(value.get()) || JS_IsNull(value.get())) {
+        return fallback;
+    }
+    const int32_t number = ToInt32(ctx, value.get());
+    return number < 0 ? fallback : static_cast<size_t>(number);
+}
+
 void SetProperty(JSContext* ctx,
                  JSValueConst object,
                  const char* name,
