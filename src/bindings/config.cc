@@ -171,6 +171,10 @@ Value MapToValue(JSContext* ctx,
     RimeConfig handle = {};
     handle.ptr = root;
     const RimeApi* api = rime_get_api();
+    if (!api || !api->config_begin_map || !api->config_next ||
+        !api->config_end) {
+        throw Exception{"rime has no config map iterator", ""};
+    }
     RimeConfigIterator iterator = {};
     if (!api->config_begin_map(&iterator, &handle, path.c_str())) {
         throw Exception{"cannot read the map at '" + path + "'", ""};

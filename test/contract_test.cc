@@ -519,6 +519,11 @@ TEST_F(GearTest, ConfigValuesComeBackAsData) {
     map->Set("nested", nested);
     map->Set("items", list);
     ASSERT_TRUE(config->SetItem("shapes/map", map));
+    auto binding = New<ConfigMap>();
+    binding->Set("accept", New<ConfigValue>("Control+p"));
+    auto bindings = New<ConfigList>();
+    bindings->Append(binding);
+    ASSERT_TRUE(config->SetItem("shapes/bindings", bindings));
 
     WriteModule("config_reader", R"(
         export function create({ engine }) {
@@ -535,7 +540,9 @@ TEST_F(GearTest, ConfigValuesComeBackAsData) {
                         config.get("shapes/empty") === null &&
                         map.nested.enabled === true &&
                         map.nested.count === 3 &&
-                        map.items[1] === 2;
+                        map.items[1] === 2 &&
+                        config.get("shapes/bindings")[0].accept ===
+                            "Control+p";
                     yield { text: String(ok) };
                 },
             };
