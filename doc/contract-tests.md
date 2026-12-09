@@ -28,6 +28,10 @@ its subject is the plugin's wiring rather than one gear.
 Do not use `rime/log_sink.h`: `SetLogSink` exists only on `logging-remake`, not
 on upstream `master`, which is what CI builds against.
 
+Each test process uses its own data and log directory
+(`rime-js-test-env-<pid>`), so several binaries can run at once. The log helper
+also filters by the current pid, because a log directory may still be shared.
+
 ### The learning probe
 
 `ProcessSegmentOnCommit` decides learnability with

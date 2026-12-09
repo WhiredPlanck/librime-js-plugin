@@ -11,6 +11,7 @@
 #include <string>
 
 #include "host.h"
+#include "process_id.h"
 
 namespace rime {
 namespace js {
@@ -25,8 +26,8 @@ protected:
         const auto stamp =
             std::chrono::steady_clock::now().time_since_epoch().count();
         directory_ = std::filesystem::temp_directory_path(error) /
-                     ("rime-js-test-" + std::to_string(stamp) + "-" +
-                      std::to_string(counter_++));
+                     ("rime-js-test-" + CurrentProcessId() + "-" +
+                      std::to_string(stamp) + "-" + std::to_string(counter_++));
         std::filesystem::remove_all(directory_, error);
         std::filesystem::create_directories(directory_ / "js", error);
 
