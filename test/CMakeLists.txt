@@ -72,7 +72,7 @@ endif()
 # A real fcitx5 session exercises the installed plugin through the same
 # DBus input context a desktop frontend uses. It is optional: it needs fcitx5,
 # its rime addon, dbus-run-session and the Python D-Bus bindings.
-if(UNIX AND BUILD_SHARED_LIBS AND rime_js_test_objects)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BUILD_SHARED_LIBS AND rime_js_test_objects)
   find_package(Python3 QUIET COMPONENTS Interpreter)
   find_program(FCITX5_EXECUTABLE fcitx5)
   find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
