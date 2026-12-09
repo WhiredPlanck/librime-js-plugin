@@ -13,6 +13,7 @@
 #include <rime/service.h>
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -121,13 +122,11 @@ protected:
         }
     }
 
-    static std::vector<std::string> Texts(Menu* menu) {
-        std::vector<std::string> texts;
-        menu->Prepare(10);
-        for (size_t i = 0; i < menu->candidate_count(); ++i) {
-            texts.push_back(menu->GetCandidateAt(i)->text());
-        }
-        return texts;
+    // Menu::GetCandidateAt is not exported by the shared library on Windows, so
+    // take a page instead; CreatePage is exported and prepares as it goes.
+    static CandidateList Candidates(Menu* menu, size_t count) {
+        std::unique_ptr<Page> page(menu->CreatePage(count, 0));
+        return page ? page->candidates : CandidateList();
     }
 };
 
@@ -143,12 +142,12 @@ TEST_F(SchemaTest, ComposesThroughEveryComponentType) {
 
     // The filter ran because the schema gave it the segment's tag, and it
     // knew which section to read that tag from through the component's name.
-    Menu* menu = segment.menu.get();
-    const std::vector<std::string> texts = Texts(menu);
-    ASSERT_GE(texts.size(), 3U);
-    for (size_t i = 0; i < texts.size(); ++i) {
-        EXPECT_EQ(menu->GetCandidateAt(i)->comment().rfind("schema_filter:", 0),
-                  0U);
+    const CandidateList candidates = Candidates(segment.menu.get(), 10);
+    ASSERT_GE(candidates.size(), 3U);
+    std::vector<std::string> texts;
+    for (const an<Candidate>& candidate : candidates) {
+        texts.push_back(candidate->text());
+        EXPECT_EQ(candidate->comment().rfind("schema_filter:", 0), 0U);
     }
 
     // Both translators contributed: the plain one, and the one named with a
@@ -161,9 +160,9 @@ TEST_F(SchemaTest, CandidateTypeIsTheComponentName) {
 
     Segment& segment = engine_->context()->composition().back();
     ASSERT_TRUE(segment.menu);
-    segment.menu->Prepare(1);
-    ASSERT_GE(segment.menu->candidate_count(), 1U);
-    EXPECT_EQ(segment.menu->GetCandidateAt(0)->type(), "schema_translator");
+    const CandidateList candidates = Candidates(segment.menu.get(), 1);
+    ASSERT_GE(candidates.size(), 1U);
+    EXPECT_EQ(candidates[0]->type(), "schema_translator");
 }
 
 TEST_F(SchemaTest, StarredPrescriptionIsWarnedAbout) {
