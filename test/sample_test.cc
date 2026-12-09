@@ -451,6 +451,82 @@ TEST_F(SampleTest, KeyBinder) {
     EXPECT_TRUE(engine_->ProcessKey(KeyEvent("`")));
 }
 
+TEST_F(SampleTest, ConfirmedPrefix) {
+    // A schema-driven component loads through the process-wide host, whose
+    // search path is the user's js directory, so put the shipped sample there.
+    std::ifstream sample(kSampleDir / "js" / "confirmed_prefix.js");
+    ASSERT_TRUE(sample);
+    std::stringstream source;
+    source << sample.rdbuf();
+    WriteFile(
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+            "js" / "confirmed_prefix.js",
+        source.str());
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("schema/schema_id", "sample_prefix"));
+    ASSERT_TRUE(config->SetInt("menu/page_size", 5));
+    auto processors = New<ConfigList>();
+    processors->Append(New<ConfigValue>("js_processor@confirmed_prefix"));
+    ASSERT_TRUE(config->SetItem("engine/processors", processors));
+    engine_->ApplySchema(engine_->schema());
+
+    Context* context = engine_->context();
+
+    // Nothing accepted yet: the component does nothing, and does not consume
+    // the key it was offered.
+    context->set_input("ab");
+    Segment guess(0, 2);
+    guess.status = Segment::kGuess;
+    ASSERT_TRUE(context->composition().AddSegment(guess));
+    EXPECT_FALSE(engine_->ProcessKey(KeyEvent("space")));
+    EXPECT_EQ(context->composition()[0].status, Segment::kGuess);
+
+    // With an accepted prefix, a finishing key steps the confirmed segment
+    // back; the key still reaches the processors after this one.
+    context->composition().clear();
+    Segment confirmed(0, 1);
+    confirmed.status = Segment::kConfirmed;
+    ASSERT_TRUE(context->composition().AddSegment(confirmed));
+    Segment tail(1, 2);
+    tail.status = Segment::kGuess;
+    context->composition().push_back(tail);
+    context->set_input("ab");
+
+    EXPECT_FALSE(engine_->ProcessKey(KeyEvent("space")));
+    EXPECT_EQ(context->composition()[0].status, Segment::kSelected);
+    EXPECT_EQ(context->composition()[1].status, Segment::kGuess);
+
+    // A key that does not finish the composition leaves the statuses alone.
+    Segment again(0, 1);
+    again.status = Segment::kConfirmed;
+    context->composition().clear();
+    ASSERT_TRUE(context->composition().AddSegment(again));
+    EXPECT_FALSE(engine_->ProcessKey(KeyEvent("a")));
+    EXPECT_EQ(context->composition()[0].status, Segment::kConfirmed);
+
+    // Digits are commit keys only when the schema says so.
+    EXPECT_FALSE(engine_->ProcessKey(KeyEvent("1")));
+    EXPECT_EQ(context->composition()[0].status, Segment::kConfirmed);
+    ASSERT_TRUE(config->SetBool("confirmed_prefix/digits", true));
+    JsProcessor digits(TicketFor("confirmed_prefix"), host_);
+    EXPECT_EQ(digits.ProcessKeyEvent(KeyEvent("1")), kNoop);
+    EXPECT_EQ(context->composition()[0].status, Segment::kSelected);
+
+    // The switch the schema names gates it, and it is read at creation.
+    Segment gated(0, 1);
+    gated.status = Segment::kConfirmed;
+    context->composition().clear();
+    ASSERT_TRUE(context->composition().AddSegment(gated));
+    ASSERT_TRUE(config->SetString("confirmed_prefix/option", "learn_sentence"));
+    JsProcessor quiet(TicketFor("confirmed_prefix"), host_);
+    EXPECT_EQ(quiet.ProcessKeyEvent(KeyEvent("space")), kNoop);
+    EXPECT_EQ(context->composition()[0].status, Segment::kConfirmed);
+    context->set_option("learn_sentence", true);
+    EXPECT_EQ(quiet.ProcessKeyEvent(KeyEvent("space")), kNoop);
+    EXPECT_EQ(context->composition()[0].status, Segment::kSelected);
+}
+
 TEST_F(SampleTest, F4Processor) {
     JsProcessor processor(TicketFor("f4_processor"), host_);
     Context* context = engine_->context();

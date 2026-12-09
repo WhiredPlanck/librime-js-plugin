@@ -263,8 +263,9 @@ a correction table, a promotion, hide-with-persistence, a schema key binding and
 a re-editable confirmed segment. Together they needed one path fix (a list index
 is spelled `@0`), one read (a candidate's `source` type) and one function
 (`parseKey`, so a schema's `accept` string can be compared without a copy of
-rime's key-name table). Nothing else. The key binding now ships as
-`sample/js/key_binder.js`; the other four are in `sample/js/` or
+rime's key-name table). Nothing else. Two of the five — the key binding and the
+confirmed prefix — now ship as `sample/js/key_binder.js` and
+`sample/js/confirmed_prefix.js`; the other three are in `sample/js/` or
 `test/spec_test.cc`.
 
 Everything left needs one of: constructing a built-in component, dictionary

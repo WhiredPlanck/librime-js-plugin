@@ -24,8 +24,9 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/number_conversion.js` | translator | many forms of one number, from a trigger |
 | `js/select_character.js` | processor | rewriting the composition from the selection |
 | `js/key_binder.js` | processor | a schema binding conditioned on the input |
+| `js/confirmed_prefix.js` | processor | keeping a built sentence editable, and finding its accepted prefix |
 
-The last seven are ports of components from existing schemas, kept close to the
+The last eight are ports of components from existing schemas, kept close to the
 originals; each file opens by naming the project it came from. They also show
 how a real component reads its own settings:
 
@@ -33,7 +34,10 @@ how a real component reads its own settings:
   time, and `key_binder/tags`, which defaults to `["abc"]`. Each binding is
   `{ accept, match, send_sequence }`, with `match` optional and
   `{option:name=toggle}` allowed anywhere in the sequence.
-
+- `confirmed_prefix` reads `confirmed_prefix/option`, a switch it acts only
+  while on, and `confirmed_prefix/digits`, whether a digit counts as a key that
+  finishes the composition. It exports `confirmedPrefix(context)` for a scheme
+  that needs the accepted prefix to do its own arithmetic.
 - `postpone` acts only while the `postpone` switch is on and the caret is at
   the end of the input.
 - `radicals` reads `<user data>/lua/sbxlm/radicals.txt` and the tags in
@@ -86,6 +90,7 @@ patch:
     - express_editor
     - js_processor@f4_processor
     - js_processor@key_binder
+    - js_processor@confirmed_prefix
 ```
 
 Two of the translators only act on a tagged segment, so their recognizer

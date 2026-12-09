@@ -586,8 +586,10 @@ for (const segment of context.segments) {
 The statuses are writable with `segment.setStatus(name)`, so a processor can put
 a `confirmed` segment back to `selected` before rime's own editor decides the
 composition is finished; that is how a schema keeps a just-built sentence
-re-editable. `reopenPreviousSegment()` is a different thing: it reopens the
-trailing zero-length segment rime keeps for pending input.
+re-editable, and `sample/js/confirmed_prefix.js` is the whole of it.
+
+`reopenPreviousSegment()` is a different thing: it reopens the trailing
+zero-length segment rime keeps for pending input.
 
 Composition actions, callable from any entry point:
 
