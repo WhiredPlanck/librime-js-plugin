@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <rime/candidate.h>
+#include <rime/commit_history.h>
 #include <rime/config.h>
 #include <rime/context.h>
 #include <rime/key_event.h>
@@ -106,6 +107,206 @@ TEST_F(SampleTest, UnicodeTranslator) {
     EXPECT_EQ(rejected[0], "数值超限！");
 }
 
+TEST_F(SampleTest, Corrector) {
+    JsFilter filter(TicketFor("corrector"), host_);
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "馄饨", "［hun dun］"));
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "其他", "［qi ta］"));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->comment(), "hún tun");
+    ASSERT_TRUE(result->Next());
+    EXPECT_EQ(result->Peek()->comment(), "");
+}
+
+TEST_F(SampleTest, ReduceEnglishFilter) {
+    engine_->schema()->config()->SetInt("reduce_english_filter/idx", 2);
+    JsFilter filter(TicketFor("reduce_english_filter"), host_);
+    engine_->context()->set_input("aid");
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 3, "aid"));
+    source->Append(New<SimpleCandidate>("abc", 0, 3, "中"));
+    source->Append(New<SimpleCandidate>("abc", 0, 3, "said"));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "中");
+    ASSERT_TRUE(result->Next());
+    EXPECT_EQ(result->Peek()->text(), "aid");
+    ASSERT_TRUE(result->Next());
+    EXPECT_EQ(result->Peek()->text(), "said");
+}
+
+TEST_F(SampleTest, EnSpacer) {
+    JsFilter filter(TicketFor("en_spacer"), host_);
+    engine_->context()->commit_history().Push(
+        CommitRecord("en_spacer", "hello"));
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 3, "world"));
+    source->Append(New<SimpleCandidate>("abc", 0, 3, "你好"));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), " world");
+    ASSERT_TRUE(result->Next());
+    EXPECT_EQ(result->Peek()->text(), "你好");
+}
+
+TEST_F(SampleTest, CnEnSpacer) {
+    JsFilter filter(TicketFor("cn_en_spacer"), host_);
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 5, "VIP中P"));
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "你好"));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "VIP 中 P");
+    ASSERT_TRUE(result->Next());
+    EXPECT_EQ(result->Peek()->text(), "你好");
+}
+
+TEST_F(SampleTest, VFilter) {
+    JsFilter filter(TicketFor("v_filter"), host_);
+    engine_->context()->set_input("va");
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "van"));
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "ā"));
+    source->Append(New<SimpleCandidate>("abc", 0, 2, "vain"));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "ā");
+    ASSERT_TRUE(result->Next());
+    EXPECT_EQ(result->Peek()->text(), "van");
+    ASSERT_TRUE(result->Next());
+    EXPECT_EQ(result->Peek()->text(), "vain");
+}
+
+TEST_F(SampleTest, NumberTranslatorShowsEveryForm) {
+    JsTranslator translator(TicketFor("sbsrf_number_translator"), host_);
+    an<Translation> number = translator.Query("o2026", Segment(0, 5));
+    ASSERT_TRUE(number);
+    ASSERT_TRUE(number->Peek());
+    EXPECT_EQ(number->Peek()->text(), "二千零二十六");
+    ASSERT_TRUE(number->Next());
+    EXPECT_EQ(number->Peek()->text(), "贰仟零贰拾陆");
+
+    an<Translation> date = translator.Query("o2026n1y1r", Segment(0, 11));
+    ASSERT_TRUE(date);
+    ASSERT_TRUE(date->Peek());
+    EXPECT_EQ(date->Peek()->text(), "二零二六年一月一日");
+    ASSERT_TRUE(date->Next());
+    EXPECT_EQ(date->Peek()->text(), "二〇二六年一月一日");
+}
+
+TEST_F(SampleTest, DatetimeTranslator) {
+    JsTranslator translator(TicketFor("datetime_translator"), host_);
+
+    std::vector<std::string> date =
+        Texts(translator.Query("orq", Segment(0, 3)));
+    ASSERT_EQ(date.size(), 3U);
+    EXPECT_TRUE(std::regex_match(date[1], std::regex("\\d{4}-\\d{2}-\\d{2}")))
+        << date[1];
+
+    std::vector<std::string> clock =
+        Texts(translator.Query("osj", Segment(0, 3)));
+    ASSERT_EQ(clock.size(), 3U);
+    EXPECT_TRUE(std::regex_match(clock[1], std::regex("\\d{2}:\\d{2}:\\d{2}")))
+        << clock[1];
+
+    std::vector<std::string> week =
+        Texts(translator.Query("oxq", Segment(0, 3)));
+    ASSERT_EQ(week.size(), 1U);
+    EXPECT_EQ(week[0].substr(0, 6), "星期");
+
+    EXPECT_EQ(Texts(translator.Query("ors", Segment(0, 3))).size(), 6U);
+
+    std::vector<std::string> lunar =
+        Texts(translator.Query("onl", Segment(0, 3)));
+    ASSERT_EQ(lunar.size(), 3U);
+    EXPECT_NE(lunar[0].find("年"), std::string::npos);
+}
+
+TEST_F(SampleTest, RandomTools) {
+    JsTranslator translator(TicketFor("random_tools"), host_);
+    an<Translation> uuid = translator.Query("/uuid", Segment(0, 5));
+    ASSERT_TRUE(uuid);
+    ASSERT_TRUE(uuid->Peek());
+    EXPECT_TRUE(std::regex_match(
+        uuid->Peek()->text(), std::regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-"
+                                         "[89ab][0-9a-f]{3}-[0-9a-f]{12}")));
+    ASSERT_TRUE(uuid->Next());
+    EXPECT_EQ(uuid->Peek()->text(), std::string(uuid->Peek()->text()));
+    EXPECT_TRUE(
+        std::regex_match(uuid->Peek()->text(), std::regex("[0-9A-F-]{36}")));
+    ASSERT_TRUE(uuid->Next());
+    EXPECT_EQ(uuid->Peek()->text().size(), 32U);
+
+    an<Translation> ulid = translator.Query("/ulid", Segment(0, 5));
+    ASSERT_TRUE(ulid);
+    ASSERT_TRUE(ulid->Peek());
+    EXPECT_TRUE(std::regex_match(ulid->Peek()->text(),
+                                 std::regex("[0-9A-HJKMNP-TV-Z]{26}")));
+
+    an<Translation> passwords = translator.Query("/mima", Segment(0, 5));
+    ASSERT_TRUE(passwords);
+    std::vector<size_t> sizes;
+    while (passwords->Peek()) {
+        sizes.push_back(passwords->Peek()->text().size());
+        passwords->Next();
+    }
+    EXPECT_EQ(sizes, (std::vector<size_t>{6, 8, 10, 16}));
+}
+
+TEST_F(SampleTest, UuidTranslator) {
+    JsTranslator translator(TicketFor("uuid_translator"), host_);
+    an<Translation> translation = translator.Query("uuid", Segment(0, 4));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_TRUE(
+        std::regex_match(translation->Peek()->text(),
+                         std::regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-["
+                                    "89ab][0-9a-f]{3}-[0-9a-f]{12}")))
+        << translation->Peek()->text();
+}
+
+TEST_F(SampleTest, LunarTranslator) {
+    JsTranslator translator(TicketFor("lunar_translator"), host_);
+    Segment segment(0, 9);
+    segment.tags.insert("gregorian_to_lunar");
+
+    an<Translation> translation = translator.Query("N20240210", segment);
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "甲辰龙年正月初一");
+    EXPECT_EQ(translation->Peek()->comment(), "星期六");
+    EXPECT_EQ(translation->Peek()->quality(), 99999);
+
+    Segment winter(0, 9);
+    winter.tags.insert("gregorian_to_lunar");
+    an<Translation> term = translator.Query("N20241221", winter);
+    ASSERT_TRUE(term);
+    ASSERT_TRUE(term->Peek());
+    EXPECT_EQ(term->Peek()->text(), "甲辰龙年冬月廿一");
+    EXPECT_EQ(term->Peek()->comment(), "星期六 冬至");
+
+    Segment early(0, 9);
+    early.tags.insert("gregorian_to_lunar");
+    an<Translation> rejected = translator.Query("N18990101", early);
+    ASSERT_TRUE(rejected);
+    ASSERT_TRUE(rejected->Peek());
+    EXPECT_EQ(rejected->Peek()->text(), "错误");
+
+    // Without the tag and without the prefix, the input belongs elsewhere.
+    EXPECT_FALSE(translator.Query("N20240210", Segment(0, 9)));
+}
+
 TEST_F(SampleTest, EnglishCaseTranslator) {
     JsTranslator translator(TicketFor("english_case_translator"), host_);
     Context* context = engine_->context();
@@ -201,6 +402,25 @@ TEST_F(SampleTest, DropShortFilter) {
     EXPECT_EQ(result->Peek()->comment(), "筛");
 
     EXPECT_FALSE(result->Next());
+}
+
+TEST_F(SampleTest, IsInUserDictFilter) {
+    engine_->schema()->config()->SetString("is_in_user_dict", "true");
+    JsFilter filter(TicketFor("is_in_user_dict"), host_);
+
+    CandidateList candidates;
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("user_table", 0, 2, "我", "mine"));
+    source->Append(New<SimpleCandidate>("table", 0, 2, "你", ""));
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "我");
+    EXPECT_EQ(result->Peek()->comment(), "mine*");
+    ASSERT_TRUE(result->Next());
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "你");
+    EXPECT_EQ(result->Peek()->comment(), "");
 }
 
 TEST_F(SampleTest, LongWordFilter) {

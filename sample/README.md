@@ -11,6 +11,18 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/unicode_translator.js` | translator | a recognizer tag, and a prefix read from the recognizer pattern |
 | `js/calculator_translator.js` | translator | parsing instead of `eval`, and candidate quality |
 | `js/english_case_translator.js` | translator | offering both letter cases, gated on an option |
+| `js/lunar_translator.js` | translator | a date tagged by a recognizer, and a template from config |
+| `js/is_in_user_dict.js` | filter | marking candidates by their source type |
+| `js/cold_word_drop.js` | filter and processor | one module in two roles, backed by `rime.store` |
+| `js/en_spacer.js` | filter | reading the commit history |
+| `js/cn_en_spacer.js` | filter | spacing a mixed Chinese/ASCII candidate |
+| `js/v_filter.js` | filter | moving one-character candidates first |
+| `js/uuid_translator.js` | translator | generating an identifier |
+| `js/corrector.js` | filter | a correction table keyed by the pinyin comment |
+| `js/reduce_english_filter.js` | filter | lowering a configurable word list |
+| `js/random_tools.js` | translator | UUID, ULID and password candidates |
+| `js/sbsrf_number_translator.js` | translator | a numeric reading and a character-by-character date |
+| `js/datetime_translator.js` | translator | five date/time/lunar forms from short codes |
 | `js/date_segmentor.js` | segmentor | adding a tagged segment |
 | `js/drop_short_filter.js` | filter | consuming the upstream lazily |
 | `js/long_word_filter.js` | filter | reordering with a bounded lookahead |
@@ -26,8 +38,9 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/key_binder.js` | processor | a schema binding conditioned on the input |
 | `js/confirmed_prefix.js` | processor | keeping a built sentence editable, and finding its accepted prefix |
 
-The last eight are ports of components from existing schemas, kept close to the
-originals; each file opens by naming the project it came from.
+Many of the files below are ports of components from existing schemas, kept
+close to the originals; each file opens by naming the project it came from. The lunar
+translator reads the table in `js/utils/lunar.js`, so it needs no `.db` file.
 
 ## Settings
 

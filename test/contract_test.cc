@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "bindings/offsets.h"
 #include "gear/js_filter.h"
 #include "gear/js_segmentor.h"
 #include "gear/js_processor.h"
@@ -57,6 +58,7 @@ an<Translation> RunFilter(Engine* engine,
                           JsFilter& filter,
                           an<Translation> source) {
     Segmentation& composition = engine->context()->composition();
+    engine->context()->set_input("abc");
     composition.clear();
     composition.AddSegment(Segment(0, 3));
     if (!filter.AppliesToSegment(&composition.back())) {
@@ -196,7 +198,7 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
         import { Candidate, Segment } from "rime";
 
         const methods = ["toJSON", "with"];
-        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end", "source"];
+        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end", "source", "genuine"];
         // A copy is data: provenance is not part of it.
         const data = ["text", "comment", "preedit", "type", "quality", "start", "end"];
         const absent = ["toPhrase", "toSentence", "getGenuine", "getGenuineCandidates",
@@ -237,6 +239,9 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
                         }
                         if (candidate.source !== candidate.type) {
                             throw new Error(`source is ${candidate.source}`);
+                        }
+                        if (candidate.genuine.type !== candidate.type) {
+                            throw new Error(`genuine is ${candidate.genuine.type}`);
                         }
                         yield candidate.with({ comment: "checked" });
                     }
@@ -328,6 +333,7 @@ TEST_F(GearTest, WithKeepsIdentityAndOverridesOnlyItsFields) {
                         yield candidate.with({
                             comment: `#${candidate.text}`,
                             preedit: `<${candidate.text}>`,
+                            quality: 42,
                         });
                     }
                 },
@@ -340,17 +346,41 @@ TEST_F(GearTest, WithKeepsIdentityAndOverridesOnlyItsFields) {
     std::vector<std::string> comments;
     std::vector<std::string> preedits;
     std::vector<std::string> types;
+    std::vector<double> qualities;
     while (!result->exhausted()) {
         if (const an<Candidate> candidate = result->Peek()) {
             comments.push_back(candidate->comment());
             preedits.push_back(candidate->preedit());
             types.push_back(candidate->type());
+            qualities.push_back(candidate->quality());
         }
         result->Next();
     }
     EXPECT_EQ(comments, (std::vector<std::string>{"#a", "#b", "#c"}));
     EXPECT_EQ(preedits, (std::vector<std::string>{"<a>", "<b>", "<c>"}));
     EXPECT_EQ(types, (std::vector<std::string>{"abc", "abc", "abc"}));
+    EXPECT_EQ(qualities, (std::vector<double>{42, 42, 42}));
+}
+
+TEST_F(GearTest, GenuineUnwrapsWhatTheFilterBuilt) {
+    WriteModule("shadowing_filter", R"(
+export function create() {
+    return {
+        *filter(translation) {
+            for (const candidate of translation) {
+                const shadow = candidate.with({ type: "hint", text: "shadow" });
+                yield {
+                    text: `${shadow.type}/${shadow.source}/${shadow.genuine.type}/${shadow.genuine.text}`,
+                };
+            }
+        },
+    };
+}
+)");
+    JsFilter filter(TicketFor("shadowing_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
+              (std::vector<std::string>{"hint/abc/abc/a", "hint/abc/abc/b",
+                                        "hint/abc/abc/c"}));
 }
 
 TEST_F(GearTest, WithRefusesFieldsItCannotOwn) {
@@ -790,6 +820,34 @@ TEST_F(GearTest, TranslatorCanSubscribeWhileItRuns) {
     EXPECT_EQ(engine_->context()->get_property("seen"), "late_option");
 }
 
+TEST_F(GearTest, AKeptSubscriptionStopsWithItsComponent) {
+    WriteModule("kept_subscriber", R"(
+        export function create({ engine }) {
+            engine.shared.hits = 0;
+            engine.shared.subscription = engine.context.on("optionUpdate", () => {
+                engine.shared.hits += 1;
+            });
+            return {};
+        })");
+    WriteModule("hit_reader", R"(
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    yield { text: String(engine.shared.hits ?? 0) };
+                },
+            };
+        })");
+    {
+        JsProcessor processor(TicketFor("kept_subscriber"), host_);
+        engine_->context()->set_option("first", true);
+    }
+    engine_->context()->set_option("second", true);
+
+    JsTranslator reader(TicketFor("hit_reader"), host_);
+    EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"1"}));
+}
+
 TEST_F(GearTest, SubscriptionCallbackErrorsAreContained) {
     WriteModule("throwing_subscriber", R"(
         export function create({ engine }) {
@@ -841,6 +899,176 @@ TEST_F(GearTest, HandleKeptPastTheComponentIsRefused) {
               (std::vector<std::string>{"refused"}));
 }
 
+TEST_F(GearTest, StoreKeptPastTheComponentIsRefused) {
+    WriteModule("store_hoarder", R"(
+        import { store } from "rime";
+        export function create() {
+            globalThis.keptStore = store("lease_test");
+            return {};
+        })");
+    WriteModule("store_caller", R"(
+        export function create() {
+            return {
+                *translate() {
+                    let message = "";
+                    try {
+                        globalThis.keptStore.get("key");
+                    } catch (error) {
+                        message = error.message;
+                    }
+                    yield { text: message.includes("no longer live") ? "refused" : message };
+                },
+            };
+        })");
+    {
+        JsTranslator old(TicketFor("store_hoarder"), host_);
+    }
+    JsTranslator translator(TicketFor("store_caller"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"refused"}));
+}
+
+TEST_F(GearTest, GetCandidateReadsTheMenu) {
+    WriteModule("menu_reader", R"(
+export function create({ engine }) {
+    const { context } = engine;
+    return {
+        *translate() {
+            const first = context.getCandidate(0);
+            const second = context.getCandidate(1);
+            const missing = context.getCandidate(9);
+            yield { text: `${first.text}/${second.text}/${missing}` };
+        },
+    };
+}
+)");
+    Context* context = engine_->context();
+    context->set_input("a");
+    Segment segment(0, 1);
+    segment.status = Segment::kGuess;
+    segment.menu = New<Menu>();
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 1, "a"));
+    source->Append(New<SimpleCandidate>("abc", 0, 1, "b"));
+    segment.menu->AddTranslation(source);
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+
+    JsTranslator translator(TicketFor("menu_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("a", Segment(0, 1))),
+              (std::vector<std::string>{"a/b/null"}));
+}
+
+TEST_F(GearTest, StoreKeepsStringsAcrossComponents) {
+    WriteModule("store_writer", R"(
+import { store } from "rime";
+export function create() {
+    return {
+        *translate() {
+            const values = store("contract_store");
+            values.set("word", "remembered");
+            values.set("other", "second");
+            values.delete("other");
+            yield { text: `${values.get("word")}/${values.get("other")}` };
+        },
+    };
+}
+)");
+    WriteModule("store_reader", R"(
+import { store } from "rime";
+export function create() {
+    return {
+        *translate() {
+            const values = store("contract_store");
+            const entries = values.entries();
+            yield { text: `${values.get("word")}/${Object.keys(entries).sort().join(",")}` };
+        },
+    };
+}
+)");
+    JsTranslator writer(TicketFor("store_writer"), host_);
+    EXPECT_EQ(Texts(writer.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"remembered/undefined"}));
+    JsTranslator reader(TicketFor("store_reader"), host_);
+    EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"remembered/word"}));
+}
+
+TEST_F(GearTest, ComponentsOfOneEngineShareState) {
+    WriteModule("sharing_writer", R"(
+export function create({ engine }) {
+    engine.shared.marker = "seen";
+    return { *translate() { yield "writer"; } };
+}
+)");
+    WriteModule("sharing_reader", R"(
+export function create({ engine }) {
+    const marker = engine.shared.marker;
+    return { *translate() { yield String(marker); } };
+}
+)");
+    JsTranslator writer(TicketFor("sharing_writer"), host_);
+    JsTranslator reader(TicketFor("sharing_reader"), host_);
+    EXPECT_EQ(Texts(writer.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"writer"}));
+    EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"seen"}));
+}
+
+TEST_F(GearTest, AFactoryLearnsItsKindAndRole) {
+    WriteModule("role_probe", R"(
+export function create({ name, kind, role }) {
+    return { *translate() { yield `${name}/${kind}/${role}`; } };
+}
+)");
+    JsTranslator translator(TicketFor("role_probe*T"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"role_probe/translator/T"}));
+}
+
+TEST_F(GearTest, OffsetsAreStringIndicesNotBytes) {
+    WriteModule("utf16_translator", R"(
+export function create({ engine }) {
+    const { context } = engine;
+    return {
+        *translate(input, segment) {
+            yield { text: `${segment.start}-${segment.end}-${segment.length}` };
+            yield { text: `${context.caretPos}` };
+        },
+    };
+}
+)");
+    engine_->context()->set_input("中文");
+    engine_->context()->set_caret_pos(3);
+    JsTranslator translator(TicketFor("utf16_translator"), host_);
+    EXPECT_EQ(Texts(translator.Query("中文", Segment(0, 6))),
+              (std::vector<std::string>{"0-2-2", "1"}));
+}
+
+TEST_F(GearTest, CandidateOffsetsAreStringIndices) {
+    WriteModule("utf16_candidate_filter", R"(
+export function create() {
+    return {
+        *filter(translation) {
+            for (const candidate of translation) {
+                yield { text: `${candidate.start}-${candidate.end}` };
+            }
+        },
+    };
+}
+)");
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 3, 6, "中"));
+    JsFilter filter(TicketFor("utf16_candidate_filter"), host_);
+    engine_->context()->set_input("中文");
+    Segmentation& composition = engine_->context()->composition();
+    composition.clear();
+    composition.AddSegment(Segment(0, 6));
+    ASSERT_TRUE(filter.AppliesToSegment(&composition.back()));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(source, &candidates);
+    EXPECT_EQ(Texts(result), (std::vector<std::string>{"1-2"}));
+}
+
 TEST_F(GearTest, SegmentArgumentOutlivesTheFirstCandidate) {
     WriteModule("live_segment_translator", R"(
 export function create() {
@@ -852,6 +1080,7 @@ export function create() {
     };
 }
 )");
+    engine_->context()->set_input("abcde");
     JsTranslator translator(TicketFor("live_segment_translator"), host_);
     Segment segment(2, 5);
     segment.tags.insert("abc");
@@ -921,6 +1150,7 @@ export function create({ engine }) {
         Segment fresh(0, 3);
         fresh.menu = New<Menu>();
         fresh.menu->AddTranslation(ThreeCandidates());
+        fresh.menu->Prepare(1);
         context->composition().clear();
         context->composition().AddSegment(fresh);
     };
@@ -991,6 +1221,25 @@ export function create({ engine }) {
     // one exists, so this has to be answered false before it gets there.
     EXPECT_EQ(Texts(translator.Query("abc", Segment(0, 3))),
               (std::vector<std::string>{"false", "false", "abc"}));
+}
+
+TEST(Utf8OffsetsTest, MapsBytesToUtf16Indices) {
+    EXPECT_EQ(JsLength("abc"), 3u);
+    EXPECT_EQ(JsLength("中文"), 2u);
+    EXPECT_EQ(JsLength("a😀b"), 4u);
+
+    EXPECT_EQ(Utf8ToJsIndex("中文", 0), 0u);
+    EXPECT_EQ(Utf8ToJsIndex("中文", 3), 1u);
+    EXPECT_EQ(Utf8ToJsIndex("a😀b", 1), 1u);
+    EXPECT_EQ(Utf8ToJsIndex("a😀b", 5), 3u);
+
+    EXPECT_EQ(JsToUtf8Index("中文", 1), 3u);
+    EXPECT_EQ(JsToUtf8Index("a😀b", 1), 1u);
+    EXPECT_EQ(JsToUtf8Index("a😀b", 3), 5u);
+
+    // An index inside a surrogate pair stays at the start of that code point.
+    EXPECT_EQ(JsToUtf8Index("a😀b", 2), 1u);
+    EXPECT_EQ(Utf8ToJsIndex("a😀b", 3), 1u);
 }
 
 }  // namespace

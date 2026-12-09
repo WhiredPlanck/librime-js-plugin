@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 
+#include "gear/js_filter.h"
 #include "gear/js_processor.h"
 #include "gear_fixture.h"
 
@@ -85,6 +86,23 @@ TEST_F(ProcessorTest, IgnoresOtherKeys) {
     Select("nihao", "你好");
     EXPECT_EQ(Process(KeyEvent("a")), kNoop);
     EXPECT_EQ(engine_->context()->input(), "nihao");
+}
+
+TEST_F(ProcessorTest, DropsTheSelectedWordForTheFilter) {
+    JsProcessor processor(TicketFor("cold_word_drop"), host_);
+    Select("a", "我");
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Control+d")), kAccepted);
+
+    JsFilter filter(TicketFor("cold_word_drop"), host_);
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("phrase", 0, 1, "我"));
+    source->Append(New<SimpleCandidate>("phrase", 0, 1, "你"));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(source, &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(), "你");
+    EXPECT_FALSE(result->Next());
 }
 
 }  // namespace

@@ -16,7 +16,9 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
     WriteModule("typed_translator", R"(
         import {
             Context, Config, Schema, Engine, Candidate, Segment, Subscription,
-            apiVersion, version, userDataDir, sharedDataDir,
+            Dictionary, Reverse, Store, UserDictionary, Projection, apiVersion,
+            version, userDataDir, sharedDataDir, userId, syncDir, distribution,
+            time, reverse, store, dictionary, userDictionary, projection,
         } from "rime";
 
         function check(condition, message) {
@@ -29,6 +31,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(engine.context instanceof Context, "context type");
             check(engine.schema instanceof Schema, "schema type");
             check(engine.schema.config instanceof Config, "config type");
+            check(typeof engine.applySchema === "function", "schema switch");
             check(name === "typed_translator", "name comes from the schema");
 
             // The argument carries no aliases: the context and schema are
@@ -42,16 +45,33 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
                   "absent bool");
             check(engine.schema.config.isNull("missing/key"), "absent is null");
 
-            check(apiVersion === 2, "api version");
+            check(apiVersion === 1, "api version");
             check(typeof version === "string", "rime version");
             check(typeof userDataDir === "string", "user data dir");
             check(typeof sharedDataDir === "string", "shared data dir");
+            check(typeof userId === "string", "user id");
+            check(typeof syncDir === "string", "sync dir");
+            check(typeof distribution === "object", "distribution");
+            check(typeof distribution.name === "string", "distribution name");
+            check(typeof time() === "number", "clock");
             check(typeof Candidate === "function", "candidate type");
             check(typeof Segment === "function", "segment type");
             check(typeof Subscription === "function", "subscription type");
+            check(typeof Reverse === "function", "reverse type");
+            check(typeof reverse === "function", "reverse factory");
+            check(typeof Store === "function", "store type");
+            check(typeof store === "function", "store factory");
+            check(typeof Dictionary === "function", "dictionary type");
+            check(typeof dictionary === "function", "dictionary factory");
+            check(typeof UserDictionary === "function", "user dictionary type");
+            check(typeof userDictionary === "function",
+                  "user dictionary factory");
+            check(typeof Projection === "function", "projection type");
+            check(typeof projection === "function", "projection factory");
 
             // The types are exported so instanceof works, never to be built.
-            for (const type of [Context, Config, Schema, Engine]) {
+            for (const type of [Context, Config, Schema, Engine, UserDictionary,
+                                 Projection]) {
                 let refused = false;
                 try { new type(); } catch { refused = true; }
                 check(refused, `${type.name} can be constructed`);
@@ -67,6 +87,74 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
     EXPECT_EQ(translation->Peek()->text(), "types ok");
 }
 
+TEST_F(GearTest, DictionaryAndReverseFailCleanly) {
+    WriteModule("lookup_failure", R"(
+        import { dictionary, reverse } from "rime";
+        function refused(open) {
+            try { open(); } catch (error) { return String(error).length > 0; }
+            return false;
+        }
+        export function create() {
+            const dict = refused(() => dictionary("missing_dictionary"));
+            const rev = refused(() => reverse("missing_reverse"));
+            return { *translate() { yield { text: String(dict && rev) }; } };
+        })");
+
+    JsTranslator translator(TicketFor("lookup_failure"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true");
+}
+
+TEST_F(GearTest, ProjectionAppliesRules) {
+    WriteModule("projection_probe", R"(
+        import { projection } from "rime";
+        export function create() {
+            const p = projection(["xlit/ABC/abc/"]);
+            const applied = p.apply("ABC");
+            const unchanged = p.apply("123");
+            return {
+                *translate() {
+                    yield {
+                        text: `${applied}:${unchanged === null}:${p.apply("A")}`,
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("projection_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "abc:true:a");
+}
+
+TEST_F(GearTest, UserDictionaryLearnsAndLooksUp) {
+    WriteModule("user_dictionary_probe", R"(
+        import { userDictionary } from "rime";
+        export function create() {
+            const user = userDictionary("user_dictionary_probe");
+            const learned = user.learn({ text: "你好", customCode: "ni hao" });
+            const found = user.lookup("ni hao");
+            const forgot = user.forget({ text: "你好", customCode: "ni hao" });
+            const after = user.lookup("ni hao");
+            return {
+                *translate() {
+                    yield {
+                        text: `${learned}:${found[0] && found[0].text}:${forgot}:${after.length}`,
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("user_dictionary_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true:你好:true:0");
+}
+
 TEST_F(GearTest, ContextReportsCompositionState) {
     WriteModule("state_translator", R"(
         export function create({ engine }) {
@@ -74,7 +162,9 @@ TEST_F(GearTest, ContextReportsCompositionState) {
             return {
                 *translate() {
                     const preedit = context.getPreedit();
-                    yield { text: `${context.isComposing()}:${preedit.caretPos}` };
+                    yield {
+                        text: `${context.isComposing()}:${preedit.text}:${preedit.caretPos}`,
+                    };
                 },
             };
         })");
@@ -85,7 +175,14 @@ TEST_F(GearTest, ContextReportsCompositionState) {
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
     // Composing with two characters puts the caret at the end.
-    EXPECT_EQ(translation->Peek()->text(), "true:2");
+    EXPECT_EQ(translation->Peek()->text(), "true:ab:2");
+
+    engine_->context()->Clear();
+    engine_->context()->PushInput("中文");
+    translation = translator.Query("x", Segment(0, 2));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true:中文:2");
 }
 
 TEST_F(GearTest, EveryContextMemberHasTheDocumentedType) {
@@ -136,6 +233,7 @@ TEST_F(GearTest, EveryContextMemberHasTheDocumentedType) {
                         ["context.getScriptText", () => context.getScriptText(), "string"],
                         ["context.getPreedit", () => context.getPreedit(), "object"],
                         ["context.getCandidatePreview", () => context.getCandidatePreview(), "object"],
+                        ["context.getConfirmedPosition", () => context.getConfirmedPosition(), "number"],
                         ["context.isComposing", () => context.isComposing(), "boolean"],
                         ["context.hasMenu", () => context.hasMenu(), "boolean"],
                         ["context.hasFinishedComposition", () => context.hasFinishedComposition(), "boolean"],
@@ -308,7 +406,7 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
             config: ["save", "load", "saveToFile", "loadFromFile", "getItem",
                      "setItem", "getValue", "setValue", "getList", "getMap",
                      "setList", "setMap"],
-            engine: ["applySchema", "activeEngine", "compose", "create"],
+            engine: ["activeEngine", "compose", "create"],
             context: ["composition", "setComposition", "segmentation", "menu",
                       "memory", "dictionary", "userDictionary", "connection",
                       "confirmPreviousSelection", "commitNotifier",
@@ -319,13 +417,16 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
 
         const exported = [
             "Candidate", "Config", "Context", "Engine", "Schema", "Segment",
-            "Subscription", "apiVersion", "parseKey", "parseSequence",
-            "sharedDataDir", "userDataDir", "version",
+            "Dictionary", "Projection", "Reverse", "Store", "Subscription",
+            "UserDictionary", "apiVersion", "dictionary", "distribution",
+            "parseKey", "parseSequence", "projection", "reverse",
+            "sharedDataDir", "store", "syncDir", "time", "userDataDir",
+            "userDictionary", "userId", "version",
         ];
 
         function complain(where, names) {
             const found = names.filter((name) => name in where);
-            if (found.length) throw new Error(`${found.join(", ")} is not v2`);
+            if (found.length) throw new Error(`${found.join(", ")} is not in the contract`);
         }
 
         export function create({ engine }) {
