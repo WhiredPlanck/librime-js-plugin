@@ -178,6 +178,11 @@ When Python 3 is available, ctest also registers `rime-js-api-coverage`, which
 compares `contrib/rime.d.ts` with the binding tables. A name that exists in only
 one of them fails the test; see [`doc/naming.md`](doc/naming.md).
 
+On Unix, the `rime-js-windows-abi` build target also checks the test objects
+against the Windows export manifest before linking the gear tests. A failed
+check means a call would only fail in the Windows job; see
+[`doc/windows-abi.md`](doc/windows-abi.md#the-local-guard).
+
 A build with external plugins also registers `rime-js-console-smoke`, which
 loads the built plugin through rime's C API console and commits a few results.
 Run it directly with `test/console-smoke.sh <build-dir>`; see
