@@ -190,7 +190,7 @@ tests landed; the last two when the surface was locked.
 | CT-12b | return the history newest-first, or return the live list instead of a copy |
 | CT-12c | return the last segment's end whatever its status |
 | CT-13d | split a sequence on `{`/`}` in the plugin instead of asking rime |
-| CT-14 | add `composition`, `menu`, `setComposition` or `confirmPreviousSelection` to `Context` |
+| CT-14 | add `menu`, `setComposition` or `confirmPreviousSelection` to `Context` |
 | CT-14b | drop the entry-kind check from processor-only methods |
 | CT-15 | use `ticket.name_space` raw, as version 1 does |
 | CT-16 | hand the handler a copy of the segment instead of the live one |
