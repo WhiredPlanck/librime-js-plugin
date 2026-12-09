@@ -48,6 +48,20 @@ both present, `ctest -R rime-js` registers `rime-js-console-smoke` automatically
 Console input is a key sequence, so named keys need braces: `{space}`, `{F4}`,
 not `space`.
 
+### fcitx5 smoke
+
+`test/fcitx5-smoke.py` starts a private fcitx5 session, asks the fcitx5-rime
+addon for a Rime input context, selects `rime`, and types `date` through
+`org.fcitx.Fcitx.InputContext1.ProcessKeyEvent`. It asserts that fcitx5 commits
+the date from the shipped `date_translator.js` with a filter rewrite, and
+checks that fcitx5 loaded the `librime` from the build being tested.
+
+The test uses the DBus frontend, so it needs no display server, but it does
+need fcitx5, the fcitx5-rime addon, `dbus-run-session`, Python D-Bus and
+PyGObject. When those are present, `ctest -R rime-js` registers
+`rime-js-fcitx5-smoke`; otherwise the test is skipped. It is a real frontend
+session, not a replacement for trying a desktop input method in a GUI app.
+
 ### The learning probe
 
 `ProcessSegmentOnCommit` decides learnability with

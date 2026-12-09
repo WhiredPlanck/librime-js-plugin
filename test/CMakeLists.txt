@@ -68,3 +68,33 @@ if(UNIX AND BUILD_SHARED_LIBS AND ENABLE_EXTERNAL_PLUGINS
             ${CMAKE_BINARY_DIR})
   set_tests_properties(rime-js-console-smoke PROPERTIES TIMEOUT 120)
 endif()
+
+# A real fcitx5 session exercises the installed plugin through the same
+# DBus input context a desktop frontend uses. It is optional: it needs fcitx5,
+# its rime addon, dbus-run-session and the Python D-Bus bindings.
+if(UNIX AND BUILD_SHARED_LIBS AND rime_js_test_objects)
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  find_program(FCITX5_EXECUTABLE fcitx5)
+  find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
+  file(GLOB FCITX5_RIME_ADDON
+    "/usr/lib/fcitx5/librime.so"
+    "/usr/lib64/fcitx5/librime.so"
+    "/usr/lib/*/fcitx5/librime.so"
+    "/usr/local/lib/fcitx5/librime.so")
+  if(Python3_Interpreter_FOUND AND FCITX5_EXECUTABLE
+      AND DBUS_RUN_SESSION_EXECUTABLE AND FCITX5_RIME_ADDON)
+    execute_process(
+      COMMAND ${Python3_EXECUTABLE} -c "import dbus, gi"
+      RESULT_VARIABLE RIME_JS_FCITX5_PYTHON
+      OUTPUT_QUIET ERROR_QUIET)
+    if(RIME_JS_FCITX5_PYTHON EQUAL 0)
+      add_test(NAME rime-js-fcitx5-smoke
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} --
+                ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/fcitx5-smoke.py
+                --build ${CMAKE_BINARY_DIR}
+                --sample-dir ${CMAKE_CURRENT_SOURCE_DIR}/../sample/js)
+      set_tests_properties(rime-js-fcitx5-smoke PROPERTIES TIMEOUT 120)
+    endif()
+  endif()
+endif()

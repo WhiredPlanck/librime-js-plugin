@@ -125,6 +125,11 @@ A build with external plugins also registers `rime-js-console-smoke`, which
 loads the built plugin through rime's C API console and commits a few results.
 Run it directly with `test/console-smoke.sh <build-dir>`; see
 [`doc/contract-tests.md`](doc/contract-tests.md#console-smoke).
+Where fcitx5, fcitx5-rime and the Python D-Bus bindings are installed, ctest
+also registers `rime-js-fcitx5-smoke`. It starts a private fcitx5 session and
+checks that typing through the DBus input context commits a translation from
+the plugin; see
+[`doc/contract-tests.md`](doc/contract-tests.md#fcitx5-smoke).
 
 ## What the runtime does not have
 
