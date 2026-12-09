@@ -101,7 +101,7 @@ learn, lookup, forget, and lookup again, against a temporary user database.
 | CT-13c | `ParseKeyUsesRimeKeyNames` | `parseKey("`")` and `parseKey("grave")` agree, `space` is 0x20, a chord reports `ctrl`, and garbage is `null` |
 | CT-13d | `ParseSequenceUsesRimeSyntax` | `parseSequence` expands bare characters, braced names and chords, and rejects a bad name |
 | CT-14 | `EveryContextMemberHasTheDocumentedType` | every documented read, action and config member exists and returns its documented type |
-| CT-14b | `ProcessorOnlyMembersAreGated`, `ProcessorReachesEveryGatedMember` | the same member throws from a translator and runs from a processor |
+| CT-14b | `ProcessorOnlyMembersAreGated`, `ProcessorReachesEveryGatedMember` | the same member throws from a translator and runs from a processor; refresh/clear also run from an option callback |
 | CT-15 | `IdentityComesFromTheSpecifier` | five spellings give the documented identities, in config, `type` and `create({ name })` |
 | CT-16 | `SegmentViewWritesThrough` | a tag added to `context.segment` is on the segment afterwards |
 | CT-17 | `SubscriptionsDieWithTheComponent` | a subscription stops firing when its component is destroyed |
@@ -111,6 +111,7 @@ learn, lookup, forget, and lookup again, against a temporary user database.
 | CT-19 | `OffsetsAreStringIndicesNotBytes`, `CandidateOffsetsAreStringIndices` | CJK input and candidate ranges use JS string indices |
 | CT-20 | `ComponentsOfOneEngineShareState` | components of one engine see the same `engine.shared` object |
 | CT-21 | `StoreKeepsStringsAcrossComponents` | a store write is visible to a later component and a delete sticks |
+| CT-22 | `EventCallbackCanRefreshComposition`, `UpdateCallbackCannotRefreshComposition` | an option callback can refresh, while an update callback and a translator get the boundary error |
 
 Notes:
 
@@ -133,8 +134,9 @@ Notes:
   stays cheap. It is the test a new member has to touch.
 - **CT-14b** covers per-entry gating, which the surface walk cannot: the same
   `Context` class is handed to every entry, so only calling the method shows
-  whether the check works. `refreshNonConfirmedComposition` is the exception and
-  is called from a translator by CT-14.
+  whether the check works.
+- **CT-22** covers the one boundary where `refreshNonConfirmedComposition` is
+  allowed outside a processor: an option/property callback.
 - **CT-15** checks three consumers at once, because the bug it prevents is the
   identity leaking into config, `type` and logs independently.
 - **CT-17/17b** cover the promise that subscriptions die with the component and
@@ -159,7 +161,7 @@ this is where adding a name gets reviewed.
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
 | SL-03 | `Engine` has none of `applySchema`, `activeEngine`, `compose`, `create` |
 | SL-04 | `Context` has none of `composition`, `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
-| SL-05 | A view has no own keys and no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type` and `preedit`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
+| SL-05 | A view has no own keys and no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type`, `preedit` and `quality`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
 | SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()`, `new UserDictionary()`, `new Projection()` each throw |
 
 SL-01..SL-04 are `RimeModuleExportsTypes` and `UndocumentedNamesAreUnreachable`;

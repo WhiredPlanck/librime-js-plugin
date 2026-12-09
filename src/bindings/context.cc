@@ -9,6 +9,7 @@
 #include <rime/menu.h>
 
 #include <cstddef>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
@@ -55,6 +56,22 @@ void RequireProcessor(JSContext* ctx,
         EntryKind::processor) {
         throw Exception(
             std::string(member) + " is only available to a processor", "");
+    }
+}
+
+// A refresh starts a new composition round, so it belongs at a boundary where
+// rime is not already walking the current one. An option or property callback
+// is such a boundary; a translator, filter or segmentor is not.
+void RequireRecomposer(JSContext* ctx,
+                       JSValueConst this_value,
+                       const char* member) {
+    const CallStack& calls = SelfState(ctx, this_value).runtime->calls();
+    if (calls.kind() != EntryKind::processor && !calls.CanRecompose()) {
+        throw Exception(
+            std::string(member) +
+                " is only available to a processor or an option/property "
+                "callback",
+            "");
     }
 }
 
@@ -504,6 +521,7 @@ JSValue RefreshNonConfirmedComposition(JSContext* ctx,
                                        int,
                                        JSValueConst*) noexcept {
     return Guard(ctx, [&] {
+        RequireRecomposer(ctx, self, "refreshNonConfirmedComposition");
         return JS_NewBool(ctx,
                           Self(ctx, self)->RefreshNonConfirmedComposition());
     });
@@ -514,6 +532,7 @@ JSValue ClearNonConfirmedComposition(JSContext* ctx,
                                      int,
                                      JSValueConst*) noexcept {
     return Guard(ctx, [&] {
+        RequireRecomposer(ctx, self, "clearNonConfirmedComposition");
         return JS_NewBool(ctx, Self(ctx, self)->ClearNonConfirmedComposition());
     });
 }
@@ -686,6 +705,10 @@ void Dispatch(Runtime* runtime,
     Runtime::Access access(runtime);
     JSContext* ctx = access.context();
     try {
+        const bool can_recompose = std::strcmp(event, "optionUpdate") == 0 ||
+                                   std::strcmp(event, "propertyUpdate") == 0;
+        CallScope scope(runtime->calls(), EntryKind::event, {}, {}, nullptr,
+                        can_recompose);
         std::vector<Value> arguments;
         if (fill) {
             fill(ctx, arguments);

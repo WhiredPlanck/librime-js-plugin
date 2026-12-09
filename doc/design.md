@@ -196,10 +196,12 @@ no longer the host object. The usual idiom for a modified copy is a method that
 returns the same kind, such as `cloneNode()` or `clone()`. `candidate.with({...})`
 is that method, and `{ ...candidate }` fails loudly with a message naming it.
 
-`with()` can change `text`, `comment`, `type` and `preedit`. `start`, `end` and
-`quality` say where the candidate was found and belong to the origin segment;
+`with()` can change `text`, `comment`, `type`, `preedit` and `quality`. `start`
+and `end` say where the candidate was found and belong to the origin segment;
 changing them is retranslation, not filtering, and learning keys off them. A
-script that genuinely needs a different span yields a new candidate.
+script that genuinely needs a different span yields a new candidate. `quality`
+is a rank, not a location: a filter may raise or lower it while keeping the
+same dictionary entry, which is why it is overridable.
 
 `type` stays writable because the host itself relabels. Rime's `simplifier`
 wraps a candidate in a `ShadowCandidate` of type `simplified`; sbsrf's `fix` and
@@ -269,19 +271,19 @@ happen to use:
   translation. `deleteCandidate` marks the segment and fires the delete signal;
   rime decides whether anything is removed.
 - **Recompose.** `pushInput`, `popInput`, `deleteInput`, `clear`, `highlight`,
-  `setOption`, `setProperty`, and `refreshNonConfirmedComposition` /
-  `clearNonConfirmedComposition`. These fire the update signal and may start a
-  new round. They are the ordinary editing surface and were kept from version 1.
+  `setOption`, `setProperty`. These fire the update signal and may start a new
+  round. They are the ordinary editing surface and were kept from version 1.
+- **Processor or option/property callback.** `refreshNonConfirmedComposition`
+  and `clearNonConfirmedComposition` recompose synchronously, so they are
+  refused while a translator, filter or segmentor is walking the current round.
+  A processor is at a key boundary; an option/property callback is at rime's
+  update boundary. An `update` callback is already inside `Compose` and is not
+  allowed. Wanxiang's `charset_filter` refreshes from its option callback, not
+  from its filter body. Call it once, at the end of the callback.
 - **Processor only.** The remaining update actions: `setCaretPos`, `setInput`,
   `clearPreviousSegment`, `reopenPreviousSegment`, `reopenPreviousSelection`,
-  `abortComposition`. No ported component has needed them elsewhere. The check
-  is a runtime check on the entry kind, not a second class.
-
-`refreshNonConfirmedComposition` is the one call that can put a handler inside
-itself, because it re-enters `Compose` synchronously. A real filter needs it
-(Wanxiang's `charset_filter` calls it from a filter), so it stays available from
-every entry. Call it once, at the end of the handler, and not from a translator
-that the refresh will run again.
+  `abortComposition`. No ported component has needed them elsewhere. The checks
+  are runtime checks on the entry kind, not a second class.
 
 The current segment is `context.segment`, a writable view, rather than an
 argument to every handler: a filter's `Apply` has no segment parameter. It is a

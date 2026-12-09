@@ -637,11 +637,24 @@ Composition actions, callable from any entry point:
 | `confirmCurrentSelection()`, `deleteCurrentSelection()` | boolean | the delete form answers false when the selection has no candidate |
 | `beginEditing()` | nothing | |
 | `clearTransientOptions()` | nothing | |
-| `refreshNonConfirmedComposition()`, `clearNonConfirmedComposition()` | boolean | may recompose |
 | `setOption(name, on)`, `setProperty(name, value)` | nothing | may recompose |
 
 These re-run the filters and may start a new round, which is why they are
 grouped apart from the plain input edits.
+
+Processor or option/property callback — calling one from a translator, filter
+or segmentor throws
+`"<name> is only available to a processor or an option/property callback"`:
+
+| Method | Result | Notes |
+| --- | --- | --- |
+| `refreshNonConfirmedComposition()` | boolean | recomposes synchronously |
+| `clearNonConfirmedComposition()` | boolean | drops the unconfirmed segments |
+
+A filter must not recompose the round it is filtering. An option or property
+callback may call `refreshNonConfirmedComposition` once to make the menu follow
+a new option; Wanxiang's `charset_filter` is that case. An `update` callback runs
+inside `Compose` and is not such a boundary.
 
 Processor only — calling one from another entry point throws
 `"<name> is only available to a processor"`:

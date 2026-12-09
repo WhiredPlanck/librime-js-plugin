@@ -15,7 +15,14 @@ namespace js {
 
 // Which entry point is running. `setup` is the component's own create() and
 // dispose(), where no entry-specific rule applies.
-enum class EntryKind { setup, translator, filter, segmentor, processor };
+enum class EntryKind {
+    setup,
+    translator,
+    filter,
+    segmentor,
+    processor,
+    event,
+};
 
 // Where a segment view can find its segment again, so a write lands on what
 // rime holds rather than on a copy.
@@ -67,12 +74,14 @@ public:
     SharedLease Push(EntryKind kind,
                      SegmentAnchor anchor,
                      KeepFunction keep,
-                     SharedLease lease = nullptr);
+                     SharedLease lease = nullptr,
+                     bool can_recompose = false);
     void Pop();
 
     EntryKind kind() const;
     LeaseRef FrameLease() const;
     SegmentAnchor CurrentSegment() const;
+    bool CanRecompose() const;
     void Keep(const std::shared_ptr<Subscription>& subscription) const;
 
 private:
@@ -82,6 +91,7 @@ private:
         SharedLease lease;
         bool owns_lease = true;
         KeepFunction keep;
+        bool can_recompose = false;
     };
 
     std::vector<Scope> scopes_;
@@ -96,7 +106,8 @@ public:
               EntryKind kind,
               SegmentAnchor anchor = {},
               CallStack::KeepFunction keep = {},
-              SharedLease lease = nullptr);
+              SharedLease lease = nullptr,
+              bool can_recompose = false);
     ~CallScope();
 
     CallScope(const CallScope&) = delete;

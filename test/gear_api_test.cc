@@ -252,8 +252,6 @@ TEST_F(GearTest, EveryContextMemberHasTheDocumentedType) {
                         ["context.deleteCurrentSelection", () => context.deleteCurrentSelection(), "boolean"],
                         ["context.beginEditing", () => context.beginEditing(), "undefined"],
                         ["context.clearTransientOptions", () => context.clearTransientOptions(), "undefined"],
-                        ["context.refreshNonConfirmedComposition", () => context.refreshNonConfirmedComposition(), "boolean"],
-                        ["context.clearNonConfirmedComposition", () => context.clearNonConfirmedComposition(), "boolean"],
                         ["context.setOption", () => context.setOption("smoke_option", true), "undefined"],
                         ["context.setProperty", () => context.setProperty("smoke_prop", "v"), "undefined"],
                         ["context.clear", () => context.clear(), "undefined"],
@@ -318,12 +316,20 @@ TEST_F(GearTest, ProcessorOnlyMembersAreGated) {
             const context = engine.context;
             return {
                 *translate() {
-                    try {
-                        context.reopenPreviousSelection();
-                        yield { text: "not gated" };
-                    } catch (error) {
-                        yield { text: error.message };
+                    const messages = [];
+                    for (const call of [
+                        () => context.reopenPreviousSelection(),
+                        () => context.refreshNonConfirmedComposition(),
+                        () => context.clearNonConfirmedComposition(),
+                    ]) {
+                        try {
+                            call();
+                            messages.push("not gated");
+                        } catch (error) {
+                            messages.push(error.message);
+                        }
                     }
+                    yield { text: messages.join("|") };
                 },
             };
         })");
@@ -332,8 +338,13 @@ TEST_F(GearTest, ProcessorOnlyMembersAreGated) {
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
-    EXPECT_EQ(translation->Peek()->text(),
-              "reopenPreviousSelection is only available to a processor");
+    EXPECT_EQ(
+        translation->Peek()->text(),
+        "reopenPreviousSelection is only available to a processor|"
+        "refreshNonConfirmedComposition is only available to a processor or "
+        "an option/property callback|"
+        "clearNonConfirmedComposition is only available to a processor or an "
+        "option/property callback");
 }
 
 TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
@@ -350,6 +361,10 @@ TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
                         ["reopenPreviousSegment", () => context.reopenPreviousSegment()],
                         ["reopenPreviousSelection", () => context.reopenPreviousSelection()],
                         ["abortComposition", () => context.abortComposition()],
+                        ["refreshNonConfirmedComposition",
+                         () => context.refreshNonConfirmedComposition()],
+                        ["clearNonConfirmedComposition",
+                         () => context.clearNonConfirmedComposition()],
                     ];
                     for (const [name, call] of cases) {
                         try {
@@ -369,6 +384,43 @@ TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
     JsProcessor processor(TicketFor("gated_processor"), host_);
     EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kAccepted);
     EXPECT_EQ(engine_->context()->get_property("gated"), "ok");
+}
+
+TEST_F(GearTest, EventCallbackCanRefreshComposition) {
+    WriteModule("refreshing_observer", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            context.on("optionUpdate", () => {
+                context.refreshNonConfirmedComposition();
+                context.setProperty("refreshed", "yes");
+            });
+            return {};
+        })");
+
+    JsProcessor processor(TicketFor("refreshing_observer"), host_);
+    engine_->context()->set_option("some_option", true);
+    EXPECT_EQ(engine_->context()->get_property("refreshed"), "yes");
+}
+
+TEST_F(GearTest, UpdateCallbackCannotRefreshComposition) {
+    WriteModule("updating_observer", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            context.on("update", () => {
+                try {
+                    context.refreshNonConfirmedComposition();
+                } catch (error) {
+                    context.setProperty("update_error", error.message);
+                }
+            });
+            return {};
+        })");
+
+    JsProcessor processor(TicketFor("updating_observer"), host_);
+    engine_->context()->set_input("x");
+    EXPECT_EQ(engine_->context()->get_property("update_error"),
+              "refreshNonConfirmedComposition is only available to a processor "
+              "or an option/property callback");
 }
 
 TEST_F(GearTest, EveryEventNameCanBeSubscribed) {

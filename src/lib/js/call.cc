@@ -17,13 +17,14 @@ SegmentAnchor AnchorIn(Segmentation* composition, const Segment* segment) {
 SharedLease CallStack::Push(EntryKind kind,
                             SegmentAnchor anchor,
                             KeepFunction keep,
-                            SharedLease lease) {
+                            SharedLease lease,
+                            bool can_recompose) {
     const bool borrowed = lease != nullptr;
     if (!borrowed) {
         lease = std::make_shared<Lease>();
     }
-    scopes_.push_back(
-        Scope{kind, anchor, std::move(lease), !borrowed, std::move(keep)});
+    scopes_.push_back(Scope{kind, anchor, std::move(lease), !borrowed,
+                            std::move(keep), can_recompose});
     return scopes_.back().lease;
 }
 
@@ -38,9 +39,10 @@ CallScope::CallScope(CallStack& stack,
                      EntryKind kind,
                      SegmentAnchor anchor,
                      CallStack::KeepFunction keep,
-                     SharedLease lease)
+                     SharedLease lease,
+                     bool can_recompose)
     : stack_(stack) {
-    stack_.Push(kind, anchor, std::move(keep), std::move(lease));
+    stack_.Push(kind, anchor, std::move(keep), std::move(lease), can_recompose);
 }
 
 CallScope::~CallScope() {
@@ -63,6 +65,10 @@ SegmentAnchor CallStack::CurrentSegment() const {
         return {};
     }
     return scopes_.back().anchor;
+}
+
+bool CallStack::CanRecompose() const {
+    return !scopes_.empty() && scopes_.back().can_recompose;
 }
 
 void CallStack::Keep(const std::shared_ptr<Subscription>& subscription) const {
