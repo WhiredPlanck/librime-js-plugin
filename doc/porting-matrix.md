@@ -48,22 +48,18 @@ A port that used Lua's `composition:back()` becomes `context.composition.back`;
 `context.composition.segments`. The accepted prefix remains
 `context.confirmedPos`.
 
-## Next candidates for validation
+## Composition view checks
 
-These are useful next ports because they exercise the composition view without
-requiring a dictionary layer or a built-in component:
+The two existing sbsrf ports that used the Lua composition now read the view:
 
-| Corpus | Script | Why |
+| Script | Change | Result |
 | --- | --- | --- |
-| sbsrf | `key_binder` (already ported) | its `composition:back()` use maps directly to `composition.back` |
-| sbsrf | `sp_editor` (already ported) | its `toSegmentation():get_segments()` use maps directly to `composition.segments` |
+| `key_binder` | `composition:back()` to `context.composition.back` | focused binder test passes |
+| `sp_editor` | `toSegmentation():get_segments()` to `context.composition.segments` | editor and sp_editor tests pass |
 
-`super_tips` also reads the back segment, but it opens a database in `init`, so
-it is not a fit for a composition-only validation pass. The point of switching
-these existing ports is to check that the view returns the same objects and
-ranges as `context.segments` and `context.segment`, not just that a new script
-loads.
+The sbsrf filter suite also passes after the change. `super_tips` reads the
+back segment too, but it opens a database in `init`, so it is not a
+composition-only check.
 
-A port is only a validation if the original behaviour is checked; a script
-that merely loads does not prove the view's semantics. The sbsrf and Wanxiang
-port tests are the pattern: compare the decisions, not only the output text.
+These tests compare decisions, not just successful loading: the key binder's
+match and sent key, and the editor's back-fill and status changes.
