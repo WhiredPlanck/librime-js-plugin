@@ -453,6 +453,29 @@ candidate ranges, `getPreedit()`, and the segments a segmentor describes.
 Outside a call the getter returns the last segment of the composition, or
 `null` when there is none.
 
+## The composition view
+
+`context.composition` is a read-only view of the live segmentation. It is for
+scripts that need to walk every segment, ask whether the composition is empty,
+or read the range rime is currently examining; it cannot replace the
+composition or reach a segment's menu.
+
+| Member | Kind |
+| --- | --- |
+| `segments` | array of live segment views |
+| `back` | the last segment view, or `null` |
+| `empty` | boolean |
+| `currentStart`, `currentEnd` | JS string indices of the current range |
+
+`back` and `empty` are properties, not Lua-style methods. `segments` is the
+same array form as `context.segments`; the views are live and are valid for the
+call that produced the composition view. They are still the writable segment
+views described above; only the composition object itself is read-only.
+`context.confirmedPos` remains the place to read the accepted prefix.
+
+There is no `spans()`: it is not part of core librime, and a component that
+needs it stays outside the v2 contract.
+
 ## Data objects
 
 `KeyInfo` is a plain object built for the duration of the call:
@@ -480,8 +503,8 @@ import { Context, Config, Schema, Engine } from "rime";
 
 The constructors exist so `instanceof` works; none of these types can be built
 from a script, because the host owns every instance. The module also exports
-`Candidate`, `Segment`, `Subscription`, `Reverse`, `Store`, `Dictionary`,
-`UserDictionary` and `Projection` the same way, and:
+`Candidate`, `Segment`, `Composition`, `Subscription`, `Reverse`, `Store`,
+`Dictionary`, `UserDictionary` and `Projection` the same way, and:
 
 | Export | Type | Meaning |
 | --- | --- | --- |
@@ -585,6 +608,7 @@ Properties, read on each access:
 | `confirmedPos` | number, where the accepted prefix ends |
 | `segments` | array of segment views |
 | `segment` | the current or last segment view, or `null` |
+| `composition` | read-only view of the whole composition |
 | `commitHistory` | array of `{ type, text }`, oldest first, at most 20 |
 | `options`, `properties` | read-only objects, copied |
 

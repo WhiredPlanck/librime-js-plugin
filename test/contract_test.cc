@@ -577,6 +577,44 @@ TEST_F(GearTest, ContextReadsTheComposition) {
               (std::vector<std::string>{"abc:3:0:3:3"}));
 }
 
+TEST_F(GearTest, CompositionViewReadsTheSegmentation) {
+    Context* context = engine_->context();
+    context->set_input("abc");
+    Segment first(0, 1);
+    first.status = Segment::kSelected;
+    context->composition().push_back(first);
+    Segment second(1, 3);
+    second.status = Segment::kGuess;
+    context->composition().push_back(second);
+
+    WriteModule("composition_reader", R"(
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    const composition = engine.context.composition;
+                    const back = composition.back;
+                    const readOnly = Object.isFrozen(composition);
+                    yield {
+                        text: [
+                            composition.empty,
+                            composition.segments.length,
+                            back.start,
+                            back.end,
+                            engine.context.confirmedPos,
+                            composition.currentStart,
+                            composition.currentEnd,
+                            Object.keys(composition).length,
+                            readOnly,
+                        ].join(":"),
+                    };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("composition_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 3))),
+              (std::vector<std::string>{"false:2:1:3:1:1:3:0:true"}));
+}
+
 TEST_F(GearTest, ConfirmedPosEndsAtTheLastAcceptedSegment) {
     Context* context = engine_->context();
     context->set_input("abc");

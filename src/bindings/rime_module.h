@@ -27,6 +27,7 @@ struct Classes {
     // Live views over the engine's own objects.
     JSClassID candidate_view = 0;
     JSClassID segment_view = 0;
+    JSClassID composition_view = 0;
     // What context.on() hands back.
     JSClassID subscription = 0;
     // A reverse lookup dictionary.
@@ -56,6 +57,7 @@ void RegisterSchema(JSContext* ctx, JSClassID* class_id);
 void RegisterEngine(JSContext* ctx, JSClassID* class_id);
 void RegisterCandidateView(JSContext* ctx, JSClassID* class_id);
 void RegisterSegmentView(JSContext* ctx, JSClassID* class_id);
+void RegisterCompositionView(JSContext* ctx, JSClassID* class_id);
 void RegisterSubscription(JSContext* ctx, JSClassID* class_id);
 void RegisterReverse(JSContext* ctx, JSClassID* class_id);
 void RegisterStore(JSContext* ctx, JSClassID* class_id);

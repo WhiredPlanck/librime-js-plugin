@@ -18,6 +18,7 @@
 
 #include "bindings/candidate_spec.h"
 #include "bindings/candidate_view.h"
+#include "bindings/composition_view.h"
 #include "bindings/handle.h"
 #include "bindings/input_spec.h"
 #include "bindings/offsets.h"
@@ -215,6 +216,19 @@ JSValue ReadSegments(JSContext* ctx,
         return SegmentsToArray(
                    ctx, Bindings(ctx), Self(ctx, self)->composition(),
                    runtime->calls().FrameLease(), Self(ctx, self)->input())
+            .release();
+    });
+}
+
+JSValue ReadComposition(JSContext* ctx,
+                        JSValueConst self,
+                        int /*argc*/,
+                        JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        Runtime* runtime = SelfState(ctx, self).runtime;
+        return MakeCompositionView(ctx, Bindings(ctx),
+                                   &Self(ctx, self)->composition(),
+                                   runtime->calls().FrameLease())
             .release();
     });
 }
@@ -861,6 +875,7 @@ void RegisterContext(JSContext* ctx, JSClassID* class_id) {
         {"confirmedPos", ReadConfirmedPos},
         {"segment", ReadSegment},
         {"segments", ReadSegments},
+        {"composition", ReadComposition},
         {"commitHistory", ReadCommitHistory},
         {"options", ReadOptions},
         {"properties", ReadProperties},

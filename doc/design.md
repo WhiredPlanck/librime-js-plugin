@@ -255,8 +255,9 @@ component's point of view.
 ### Context: reads first, actions by effect
 
 `Context` is fully exported, so binding it costs nothing on any platform.
-Version 2 takes all of it except what cannot be owned: `composition`,
-`setComposition`, `menu` and the notifier accessors.
+Version 2 takes all of it except what cannot be owned: `setComposition`,
+`menu` and the notifier accessors. The composition itself is exposed as a
+read-only view, not as the C++ object.
 
 Reads are plain values or copies. `commitHistory` is a copied array because the
 accessor is inline and only reads `std::list` operations; `confirmPreviousSelection`
@@ -284,6 +285,13 @@ happen to use:
   `clearPreviousSegment`, `reopenPreviousSegment`, `reopenPreviousSelection`,
   `abortComposition`. No ported component has needed them elsewhere. The checks
   are runtime checks on the entry kind, not a second class.
+
+The whole composition is a read-only view at `context.composition`. It exposes
+`segments`, `back`, `empty`, and the current range, because sbsrf and Wanxiang
+scripts walk more than the last segment. It deliberately has no `setComposition`,
+`menu`, or `spans()`: the first two would hand a script rime's internals, and
+`spans` is a Lua-plugin addition rather than part of core librime. A port that
+needs `spans` stays outside v2.
 
 The current segment is `context.segment`, a writable view, rather than an
 argument to every handler: a filter's `Apply` has no segment parameter. It is a

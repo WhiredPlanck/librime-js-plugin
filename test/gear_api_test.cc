@@ -15,8 +15,9 @@ namespace {
 TEST_F(GearTest, RimeModuleExportsTypes) {
     WriteModule("typed_translator", R"(
         import {
-            Context, Config, Schema, Engine, Candidate, Segment, Subscription,
-            Dictionary, Reverse, Store, UserDictionary, Projection, apiVersion,
+            Context, Config, Schema, Engine, Candidate, Segment, Composition,
+            Subscription, Dictionary, Reverse, Store, UserDictionary, Projection,
+            apiVersion,
             version, userDataDir, sharedDataDir, userId, syncDir, distribution,
             time, reverse, store, dictionary, userDictionary, projection,
         } from "rime";
@@ -31,6 +32,9 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(engine.context instanceof Context, "context type");
             check(engine.schema instanceof Schema, "schema type");
             check(engine.schema.config instanceof Config, "config type");
+            check(typeof Composition === "function", "composition type");
+            check(engine.context.composition instanceof Composition,
+                  "composition instance");
             check(typeof engine.applySchema === "function", "schema switch");
             check(name === "typed_translator", "name comes from the schema");
 
@@ -70,8 +74,8 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(typeof projection === "function", "projection factory");
 
             // The types are exported so instanceof works, never to be built.
-            for (const type of [Context, Config, Schema, Engine, UserDictionary,
-                                 Projection]) {
+            for (const type of [Context, Config, Schema, Engine, Composition,
+                                 UserDictionary, Projection]) {
                 let refused = false;
                 try { new type(); } catch { refused = true; }
                 check(refused, `${type.name} can be constructed`);
@@ -221,6 +225,7 @@ TEST_F(GearTest, EveryContextMemberHasTheDocumentedType) {
 
                         // Reads on a fresh composition.
                         ["context.input", () => context.input, "string"],
+                        ["context.composition", () => context.composition, "object"],
                         ["context.caretPos", () => context.caretPos, "number"],
                         ["context.confirmedPos", () => context.confirmedPos, "number"],
                         ["context.segments", () => context.segments, "object"],
@@ -459,7 +464,7 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
                      "setItem", "getValue", "setValue", "getList", "getMap",
                      "setList", "setMap"],
             engine: ["activeEngine", "compose", "create"],
-            context: ["composition", "setComposition", "segmentation", "menu",
+            context: ["setComposition", "segmentation", "menu",
                       "memory", "dictionary", "userDictionary", "connection",
                       "confirmPreviousSelection", "commitNotifier",
                       "selectNotifier", "updateNotifier", "deleteNotifier",
@@ -468,8 +473,9 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
         };
 
         const exported = [
-            "Candidate", "Config", "Context", "Engine", "Schema", "Segment",
-            "Dictionary", "Projection", "Reverse", "Store", "Subscription",
+            "Candidate", "Composition", "Config", "Context", "Engine", "Schema",
+            "Segment", "Dictionary", "Projection", "Reverse", "Store",
+            "Subscription",
             "UserDictionary", "apiVersion", "dictionary", "distribution",
             "parseKey", "parseSequence", "projection", "reverse",
             "sharedDataDir", "store", "syncDir", "time", "userDataDir",

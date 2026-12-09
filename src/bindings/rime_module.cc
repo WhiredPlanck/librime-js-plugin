@@ -5,6 +5,7 @@
 #include <chrono>
 
 #include "bindings/input_spec.h"
+#include "bindings/composition_view.h"
 #include "bindings/dictionary.h"
 #include "bindings/projection.h"
 #include "bindings/user_dictionary.h"
@@ -173,6 +174,8 @@ const ClassExport kClassExports[] = {
     {"Candidate", "candidate_view", &Classes::candidate_view,
      RegisterCandidateView},
     {"Segment", "segment_view", &Classes::segment_view, RegisterSegmentView},
+    {"Composition", "composition_view", &Classes::composition_view,
+     RegisterCompositionView},
     {"Subscription", "subscription", &Classes::subscription,
      RegisterSubscription},
     {"Reverse", "reverse", &Classes::reverse, RegisterReverse},

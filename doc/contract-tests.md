@@ -112,6 +112,7 @@ learn, lookup, forget, and lookup again, against a temporary user database.
 | CT-20 | `ComponentsOfOneEngineShareState` | components of one engine see the same `engine.shared` object |
 | CT-21 | `StoreKeepsStringsAcrossComponents` | a store write is visible to a later component and a delete sticks |
 | CT-22 | `EventCallbackCanRefreshComposition`, `UpdateCallbackCannotRefreshComposition` | an option callback can refresh, while an update callback and a translator get the boundary error |
+| CT-23 | `CompositionViewReadsTheSegmentation` | `context.composition` reports its empty flag, segment count, back segment, and current range without exposing mutation |
 
 Notes:
 
@@ -157,12 +158,12 @@ this is where adding a name gets reviewed.
 
 | ID | Assertion |
 | --- | --- |
-| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Subscription`, `Dictionary`, `Reverse`, `Store`, `UserDictionary`, `Projection`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir`, `userId`, `syncDir`, `distribution`, `time`, `dictionary`, `reverse`, `store`, `userDictionary`, `projection` |
+| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Composition`, `Subscription`, `Dictionary`, `Reverse`, `Store`, `UserDictionary`, `Projection`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir`, `userId`, `syncDir`, `distribution`, `time`, `dictionary`, `reverse`, `store`, `userDictionary`, `projection` |
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
 | SL-03 | `Engine` has none of `applySchema`, `activeEngine`, `compose`, `create` |
-| SL-04 | `Context` has none of `composition`, `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
+| SL-04 | `Context` has none of `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
 | SL-05 | A view has no own keys and no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type`, `preedit` and `quality`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
-| SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()`, `new UserDictionary()`, `new Projection()` each throw |
+| SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()`, `new Composition()`, `new UserDictionary()`, `new Projection()` each throw |
 
 SL-01..SL-04 are `RimeModuleExportsTypes` and `UndocumentedNamesAreUnreachable`;
 SL-05 is `CandidateViewHasExactlyTheDocumentedShape`; SL-06 is
@@ -201,6 +202,8 @@ tests landed; the last two when the surface was locked.
 | CT-19 | report candidate or segment offsets as UTF-8 bytes |
 | CT-20 | give each component a fresh `engine.shared` object |
 | CT-21 | skip the store write, or keep a deleted key |
+| CT-22 | make a translator refresh the composition, or let an update callback do it |
+| CT-23 | return the context's last segment instead of the composition's back segment |
 
 ## Not checked
 
