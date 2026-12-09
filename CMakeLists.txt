@@ -100,6 +100,30 @@ if(BUILD_TEST)
     endif()
 
     add_subdirectory(test)
+
+    # A Linux link sees every symbol in the Linux library, so a member that
+    # rime.dll does not export only fails in the Windows job. Check both the
+    # plugin objects and the test case objects against a Windows export
+    # manifest while they are built.
+    if(UNIX AND TARGET rime-js-test-objs AND TARGET rime-js-gear-test-objs)
+      find_package(Python3 QUIET COMPONENTS Interpreter)
+      if(Python3_Interpreter_FOUND)
+        add_custom_target(rime-js-windows-abi
+          COMMAND ${Python3_EXECUTABLE}
+                  ${CMAKE_CURRENT_SOURCE_DIR}/tools/windows-abi-check.py
+                  --exports ${CMAKE_CURRENT_SOURCE_DIR}/tools/windows-exports.txt
+                  $<TARGET_OBJECTS:rime-js-test-objs>
+                  $<TARGET_OBJECTS:rime-js-gear-test-objs>
+          DEPENDS rime-js-test-objs rime-js-gear-test-objs
+          COMMENT
+            "Checking plugin and test objects against the Windows rime export list"
+          COMMAND_EXPAND_LISTS
+          VERBATIM)
+        if(TARGET rime-js-gear-test)
+          add_dependencies(rime-js-gear-test rime-js-windows-abi)
+        endif()
+      endif()
+    endif()
   else()
     message(STATUS "Skipping rime-js tests: GTest::gtest_main not found")
   endif()

@@ -108,3 +108,33 @@ For a merged-mode test executable, plugin objects must be compiled without
 therefore links a second object library compiled with `RIME_IMPORTS`
 (`rime-js-test-objs` in `CMakeLists.txt`). This costs one extra compile pass and
 keeps the Windows link valid.
+
+## The local guard
+
+On Unix, when Python 3 is available, the `rime-js-windows-abi` target runs
+`tools/windows-abi-check.py` against both the plugin objects and the test case
+objects, and `rime-js-gear-test` depends on it. A call to an unexported member
+therefore fails the local build instead of waiting for the Windows job:
+
+```console
+cmake --build build --target rime-js-windows-abi
+```
+
+The checker compares undefined `rime::` references with
+`tools/windows-exports.txt`, a manifest taken from a Windows `rime.dll`.
+Regenerate the manifest when the librime build used by CI changes:
+
+```console
+tools/windows-abi-check.py --write-exports rime.dll
+```
+
+It also has explicit checks for overloads the name manifest cannot express:
+the `Ticket(Schema*, ...)` constructor and `Config::SetString(path,
+std::string)`. `Schema::Schema` is the one intentional allowance: the Linux
+object contains the merged-build arm, while the separately linked Windows test
+compiles only the guarded error path.
+
+This is a guard, not a proof. It matches class and method names; a new
+unexported overload with an already-exported name still needs the Windows job.
+Keep the Windows job required, and do not push feature work straight to the
+protected branch.

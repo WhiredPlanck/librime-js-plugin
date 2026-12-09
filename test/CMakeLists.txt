@@ -16,7 +16,7 @@ add_test(NAME rime-js-test COMMAND rime-js-test)
 # directory decides which object library they link; rime_library names a target
 # created after this directory, so it cannot be probed with TARGET here.
 if(rime_js_test_objects AND rime_library)
-  add_executable(rime-js-gear-test
+  add_library(rime-js-gear-test-objs OBJECT
     gear_test.cc
     gear_api_test.cc
     module_test.cc
@@ -28,31 +28,39 @@ if(rime_js_test_objects AND rime_library)
     processor_test.cc
     spec_test.cc
     gear_test_main.cc)
+  target_link_libraries(rime-js-gear-test-objs
+    PRIVATE
+    ${rime_js_test_objects}
+    rime-js-deps
+    ${rime_library}
+    GTest::gtest)
+  target_include_directories(rime-js-gear-test-objs
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+  # The sample tests read the shipped samples in place.
+  target_compile_definitions(rime-js-gear-test-objs
+    PRIVATE
+    RIME_JS_SAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../sample")
+  if(Opencc_DICT_DIR)
+    target_compile_definitions(rime-js-gear-test-objs
+      PRIVATE
+      RIME_JS_OPENCC_DICT_DIR="${Opencc_DICT_DIR}")
+  endif()
+  if(BUILD_SHARED_LIBS)
+    target_compile_definitions(rime-js-gear-test-objs PRIVATE RIME_IMPORTS)
+  endif()
+  # Without this MSVC reads sources in the system code page, and the sample
+  # tests compare against UTF-8 literals.
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(rime-js-gear-test-objs PRIVATE /utf-8)
+  endif()
+  add_executable(rime-js-gear-test
+    $<TARGET_OBJECTS:rime-js-gear-test-objs>)
   target_link_libraries(rime-js-gear-test
     PRIVATE
     ${rime_js_test_objects}
     rime-js-deps
     ${rime_library}
     GTest::gtest)
-  target_include_directories(rime-js-gear-test
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
-  # The sample tests read the shipped samples in place.
-  target_compile_definitions(rime-js-gear-test
-    PRIVATE
-    RIME_JS_SAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../sample")
-  if(Opencc_DICT_DIR)
-    target_compile_definitions(rime-js-gear-test
-      PRIVATE
-      RIME_JS_OPENCC_DICT_DIR="${Opencc_DICT_DIR}")
-  endif()
-  if(BUILD_SHARED_LIBS)
-    target_compile_definitions(rime-js-gear-test PRIVATE RIME_IMPORTS)
-  endif()
-  # Without this MSVC reads sources in the system code page, and the sample
-  # tests compare against UTF-8 literals.
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    target_compile_options(rime-js-gear-test PRIVATE /utf-8)
-  endif()
   # Windows does not look for rime.dll next to a test run from another
   # directory, so put it where the executable can find it.
   if(WIN32 AND BUILD_SHARED_LIBS)

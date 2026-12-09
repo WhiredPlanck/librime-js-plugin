@@ -76,3 +76,21 @@ tools/check-windows-abi.sh <librime>/build
 这是 PR 清单里的手动检查，不是单独的 CI 任务。
 
 合并模式测试要编译两份对象：插件对象不能定义 `RIME_IMPORTS`，测试可执行文件导入 rime 时必须定义 `RIME_IMPORTS`。因此测试额外链接一个定义了 `RIME_IMPORTS` 的对象库（`CMakeLists.txt` 中的 `rime-js-test-objs`）。这会多编译一次插件源码，但能让 Windows 链接成立。
+
+## 本地检查
+
+在 Unix 上，找到 Python 3 时，`rime-js-windows-abi` 目标会检查插件对象和测试用例对象，`rime-js-gear-test` 依赖该目标。这样调用未导出的符号会直接在本地构建失败，不必等到 Windows 任务：
+
+```console
+cmake --build build --target rime-js-windows-abi
+```
+
+检查脚本把未定义的 `rime::` 引用与 `tools/windows-exports.txt` 比较，后者是从 Windows `rime.dll` 生成的导出清单。CI 使用的 librime 构建变化时，重新生成清单：
+
+```console
+tools/windows-abi-check.py --write-exports rime.dll
+```
+
+脚本还显式检查导出清单按名称无法表达的两个重载：`Ticket(Schema*, ...)` 构造函数和 `Config::SetString(path, std::string)`。唯一有意的放行项是 `Schema::Schema`：Linux 对象中包含合并构建分支，而单独链接的 Windows 测试只编译带错误处理的分支。
+
+这是本地检查，不是完整证明。它匹配类名和方法名；如果新增了未导出、但名称与已有导出相同的重载，仍需要 Windows 任务。Windows 任务必须保持必需，不要把功能工作直接推到受保护分支。

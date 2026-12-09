@@ -130,6 +130,8 @@ ctest --test-dir build -R rime-js
 
 Node 宿主把 `"rime"` 映射到 `test/js/rime.js`。它是测试替身，不是完整引擎；发布前仍需在 librime 中运行。安装 Python 3 时，ctest 还会运行 `rime-js-api-coverage`，检查 `contrib/rime.d.ts` 和绑定表是否一致。外部插件和桌面冒烟测试见 [契约测试](doc/contract-tests.zh-CN.md)。
 
+在 Unix 上，找到 Python 3 时，`rime-js-windows-abi` 目标会在 `rime-js-gear-test` 链接前按 Windows 导出清单检查插件对象和测试对象；检查失败表示某处调用只会在 Windows 任务中失败。见 [Windows ABI](doc/windows-abi.zh-CN.md#本地检查)。
+
 可选基准测试在 librime 源码树中运行：
 
 ```bash

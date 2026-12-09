@@ -165,6 +165,11 @@ ctest also runs `rime-js-api-coverage` to compare `contrib/rime.d.ts` with the
 binding tables. External and desktop smoke tests are described in
 [Contract tests](doc/contract-tests.md).
 
+On Unix, when Python 3 is available, the `rime-js-windows-abi` target checks
+the plugin and test objects against the Windows export manifest before
+`rime-js-gear-test` links; a failed check means a call would only fail in the
+Windows job. See [Windows ABI](doc/windows-abi.md#the-local-guard).
+
 Run the opt-in benchmark from the librime tree:
 
 ```bash
