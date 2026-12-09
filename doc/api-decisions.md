@@ -106,7 +106,13 @@ mode changes, and the alternative is exposing dictionary entries.
 **Confirmed position.** `GetConfirmedPosition` is exported, but it is also four
 lines of arithmetic over `segments`: the `end` of the last segment whose
 `status` is `selected`, `confirmed`; zero if there is none. Computed in a script
-rather than added as a getter.
+rather than added as a getter; `test/spec_test.cc` uses the recipe.
+
+**Undoing a confirmation.** There is no "unconfirm" call, and
+`reopenPreviousSegment()` is not one: it reopens the trailing zero-length segment
+rime keeps for pending input. A processor writes `segment.setStatus("selected")`
+instead, which is what sbsrf's editors do, and rime's own editor then treats the
+segment as re-editable.
 
 **Partial commit inside a segment.** Cut at a segment boundary with
 `segments` and `input.slice`. Cutting inside a segment needs the input-to-commit

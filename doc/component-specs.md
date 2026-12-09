@@ -45,11 +45,11 @@ register, not how many files each project has.
 | Corpus | Components | Product | Host compensation | Environment shell |
 | --- | --- | --- | --- | --- |
 | rime-ice | 23 | 17 | 3 | 3 |
-| sbsrf | 15 | 12 | 3 | 0 |
+| sbsrf | 15 | 13 | 2 | 0 |
 | Wanxiang | 19 | 17 | 2 | 0 |
-| **Total** | **57** | **46** | **8** | **3** |
+| **Total** | **57** | **47** | **7** | **3** |
 
-Host compensation, all eight:
+Host compensation, all seven:
 
 | Component | What the host is missing | Verdict |
 | --- | --- | --- |
@@ -61,13 +61,15 @@ Host compensation, all eight:
 | sbsrf `key_binder`, Wanxiang `key_binder` | stock `key_binder` matches literal key codes, not a regular expression over the input; both reimplement it | **Portable.** The condition is a processor's job and the actions are `processKey` plus `setOption`; the pilot in `test/spec_test.cc` runs one. |
 | Wanxiang `custom_phrase` | no way to build a translator over a dictionary from a script, so it constructs a `script_translator` | **Out of scope.** Same rule as the processors. |
 
-Three components moved class on review. `is_in_user_dict` first looked like a
+Four components moved class on review. `is_in_user_dict` first looked like a
 compensation for a missing flag, but `type` already answers the question. Both
 `key_binder`s looked like they needed a new object, and needed a path fix and
-nothing else. And the first pass counted nine host compensations per corpus by
-counting *files* that touched a missing capability; measured per registered
-component the real figure is eight. That correction is the point of doing this
-on specifications rather than on grep hits.
+nothing else. `editor` and `sp_editor` looked blocked on a confirmed position,
+and need a writable segment status, which is also how the position is found.
+And the first pass counted nine host compensations per corpus by counting
+*files* that touched a missing capability; measured per registered component the
+real figure is seven. That correction is the point of doing this on
+specifications rather than on grep hits.
 
 Environment shell: rime-ice `cold_word_drop_logger`, `debuger`, `force_gc`.
 None is in the input pipeline; `force_gc` cannot exist in JavaScript and is not
@@ -133,6 +135,18 @@ selected candidate, commits it, and re-inputs the rest. Emits a commit plus a ne
 input. Keeps nothing.
 *Needs:* `getSelectedCandidate`, `getCommitText`, `caretPos`, `commitText`,
 `clear`, `pushInput`, and the key event.
+
+**`editor` / `sp_editor` (sbsrf, product).**
+Observes the input, the confirmed prefix, the caret and the key. Decides: before
+the composition is committed, a confirmed segment is put back to `selected` so
+rime's own editor still treats it as re-editable; the rest is schema-specific
+pinyin arithmetic. Emits a status change and input edits. Keeps the stroke
+property.
+*Needs:* `segments` with a writable `status`, which is also how the confirmed
+prefix is found (the `end` of the last segment at or past `selected`). Verified
+in `test/spec_test.cc`. `reopenPreviousSegment()` turned out to mean something
+else — reopening the trailing zero-length segment, not undoing a confirmation —
+and the doc now says so.
 
 **`key_binder`, both corpora (product, partly host compensation).**
 Observes the incoming key, the input, the schema's `key_binder/bindings` list,
@@ -241,20 +255,17 @@ be answered explicitly.
 - **Recorded limitations** live in `doc/api-decisions.md` with the recipe for
   each, so the next person does not rediscover them.
 
-## Next
+## Where this leaves the surface
 
-One group is left to try:
+Five pilots now cover the component shapes that put pressure on the contract:
+a correction table, a promotion, hide-with-persistence, a schema key binding and
+a re-editable confirmed segment. Together they needed one path fix (a list index
+is spelled `@0`) and one read (a candidate's `source` type). Nothing else.
 
-- **`editor` / `sp_editor`** (sbsrf): both reopen a confirmed segment to take a
-  correction. `confirmedPosition` is four lines over `segments`; what remains is
-  `reopenPreviousSegment` beside the input edits a processor already has.
-
-`key_binder` is now covered: the pilot runs a schema binding that sends a key
-sequence and flips an option, needing only the `@N` path fix. What it cannot do
-is condition a *built-in* binding on the input without a processor, which is a
-schema limitation rather than an API one.
-
-Everything else on the list needs one of: constructing a built-in component,
-dictionary learning, LevelDB, a reverse-lookup database, or `composition:spans()`.
-These are permanent "no" for v2, recorded with their reasons in
-`doc/api-decisions.md`, not backlog items.
+Everything left needs one of: constructing a built-in component, dictionary
+learning, LevelDB, a reverse-lookup database, or `composition:spans()`. These are
+permanent "no" for v2, recorded with their reasons in `doc/api-decisions.md`, not
+backlog items. Two schema-level observations are worth keeping in mind but are
+not API work: a *built-in* `key_binder` binding cannot be conditioned on the
+input, so that needs a processor; and a filter cannot see past another filter by
+design, so the schema's filter order is the tool.

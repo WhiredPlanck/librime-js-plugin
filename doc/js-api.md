@@ -554,6 +554,25 @@ Methods that read:
 | `getOption(name)` | boolean |
 | `getProperty(name)` | string |
 
+`segments` is enough to find the confirmed prefix, which rime itself exposes
+only as a C++ method. The `end` of the last segment whose `status` is `selected`
+or `confirmed` is where the still-editable input begins:
+
+```js
+let confirmed = 0;
+for (const segment of context.segments) {
+    if (segment.status !== "guess" && segment.status !== "void") {
+        confirmed = segment.end;
+    }
+}
+```
+
+The statuses are writable with `segment.setStatus(name)`, so a processor can put
+a `confirmed` segment back to `selected` before rime's own editor decides the
+composition is finished; that is how a schema keeps a just-built sentence
+re-editable. `reopenPreviousSegment()` is a different thing: it reopens the
+trailing zero-length segment rime keeps for pending input.
+
 Composition actions, callable from any entry point:
 
 | Method | Result | Notes |

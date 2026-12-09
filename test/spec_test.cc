@@ -367,6 +367,73 @@ TEST_F(SpecTest, RoutesASchemaBindingToAKeySequence) {
     std::filesystem::remove(directory / "key_bindings.js", error);
 }
 
+// Spec: before the composition is committed, a segment the user confirmed
+// should still be re-editable, and the component needs to know where the
+// confirmed prefix ends.
+TEST_F(SpecTest, MakesAConfirmedSegmentEditableAgain) {
+    WriteModule("editable_editor", R"(
+        export function create({ engine }) {
+            const { context } = engine;
+            const atOrPastSelected = (status) =>
+                status === "selected" || status === "confirmed";
+            return {
+                process(key) {
+                    if (key.repr !== "space" || key.release) return "noop";
+
+                    // The confirmed boundary: the end of the last segment the
+                    // user has accepted. Four lines over `segments`.
+                    let confirmed = 0;
+                    for (const segment of context.segments) {
+                        if (atOrPastSelected(segment.status)) {
+                            confirmed = segment.end;
+                        }
+                    }
+                    if (confirmed === 0) return "noop";
+
+                    // rime's own editor only reopens what is merely selected,
+                    // so put the confirmed segments back a step.
+                    for (const segment of context.segments) {
+                        if (segment.status === "confirmed") {
+                            segment.setStatus("selected");
+                        }
+                    }
+                    return "accepted";
+                },
+            };
+        })");
+    JsProcessor processor(TicketFor("editable_editor"), host_);
+    Context* context = engine_->context();
+
+    // Nothing confirmed: the component leaves the composition alone.
+    context->set_input("ab");
+    ASSERT_TRUE(context->composition().AddSegment(Segment(0, 2)));
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("space")), kNoop);
+    EXPECT_EQ(context->composition().back().status, Segment::kVoid);
+
+    // A confirmed prefix becomes selected, and the segment after it stays.
+    context->composition().clear();
+    Segment confirmed(0, 1);
+    confirmed.status = Segment::kConfirmed;
+    ASSERT_TRUE(context->composition().AddSegment(confirmed));
+    Segment tail(1, 2);
+    tail.status = Segment::kGuess;
+    context->composition().push_back(tail);
+    context->set_input("ab");
+
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("space")), kAccepted);
+    ASSERT_EQ(context->composition().size(), 2U);
+    EXPECT_EQ(context->composition()[0].status, Segment::kSelected);
+    EXPECT_EQ(context->composition()[1].status, Segment::kGuess);
+
+    // A key the component does not act on leaves everything as it was.
+    Segment again(0, 1);
+    again.status = Segment::kConfirmed;
+    context->composition().clear();
+    ASSERT_TRUE(context->composition().AddSegment(again));
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kNoop);
+    EXPECT_EQ(context->composition()[0].status, Segment::kConfirmed);
+}
+
 }  // namespace
 }  // namespace test
 }  // namespace js
