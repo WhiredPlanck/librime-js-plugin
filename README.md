@@ -46,6 +46,9 @@ The full contract — what a factory receives, the four handlers, the data
 objects, the `rime` module and its `Context` / `Config` / `Schema` / `Engine`
 bindings, error behaviour and lifetime rules — is in
 [doc/js-api.md](doc/js-api.md). Runnable examples are in [sample/](sample/).
+Why the surface looks the way it does, what it deliberately leaves out and what
+that costs is in [doc/api-decisions.md](doc/api-decisions.md), and the component
+specifications behind it in [doc/component-specs.md](doc/component-specs.md).
 
 ## Requirements
 

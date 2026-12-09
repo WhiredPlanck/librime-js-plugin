@@ -262,7 +262,8 @@ v2 follows it:
 
 - A candidate a script may hand back is a **view**: a host class whose fields
   are prototype getters. Reading, destructuring and `JSON.stringify` (via
-  `toJSON`) give the seven fields.
+  `toJSON`) give the seven data fields; `source` is a further view-only read
+  that is deliberately not serialised, because a copy has no provenance.
 - `Object.keys(view)` is empty, so `{ ...view }` is `{}`. Yielding that is a
   candidate without `text`, which already ends the round; the message names the
   fix: `use candidate.with({ ... })`.
@@ -270,9 +271,16 @@ v2 follows it:
   applied. This is the documented way to modify a candidate.
 - Overridable: `text`, `comment`, `type`, `preedit`. `start`, `end` and
   `quality` belong to the origin segment; passing one to `with()` is an error
-  rather than a silent detach from what the candidate learns into. `preedit` is
-  overridable because scripts rewrite what is displayed (tone removal, stroke
-  hints) without changing what the candidate is.
+  rather than a silent detach from what the candidate learns into.
+- `type` is overridable because the host itself relabels: `simplifier` turns a
+  candidate into a `ShadowCandidate` of type `simplified`, and sbsrf's `fix` and
+  `auto_length` do the same from a script. What core then needs is the label it
+  came from — `speller` and `single_char_filter` both call
+  `GetGenuineCandidate(...)->type()` — so a view carries `source` for it, equal
+  to `type` until something relabels. Only the type is readable that way: core
+  never asks for the genuine text or comment, and the components that do
+  (`super_filter`, `auto_phrase`) are negotiating filter order, which the schema
+  settles.
 - Yielding the view unchanged keeps the original candidate; that is the common
   case.
 - A view lives only as long as its translation. Yielding an old one ends the
@@ -283,14 +291,15 @@ v2 follows it:
   copy is data.**
 - Views are frozen, so `candidate.comment = "x"` throws.
 
-The seven fields, on a view or a plain spec:
+The seven data fields, on a view or a plain spec, plus `source` on a view:
 
 ```js
 {
   text, comment, preedit,   // strings
   quality,                  // number, higher wins
-  type,                     // string; the kind
+  type,                     // string; the kind, overridable
   start, end,               // numbers; range in the input
+  source,                   // view only; the kind it was produced with
 }
 ```
 
@@ -568,20 +577,26 @@ memory adapter configured per component, not an exposed `UserDictionary`.
 
 ## How far the three corpora get
 
-What the surface covers, measured against the scripts rather than guessed. A
-few representative components ship in `sample/js/`, each opening with the
-project it came from, and the behaviours that came out of the rest are tested
-in `test/filter_test.cc`, `test/translator_test.cc` and `test/processor_test.cc`.
+Measured per registered component: 37 of 57 are expressible in v2, 20 are not.
+`doc/component-specs.md` has the classification and the specifications the
+counts rest on; `doc/api-decisions.md` records what each missing piece would
+cost and why it was turned down.
 
-| Corpus | What ran on v2 | Still needed |
-| --- | --- | --- |
-| rime-ice | `autocap_filter`, `t9_preedit` and `select_character` ship in `sample/js/`, as does `pin_cand_filter`; script spacing, pronunciation comments, spacing after a commit, candidate demotion and identifiers were ported while the surface settled | `lunar` needs a database jar; `search` and the `cold_word_drop` family need `Memory`, `Projection` or the user dictionary; `force_gc` has no JS equivalent |
-| sbsrf | `postpone` and `radicals` ship in `sample/js/`, as does `select_key_to_comment`; `stroke_filter` was ported while the surface settled | `get_confirmed_position()` has no v2 read; `selector` constructs a processor and rewrites select keys; `fix` needs `.fixed.txt` and the `core` helpers; `lookup_filter` needs the sbsrf file loader. `composition:back()`, `empty()` and `toSegmentation():get_segments()` are `context.segment` and `context.segments` |
-| Wanxiang | `number_conversion` ships in `sample/js/`, as does `super_english`'s case derivation as `english_case_translator.js`; `random_tools` was ported while the surface settled | `candidate.getGenuine()` and `candidate.spans()`, `composition:spans()`; `charset_filter` needs `UserDb` and an option-update connection; `custom_phrase` builds a translator from a component; `super_tips` reads LevelDB. Of its forty-six `composition` calls, twenty-six are `back()` and fourteen are `empty()`, both covered by `context.segment` and `context.segments` |
+| Corpus | Expressible | Not expressible | Why |
+| --- | --- | --- | --- |
+| rime-ice | 21 / 23 | `lunar`, `search` | a reverse-lookup database file; dictionary learning |
+| sbsrf | 9 / 15 | `ascii_composer`, `selector`, `popping`, `auto_length`, `hint`; `key_binder` in part | constructing a built-in processor; `Memory`; the key-binding action set |
+| Wanxiang | 7 / 19 | `auto_phrase`, `charset_filter`, `context_reorder`, `custom_phrase`, `force_upper_aux`, `partial_commit`, `super_english`, `super_lookup`, `super_processor`, `super_replacer`, `super_sequence`, `super_tips` | `Memory`, `LevelDb`, a reverse database, component construction, `composition:spans()` |
 
-Ported scripts settled one addition: `preedit` became overridable through
-`with()` when the stroke filter asked to change what is shown without changing
-what the candidate is. The rest are additions, not shapes: `confirmedPosition`
-is one more getter, and `genuine`/`spans` are one more read on the candidate
-view. None is needed by rime-ice, so none is in v2 until a script that needs it
-is being ported.
+The counts are lower than an earlier pass that counted grep hits per file: nine
+of the 57 components exist only to compensate for a host limitation, and the
+sharpened classification (per component, from a specification) is what makes
+that visible.
+
+What the corpora settled, as additions rather than shapes:
+
+- `preedit` became overridable through `with()` when the stroke filter asked to
+  change what is shown without changing what the candidate is.
+- `source` was added beside `type`, because the host relabels (its own
+  `simplifier`) and its gears recover the original type by unwrapping a shadow.
+  The view exposes that one fact, not the shadowed candidate.
