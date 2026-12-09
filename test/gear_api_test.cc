@@ -319,7 +319,8 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
 
         const exported = [
             "Candidate", "Config", "Context", "Engine", "Schema", "Segment",
-            "Subscription", "apiVersion", "sharedDataDir", "userDataDir", "version",
+            "Subscription", "apiVersion", "parseKey", "sharedDataDir",
+            "userDataDir", "version",
         ];
 
         function complain(where, names) {

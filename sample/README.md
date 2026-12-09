@@ -23,10 +23,16 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/radicals.js` | filter | a tag, and a table from the user directory |
 | `js/number_conversion.js` | translator | many forms of one number, from a trigger |
 | `js/select_character.js` | processor | rewriting the composition from the selection |
+| `js/key_binder.js` | processor | a schema binding conditioned on the input |
 
-The last six are ports of components from existing schemas, kept close to the
+The last seven are ports of components from existing schemas, kept close to the
 originals; each file opens by naming the project it came from. They also show
 how a real component reads its own settings:
+
+- `key_binder` reads `key_binder/bindings`, a list of maps read one entry at a
+  time, and `key_binder/tags`, which defaults to `["abc"]`. Each binding is
+  `{ accept, match, send_sequence }`, with `match` optional and
+  `{option:name=toggle}` allowed anywhere in the sequence.
 
 - `postpone` acts only while the `postpone` switch is on and the caret is at
   the end of the input.
@@ -35,7 +41,8 @@ how a real component reads its own settings:
 - `number_conversion` takes its trigger from the second character of
   `recognizer/patterns/number`, and tags the segment as it answers.
 - `select_character` reads `key_binder/select_first_character` and
-  `key_binder/select_last_character`; the other two need no settings.
+  `key_binder/select_last_character`; `autocap_filter` and `t9_preedit` need no
+  settings.
 
 The part after `@` is the module, and the part before it is the component type
 the plugin registers. A bare name resolves to `js/<name>.js`; `./name.js` and
@@ -78,6 +85,7 @@ patch:
     - navigator
     - express_editor
     - js_processor@f4_processor
+    - js_processor@key_binder
 ```
 
 Two of the translators only act on a tagged segment, so their recognizer

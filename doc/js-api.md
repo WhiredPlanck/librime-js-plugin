@@ -473,6 +473,22 @@ from a script, because the host owns every instance. The module also exports
 | `apiVersion` | number | the contract described here; currently `2` |
 | `version` | string | librime's version |
 | `userDataDir`, `sharedDataDir` | string | the directories rime is using |
+| `parseKey(text)` | `KeyInfo` or `null` | parses a key name the way rime does |
+
+`parseKey` is what a component compares an incoming key against when the key
+comes from a schema string, such as a `key_binder` `accept`. Rime owns the key
+names, so `parseKey("`")` and `parseKey("grave")` give the same key, and
+comparing `keycode` and `modifier` is exact:
+
+```js
+const wanted = parseKey(binding.accept);   // "Control+j", "space", "`", ...
+if (wanted && key.keycode === wanted.keycode &&
+    key.modifier === wanted.modifier) { /* ... */ }
+```
+
+`repr` on a `KeyInfo` is rime's canonical spelling, which is not always what the
+schema wrote: the backtick comes back as `grave`. Compare the numbers, not the
+text.
 
 ### `Schema`
 

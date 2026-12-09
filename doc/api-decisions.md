@@ -72,6 +72,13 @@ into the candidate. Cost: one indirection and a rule about when views die.
 find their own data files and to branch on the API version. Alternative: none;
 this is the minimum for a portable component.
 
+**`parseKey(text)` is exported** — rime owns the key-name table, and a component
+that compares an incoming key against a schema's `accept` needs it: writing the
+table in JavaScript is thousands of names, and comparing `repr` text instead
+fails for every key whose schema spelling is not rime's canonical one (the
+backtick is written `\``, and comes back as `grave`). Alternative: tell authors
+to write canonical names. Cost: one function; no state, no lifetime.
+
 **List entries are named `@0` in a config path** — that is rime's own spelling,
 and its typed getters accept only that, so `getListSize` plus `getString` can
 walk `key_binder/bindings` one field at a time. `get()` also takes a bare

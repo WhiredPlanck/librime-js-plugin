@@ -2,6 +2,7 @@
 
 #include <rime/service.h>
 
+#include "bindings/input_spec.h"
 #include "gear/js_translation_source.h"
 #include "lib/js/runtime.h"
 #include "lib/js/value.h"
@@ -93,6 +94,12 @@ bool ExportString(JSContext* ctx,
                        JS_NewStringLen(ctx, text.data(), text.size()));
 }
 
+bool ExportParseKey(JSContext* ctx, JSModuleDef* module) {
+    JSValue function =
+        JS_NewCFunction2(ctx, ParseKey, "parseKey", 1, JS_CFUNC_generic, 0);
+    return ExportValue(ctx, module, "parseKey", function);
+}
+
 bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
     const Deployer& deployer = Service::instance().deployer();
     return ExportValue(ctx, module, "apiVersion", JS_NewInt32(ctx, 2)) &&
@@ -133,6 +140,9 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     }
     JS_FreeValue(ctx, table);
     if (status == 0 && !ExportSettings(ctx, module)) {
+        status = -1;
+    }
+    if (status == 0 && !ExportParseKey(ctx, module)) {
         status = -1;
     }
     return status;
@@ -176,7 +186,7 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     for (const char* name :
          {"Context", "Config", "Schema", "Engine", "Candidate", "Segment",
           "Subscription", "apiVersion", "version", "userDataDir",
-          "sharedDataDir"}) {
+          "sharedDataDir", "parseKey"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }

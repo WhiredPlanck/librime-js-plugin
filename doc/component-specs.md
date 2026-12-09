@@ -156,10 +156,11 @@ actions are key sequences fed back to the engine and option changes that keep
 the highlighted candidate. Emits the engine's answer plus whatever the actions
 changed. Keeps the parsed bindings.
 *Needs:* `context` reads and writes, `setOption`, `refreshNonConfirmedComposition`,
-`highlight`, `engine.processKey`, `key.repr`, and `key_binder/bindings` read per
-entry. Verified in `test/spec_test.cc`, which also found that v2 spelled a list
-index `0` where rime spells it `@0`, so only `get()` worked and the typed
-getters did not.
+`highlight`, `engine.processKey`, `key_binder/bindings` read per entry, and
+`parseKey` for the `accept` string. Ships as `sample/js/key_binder.js` and is
+tested in `test/sample_test.cc`; the pilot that came first is in
+`test/spec_test.cc` and also found that v2 spelled a list index `0` where rime
+spells it `@0`, so only `get()` worked and the typed getters did not.
 *Not needed:* the stock `key_binder` can already bind a literal key to a
 sequence; what it cannot do is condition on the input. That condition is a
 processor's work, which is what both scripts already are.
@@ -260,7 +261,11 @@ be answered explicitly.
 Five pilots now cover the component shapes that put pressure on the contract:
 a correction table, a promotion, hide-with-persistence, a schema key binding and
 a re-editable confirmed segment. Together they needed one path fix (a list index
-is spelled `@0`) and one read (a candidate's `source` type). Nothing else.
+is spelled `@0`), one read (a candidate's `source` type) and one function
+(`parseKey`, so a schema's `accept` string can be compared without a copy of
+rime's key-name table). Nothing else. The key binding now ships as
+`sample/js/key_binder.js`; the other four are in `sample/js/` or
+`test/spec_test.cc`.
 
 Everything left needs one of: constructing a built-in component, dictionary
 learning, LevelDB, a reverse-lookup database, or `composition:spans()`. These are

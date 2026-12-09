@@ -558,6 +558,32 @@ TEST_F(GearTest, ConfigPathsNameAListEntryTheWayRimeDoes) {
               (std::vector<std::string>{"true"}));
 }
 
+TEST_F(GearTest, ParseKeyUsesRimeKeyNames) {
+    WriteModule("key_name_reader", R"(
+        import { parseKey } from "rime";
+        export function create() {
+            return {
+                *translate() {
+                    const grave = parseKey("grave");
+                    const backtick = parseKey("`");
+                    const space = parseKey("space");
+                    const chord = parseKey("Control+j");
+                    const ok =
+                        grave !== null && backtick !== null &&
+                        grave.keycode === backtick.keycode &&
+                        grave.repr === "grave" &&
+                        space.keycode === 0x20 &&
+                        chord.ctrl === true && chord.repr === "Control+j" &&
+                        parseKey("no such key") === null;
+                    yield { text: String(ok) };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("key_name_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true"}));
+}
+
 TEST_F(GearTest, CommitHistoryIsACopy) {
     engine_->ProcessKey(KeyEvent("a"));
     WriteModule("history_reader", R"(

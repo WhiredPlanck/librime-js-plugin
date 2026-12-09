@@ -1,5 +1,7 @@
 #include "bindings/input_spec.h"
 
+#include <rime/key_table.h>
+
 #include "bindings/rime_module.h"
 #include "bindings/segment_view.h"
 
@@ -62,6 +64,24 @@ Value KeyEventToValue(JSContext* ctx, const KeyEvent& key_event) {
     SetProperty(ctx, object.get(), "release",
                 NewBool(ctx, key_event.release()).get());
     return object;
+}
+
+JSValue ParseKey(JSContext* ctx,
+                 JSValueConst /*this_value*/,
+                 int argc,
+                 JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "parseKey requires a key name");
+        }
+        // rime owns the key-name table, so a script that has an "accept" string
+        // from the schema asks here instead of keeping a copy of the names.
+        const KeyEvent key(ToString(ctx, argv[0]));
+        if (key.keycode() == 0 && key.modifier() == 0) {
+            return JS_NULL;
+        }
+        return KeyEventToValue(ctx, key).release();
+    });
 }
 
 }  // namespace js

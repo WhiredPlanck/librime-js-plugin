@@ -21,5 +21,13 @@ Value SegmentationToValue(JSContext* ctx,
                           LeaseRef lease);
 Value KeyEventToValue(JSContext* ctx, const KeyEvent& key_event);
 
+// Parses a key name ("grave", "`", "Control+j") the way rime does, so a script
+// comparing against a schema's "accept" string does not carry a copy of the
+// keysym table. Returns null when the name is not a key.
+JSValue ParseKey(JSContext* ctx,
+                 JSValueConst /*this_value*/,
+                 int argc,
+                 JSValueConst* argv) noexcept;
+
 }  // namespace js
 }  // namespace rime

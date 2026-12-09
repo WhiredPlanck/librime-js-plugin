@@ -8,10 +8,14 @@
 #include <rime/key_event.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
+#include <rime/service.h>
 #include <rime/translation.h>
 
 #include <filesystem>
+#include <fstream>
 #include <regex>
+#include <sstream>
+#include <string>
 
 #include "gear/js_filter.h"
 #include "gear/js_processor.h"
@@ -320,6 +324,131 @@ TEST_F(SampleTest, PinCandFilter) {
     type("le");
     EXPECT_EQ(Texts(single.Apply(mixed_source, &mixed_candidates)),
               (std::vector<std::string>{"乐", "了", "啦"}));
+}
+
+TEST_F(SampleTest, KeyBinder) {
+    // Bindings are read from the schema's own key_binder section, the way a
+    // user's config writes them. This is the part rime's stock key_binder
+    // cannot do: a binding conditioned on the input.
+    auto bindings = New<ConfigList>();
+    auto guarded = New<ConfigMap>();
+    guarded->Set("accept", New<ConfigValue>("Control+p"));
+    guarded->Set("match", New<ConfigValue>("^[a-z]{1,4}$"));
+    guarded->Set("send_sequence", New<ConfigValue>("{Up}"));
+    bindings->Append(guarded);
+    auto punctuated = New<ConfigMap>();
+    // A key named by its character rather than its rime name: both spellings
+    // parse to the same key.
+    punctuated->Set("accept", New<ConfigValue>("`"));
+    punctuated->Set("send_sequence", New<ConfigValue>("{BackSpace}{a}"));
+    bindings->Append(punctuated);
+    auto switched = New<ConfigMap>();
+    switched->Set("accept", New<ConfigValue>("Control+t"));
+    switched->Set("send_sequence",
+                  New<ConfigValue>("{option:simplified=toggle}"));
+    bindings->Append(switched);
+    // A sent key that another binding would also catch: the sequence must not
+    // start a second round of bindings.
+    auto sender = New<ConfigMap>();
+    sender->Set("accept", New<ConfigValue>("Control+a"));
+    sender->Set("send_sequence", New<ConfigValue>("{b}"));
+    bindings->Append(sender);
+    auto chained = New<ConfigMap>();
+    chained->Set("accept", New<ConfigValue>("b"));
+    chained->Set("send_sequence", New<ConfigValue>("{c}"));
+    bindings->Append(chained);
+
+    // A schema-driven component is loaded by the process-wide host, whose
+    // search path is the user's js directory, so put the shipped sample there
+    // the way a deployment would.
+    std::ifstream sample(kSampleDir / "js" / "key_binder.js");
+    ASSERT_TRUE(sample);
+    std::stringstream source;
+    source << sample.rdbuf();
+    WriteFile(
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+            "js" / "key_binder.js",
+        source.str());
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("schema/schema_id", "sample_binder"));
+    ASSERT_TRUE(config->SetInt("menu/page_size", 5));
+    ASSERT_TRUE(config->SetItem("key_binder/bindings", bindings));
+    auto tags = New<ConfigList>();
+    tags->Append(New<ConfigValue>("abc"));
+    ASSERT_TRUE(config->SetItem("key_binder/tags", tags));
+    auto processors = New<ConfigList>();
+    processors->Append(New<ConfigValue>("js_processor@key_binder"));
+    ASSERT_TRUE(config->SetItem("engine/processors", processors));
+    engine_->ApplySchema(engine_->schema());
+
+    Context* context = engine_->context();
+
+    // No code segment, no bindings: the component waits for input.
+    EXPECT_FALSE(engine_->ProcessKey(KeyEvent("`")));
+
+    // With the code segment in place, the input-conditioned binding fires.
+    context->set_input("nihao");
+    Segment segment(0, 5);
+    segment.status = Segment::kGuess;
+    segment.tags.insert("abc");
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+
+    context->Clear();
+    context->set_input("ni");
+    Segment short_code(0, 2);
+    short_code.status = Segment::kGuess;
+    short_code.tags.insert("abc");
+    ASSERT_TRUE(context->composition().AddSegment(short_code));
+
+    // The sent "{Up}" goes through the engine, which has no other processor, so
+    // it lands in the commit history as an unhandled key.
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+p")));
+    EXPECT_FALSE(engine_->ProcessKey(KeyEvent("Control+q")));
+
+    // A longer input no longer matches the pattern, so the binding is skipped.
+    context->Clear();
+    context->set_input("wanxiang");
+    Segment long_code(0, 8);
+    long_code.status = Segment::kGuess;
+    long_code.tags.insert("abc");
+    ASSERT_TRUE(context->composition().AddSegment(long_code));
+    EXPECT_FALSE(engine_->ProcessKey(KeyEvent("Control+p")));
+
+    // "b" sent from a binding lands as typed input, and does not fire the
+    // binding that would send "c"; the same key from the user does.
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+a")));
+    EXPECT_EQ(context->commit_history().latest_text(), "b");
+    EXPECT_EQ(context->commit_history().repr().find("[c]c"), std::string::npos)
+        << context->commit_history().repr();
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("b")));
+    EXPECT_EQ(context->commit_history().latest_text(), "c");
+
+    // The option binding flips the switch, once per press. Rebuilding the menu
+    // drops the segment, and this harness has no segmentor to make another, so
+    // the test puts one back between presses the way an engine would.
+    context->Clear();
+    context->set_input("ni");
+    ASSERT_TRUE(context->composition().AddSegment(short_code));
+    EXPECT_FALSE(context->get_option("simplified"));
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+t")));
+    EXPECT_TRUE(context->get_option("simplified"));
+
+    context->Clear();
+    context->set_input("ni");
+    ASSERT_TRUE(context->composition().AddSegment(short_code));
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+t")));
+    EXPECT_FALSE(context->get_option("simplified"));
+
+    // A key named as its character reaches the binding the schema wrote that
+    // way.
+    context->Clear();
+    context->set_input("ni");
+    Segment again(0, 2);
+    again.status = Segment::kGuess;
+    again.tags.insert("abc");
+    ASSERT_TRUE(context->composition().AddSegment(again));
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("`")));
 }
 
 TEST_F(SampleTest, F4Processor) {
