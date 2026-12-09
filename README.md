@@ -3,7 +3,7 @@
 ![Build status](https://github.com/WhiredPlanck/librime-js-plugin/actions/workflows/ci.yml/badge.svg)
 
 A librime plugin that lets a schema extend the engine with JavaScript. It
-supplies the same four component types as librime-lua, but the script contract
+provides the same four component types as librime-lua, but the script contract
 is ES modules and plain data rather than a mirrored C++ API:
 
 ```js
@@ -32,7 +32,7 @@ patch:
 | Type | Handler | Purpose |
 | --- | --- | --- |
 | `js_translator` | `translate(input, segment)` | produces candidates |
-| `js_filter` | `filter(translation, candidates)` | rewrites candidates lazily |
+| `js_filter` | `filter(translation)`, optional `tagsMatch(segment)` | rewrites candidates lazily |
 | `js_processor` | `process(key)` | handles raw key events |
 | `js_segmentor` | `segment(segmentation)` | recognises segments |
 
@@ -42,17 +42,24 @@ and `../shared/name` name a file directly. A leading `*`, as Lua scripts write
 it, is accepted and ignored. `rime.js` can still hold several components as
 named exports.
 
-The full contract — what a factory receives, the four handlers, the data
-objects, the `rime` module and its `Context` / `Config` / `Schema` / `Engine`
-bindings, error behaviour and lifetime rules — is in
-[doc/js-api.md](doc/js-api.md). Runnable examples are in [sample/](sample/).
-Why the surface looks the way it does, what it deliberately leaves out and what
-that costs is in [doc/api-decisions.md](doc/api-decisions.md), and the component
-specifications behind it in [doc/component-specs.md](doc/component-specs.md).
+## Documentation
+
+| Document | Audience and content |
+| --- | --- |
+| [`doc/js-api.md`](doc/js-api.md) | the contract: handlers, data objects, `Context`/`Config`/`Schema`/`Engine`, errors and lifetime |
+| [`sample/`](sample/) | runnable components, and the schema patch that enables them |
+| [`doc/porting.md`](doc/porting.md) | what a Lua component needs, which of 57 existing ones fit, and the pilots behind that count |
+| [`doc/design.md`](doc/design.md) | why the API has this shape, what it rejects, and what that costs |
+| [`doc/contract-tests.md`](doc/contract-tests.md) | the tests that lock the surface and behaviour, plus the mutations that break them |
+| [`doc/windows-abi.md`](doc/windows-abi.md) | which librime symbols a Windows plugin cannot link, and what this one does instead |
+
+Start with `doc/js-api.md`; read `doc/porting.md` before rewriting a Lua
+component, because the existing implementation may be working around a limit
+that is better left as one.
 
 ## Requirements
 
-- librime with `ENABLE_EXTERNAL_PLUGINS=ON` (not needed on Windows, see below)
+- librime with `ENABLE_EXTERNAL_PLUGINS=ON` (not needed on Windows; see below)
 - quickjs-ng, bundled as a submodule and linked statically into the plugin
 - CMake 3.25 or newer, which is what librime itself requires; the plugin's own
   `cmake_minimum_required` is lower because it is only ever a subdirectory
@@ -76,15 +83,15 @@ On Windows, build with `-DBUILD_MERGED_PLUGINS=ON -DENABLE_EXTERNAL_PLUGINS=OFF`
 instead. Rime cannot load external plugin libraries on Windows yet, so the
 plugin is compiled into `rime.dll` and there is no separate file to install.
 That mode also means a plugin test has to link the plugin's objects against
-`rime.lib`, which is what `doc/windows-abi.md` is about; it records the
-symbols rime does not export and what this plugin does instead.
+`rime.lib`; [`doc/windows-abi.md`](doc/windows-abi.md) records what rime does
+not export and how this plugin avoids it.
 
 ## Installing
 
 `cmake --install build` copies the plugin to `<libdir>/rime-plugins/`, the
-directory rime scans for plugins at startup. To update an installed copy,
-replace the file and restart the input method; scripts under
-`<user data>/js/` are read at deploy time and need no reinstall.
+directory rime scans at startup. To update an installed copy, replace the file
+and restart the input method; scripts under `<user data>/js/` are read at deploy
+time and need no reinstall.
 
 The file name and the module name have to agree: `librime-js.so` provides the
 module `js`, and rime derives the module name from the file stem. An old
@@ -102,13 +109,13 @@ ctest --test-dir build -R rime-js
 ```
 
 They cover the runtime, the four component types against a real engine, and
-every shipped sample, including a few components ported from existing schemas,
-so the documentation and the samples stay in step with the code.
+every shipped sample, including components ported from existing schemas. This
+keeps the documentation, the samples and the code in step.
 
-## Not available
+## What the runtime does not have
 
 The embedded engine has no `Intl`, no `Temporal` and no `structuredClone`, and
-the host does not provide a timer. `Intl` and `Temporal` are being ported
-upstream, so scripts will gain them without change. `console.*` is available and
-writes to rime's log; `Symbol.dispose` and `using` work inside a script.
-`doc/js-api.md` lists what to use instead.
+the host provides no timer. `Intl` and `Temporal` are being ported upstream, so
+scripts will gain them without change. `console` writes to rime's log;
+`Symbol.dispose` and `using` work inside a script. See
+[`doc/js-api.md`](doc/js-api.md#runtime) for what to use instead.

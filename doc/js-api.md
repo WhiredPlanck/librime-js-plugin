@@ -1,56 +1,53 @@
 # JavaScript component API
 
-A JavaScript component is an ES module that rime loads when a schema names it.
-This document is the contract: what the host passes in, what it expects back,
-and what a script can rely on. It describes API version 2, which `rime.apiVersion`
-reports.
+A component is an ES module that rime loads when a schema names it. This
+document is its contract: what the host passes in, what it expects back, and
+what a script can rely on. It describes API version 2, the value of
+`rime.apiVersion`.
 
-## Runtime baseline
+## Runtime
 
-The plugin embeds quickjs-ng with the standard library modules compiled in.
-`std` and `os` are registered, and are imported rather than globals:
+The plugin embeds quickjs-ng with its standard library modules. `std` and `os`
+are registered and must be imported rather than used as globals:
 
 ```js
 import * as std from "std";
 ```
 
-A `console` object is always available as a global; see "Logging".
+`console` is always available; see "Logging".
 
-The engine is a compact implementation, not a browser or Node. What is
-deliberately absent:
+The engine is small on purpose. These features are absent:
 
-| Feature | Consequence |
+| Feature | What to do instead |
 | --- | --- |
-| `Intl` | No locale-aware formatting. Use `Date` plus your own helpers. |
+| `Intl` | No locale-aware formatting. Use `Date` and your own helpers. |
 | `Temporal` | Not available yet; `Date` is the only date type. |
 | `structuredClone` | Deep-copy with `JSON.parse(JSON.stringify(value))`. |
 | `AbortController` | Cancellation is not observable from a script. |
 
 `Intl` and `Temporal` are being ported upstream
-([quickjs-ng#1150](https://github.com/quickjs-ng/quickjs/issues/1150)), so both
-may arrive without any change to a script. Temporal is worth waiting for rather
-than working around, but it does not replace helpers: it fixes date arithmetic,
-time zones and calendar systems, while localised strings remain Intl's job.
-Either way `2026年12月7日` comes from code such as
+([quickjs-ng#1150](https://github.com/quickjs-ng/quickjs/issues/1150)), so a
+script may gain them without change. Until then, a date string such as
+`2026年12月7日` comes from code like
 [sample/js/utils/date.js](../sample/js/utils/date.js).
 
-Modules, classes, generators, `async` functions, `Promise`, `WeakRef` and
-`FinalizationRegistry` are all supported by the language. Explicit resource
-management is available too: `Symbol.dispose`, `DisposableStack` and the
-`using` declaration work in your own code. The host, however, never drains the
-engine's job queue and never awaits a handler result, so a `Promise` returned
-from a handler is not resolved, `async` handlers do not work and `await using`
-is useless. Write handlers as synchronous functions or generators.
+The language supports modules, classes, generators, `async` functions,
+`Promise`, `WeakRef` and `FinalizationRegistry`. Explicit resource management
+works in your own code: `Symbol.dispose`, `DisposableStack` and the `using`
+declaration. The host, however, never drains the engine's job queue and never
+awaits a handler result. A `Promise` returned from a handler is not resolved,
+`async` handlers do not work, and `await using` is useless. Write handlers as
+synchronous functions or generators.
 
 ## Loading a component
 
-A schema names a component as `<class>@<specifier>`, e.g.
-`js_translator@date_translator`. Two notions are kept apart:
+A schema names a component as `<class>@<specifier>`, for example
+`js_translator@date_translator`. Two values are kept apart:
 
-- the **specifier** is what the schema wrote, and may be a path or a name;
-- the **identity** is a clean name derived from it, and is what a script sees
-  as `name`, what config keys are built from, and what a candidate's `type`
-  defaults to.
+- the **specifier** is what the schema wrote; it may be a path or a name;
+- the **identity** is a clean name derived from it. It is `name` in
+  `create({ name })`, the prefix of the component's config keys, and the
+  default candidate `type`.
 
 The specifier is resolved in this order:
 
@@ -59,7 +56,8 @@ The specifier is resolved in this order:
 3. `<user data>/js/<specifier>`, then the same with `.js`, then `/index.js`.
 4. The same three forms under `<shared data>/js/`.
 5. If no file matches, the export called `<specifier>` in `rime.js`, taken from
-   the user data directory first and then the shared one.
+   the user data directory first and then the shared one. A specifier with `/`
+   has no matching export, so `sub/name` stops at the file search.
 
 The identity drops a leading `*`, then a leading `./`, then a trailing `.js`,
 then a trailing `/index`. For `../…` or an absolute path only the file name is
@@ -87,7 +85,7 @@ against the file that imports it. Module names are canonical, so two spellings
 of one file, `./helper.js` and `./sub/../helper.js`, are one module and share
 its state.
 
-The module then provides the handlers in one of three shapes:
+The module provides its handlers in one of three shapes:
 
 ```js
 // 1. Factory: the closure is the component's instance state.
@@ -121,9 +119,9 @@ script stack, is logged once at that point.
 ### `dispose()`
 
 Called once when the component is destroyed (engine reload, schema change,
-plugin shutdown). It must be idempotent, and it must not throw; a throw is
-logged and swallowed so teardown always completes. Nothing in the host calls
-into the component afterwards.
+plugin shutdown). It must be idempotent and must not throw. A throw is logged
+and swallowed so teardown always completes. Nothing in the host calls into the
+component afterwards.
 
 The handler object may name it either way:
 
@@ -137,18 +135,18 @@ export function create() {
 }
 ```
 
-Both are accepted, and if a component defines both then `dispose()` is the one
-that runs, once. Inside a handler you can use `using` for your own resources:
-the host only calls this one teardown method when it drops the component.
+Both are accepted. If a component defines both, `dispose()` is the one that
+runs, once. Inside a handler you can use `using` for your own resources; the
+host only calls this one teardown method when it drops the component.
 
 `[Symbol.asyncDispose]` is not used, and neither is an `async` teardown: the
 host never awaits, so only the part before the first `await` would run.
 
-## Handlers the host looks for
+## Handlers
 
 The host finds a handler by name and skips it when the component does not
-provide it. Missing is the normal case, not an error, but what the gear then
-does depends on the handler:
+provide it. Missing is the normal case, not an error. What the gear does then
+depends on the handler:
 
 | Handler | When the component does not provide it |
 | --- | --- |
@@ -162,8 +160,8 @@ does depends on the handler:
 
 A property whose value is not a function counts as missing. That makes a
 misspelling silent: the gear behaves as if the handler were never written. To
-make it visible, the plugin lists the handlers each component provides when
-that component is loaded:
+make it visible, the plugin lists the handlers each component provides when the
+component is loaded:
 
 ```
 js: 'drop_short_filter' provides: filter, tagsMatch
@@ -183,8 +181,8 @@ and is never called by the host.
 ```
 
 Everything else hangs off the engine, which carries `engine.context` and
-`engine.schema`. There are no aliases for them, on purpose: one handle, one way
-to reach the rest.
+`engine.schema`. There are no aliases for them: one handle, one way to reach the
+rest.
 
 ```js
 export function create({ engine, name }) {
@@ -194,8 +192,8 @@ export function create({ engine, name }) {
 }
 ```
 
-The object is created per component, so two components never share it. What they
-do share is the JavaScript context itself; see "State and lifetime".
+The object is created per component, so two components never share it. They do
+share the JavaScript context itself; see "State and lifetime".
 
 ## Logging
 
@@ -209,7 +207,7 @@ the same under a daemon as in a terminal:
 | `console.error` | ERROR |
 
 Arguments are joined with spaces. Strings are shown as they are and other
-values as JSON, so `{ a: 1 }` reads as `{"a":1}`; a value JSON cannot represent
+values as JSON, so `{ a: 1 }` reads as `{"a":1}`. A value JSON cannot represent
 (a cycle, a `toJSON` that throws) falls back to the value's own string form,
 which for a plain object is `[object Object]`. A value with no string form at
 all, such as a `Symbol`, prints as `<unprintable value>`. An `Error` prints its
@@ -226,16 +224,18 @@ synchronous and writes one log record per call: do not call it from a loop over
 candidates.
 
 `std.printf` is also available after `import * as std from "std"`, but it
-writes to stdout, which a daemon usually discards. `console` is the channel to
-use.
+writes to stdout, which a daemon usually discards. Use `console`.
 
 ## Candidates
 
-A candidate that comes from rime — the upstream of a filter, or one yielded from
-it — is either a **view** or plain data.
+A candidate that comes from rime — a filter's upstream, or one a script yields
+back — is a **view** of rime's object. A candidate a script creates is a
+string or a plain object.
+
+### Views
 
 A view carries the candidate's identity, not a copy of its fields. Its fields
-are prototype getters, so reading, destructuring and `JSON.stringify` all work,
+are prototype getters, so reading, destructuring and `JSON.stringify` work,
 while `Object.keys(view)` is empty and `for (const key in view)` visits nothing:
 
 ```js
@@ -252,14 +252,16 @@ round with a message naming the fix. Use `with()` instead:
 yield candidate.with({ comment: "old" });
 ```
 
-`with()` accepts `text`, `comment`, `type` and `preedit`. `start`, `end` and
-`quality` belong to the origin segment; passing one is an error rather than a
-silent detach from what the candidate learns into.
+`with()` returns a new view with the same identity and the given fields
+overridden. It accepts `text`, `comment`, `type` and `preedit`. `start`, `end`
+and `quality` describe where the candidate was found in the input; passing one
+to `with()` is an error rather than a silent detach from what the candidate
+learns into.
 
 `type` is the candidate's current kind, and it is what rime reads to decide
-behaviour (auto-selection, punctuation, completion), so a filter may set it the
-way rime's own `simplifier` does. `source` is the kind the candidate was
-produced with, before any relabel, and is read-only:
+behaviour (auto-selection, punctuation, completion). A filter may set it the way
+rime's own `simplifier` does. `source` is the kind the candidate was produced
+with, before any relabel, and is read-only:
 
 ```js
 candidate.with({ type: "hint" }).source === "table"   // if it began as one
@@ -268,15 +270,15 @@ candidate.with({ type: "hint" }).source === "table"   // if it began as one
 `source` is a view property only. A candidate that crossed a serialisation
 boundary is a copy, and a copy has no provenance.
 
-A view lives as long as the call that produced it and, for a candidate read
-from a translation, as long as that translation. Using one later throws instead
-of reading freed state. Anything that crossed a serialisation boundary — a JSON
+A view is valid during the call that produced it and, for a candidate read from
+a translation, as long as that translation. Using one later throws instead of
+reading freed state. Anything that crossed a serialisation boundary — a JSON
 round trip, a hand-built object — is plain data: it becomes a new candidate and
 is not learned. One rule: **identity lives in the object, a copy is data.**
 
 Views are frozen, so `candidate.comment = "x"` throws.
 
-A candidate a script creates itself is a string or a plain object:
+### Plain candidates
 
 ```js
 yield "拼";
@@ -290,17 +292,17 @@ yield {
 };
 ```
 
-The fields of a view, and of a plain object:
+The fields of a view and of a plain object:
 
-```js
-{
-  text, comment, preedit,   // strings
-  quality,                  // number, higher wins
-  type,                     // string; the kind, and what rime acts on
-  start, end,               // numbers; range in the input
-  source,                   // view only; the kind it was produced with
-}
-```
+| Field | Type | Notes |
+| --- | --- | --- |
+| `text` | string | required on a plain object |
+| `comment` | string | optional |
+| `preedit` | string | optional |
+| `quality` | number | higher wins |
+| `type` | string | the kind, and what rime acts on |
+| `start`, `end` | number | range in the input |
+| `source` | string | view only; the kind it was produced with |
 
 ## Translators
 
@@ -319,12 +321,12 @@ export function create() {
 - `segment` is the current segment as a writable view; see "The current
   segment".
 - The return value is any iterable of candidates or plain strings. It is
-  consumed lazily, one candidate at a time, so a generator is the natural
-  shape and a large result set is never materialised.
+  consumed lazily, one candidate at a time, so a generator is the natural shape
+  and a large result set is never materialised.
 - Returning `undefined`, or yielding nothing, means "no candidates"; the next
   translator gets its turn.
-- The iterable is closed when rime stops reading it early, which is routine:
-  a menu page is full, or a filter short-circuits. A generator then runs its
+- The iterable is closed when rime stops reading it early, which is routine: a
+  menu page is full, or a filter short-circuits. A generator then runs its
   `finally` blocks and disposes its `using` bindings, exactly as a `for...of`
   loop that breaks would. Cleanup therefore does not wait for the engine to
   collect the script object.
@@ -347,8 +349,8 @@ export function create() {
 ```
 
 - `tagsMatch(segment)` is optional. Without it the schema's `<identity>/tags`
-  list decides, and a filter with no list applies to every segment. The list
-  is read once, when the component is created.
+  list decides, and a filter with no list applies to every segment. The list is
+  read once, when the component is created.
 - `filter(translation)` receives the upstream translation as an iterable of
   views. Reading it twice continues after the candidates already read, so a
   filter may look ahead, `break`, and pick up the rest in a second loop without
@@ -381,7 +383,7 @@ export function create({ engine }) {
   goes back to the system) or `"noop"` (later processors may handle it).
   Returning `undefined` means `"noop"`.
 - Any other value is a script error: it is logged and treated as `"noop"`. The
-  string form is deliberate — a misspelled result is loud instead of silently
+  string form is deliberate, so a misspelled result is loud instead of silently
   changing behaviour.
 - A processor may change the composition directly; those members are listed in
   "Context".
@@ -412,8 +414,8 @@ export function create() {
   a segment that starts earlier is not added rather than replacing text the user
   has already chosen. `forward()` and `trim()` are never needed in a script.
 - `stop: true` (or returning `false`) ends the segmentor chain for this round;
-  later segmentors do not see it. Note that rime stops as soon as the segment
-  boundary advances, so most segmentors never need this.
+  later segmentors do not see it. Rime stops as soon as the segment boundary
+  advances, so most segmentors never need this.
 
 ## The current segment
 
@@ -476,10 +478,10 @@ from a script, because the host owns every instance. The module also exports
 | `parseKey(text)` | `KeyInfo` or `null` | parses a key name the way rime does |
 | `parseSequence(text)` | `KeyInfo[]` or `null` | parses a key sequence the way rime does |
 
-`parseKey` is what a component compares an incoming key against when the key
-comes from a schema string, such as a `key_binder` `accept`. Rime owns the key
-names, so `parseKey("`")` and `parseKey("grave")` give the same key, and
-comparing `keycode` and `modifier` is exact:
+`parseKey` is what a component uses to compare an incoming key against a key
+written in a schema, such as a `key_binder` `accept`. Rime owns the key names,
+so `parseKey("`")` and `parseKey("grave")` give the same key, and comparing
+`keycode` and `modifier` is exact:
 
 ```js
 const wanted = parseKey(binding.accept);   // "Control+j", "space", "`", ...
@@ -487,12 +489,11 @@ if (wanted && key.keycode === wanted.keycode &&
     key.modifier === wanted.modifier) { /* ... */ }
 ```
 
-`repr` on a `KeyInfo` is rime's canonical spelling, which is not always what the
-schema wrote: the backtick comes back as `grave`. Compare the numbers, not the
-text.
+`repr` is rime's canonical spelling, which is not always what the schema wrote:
+the backtick comes back as `grave`. Compare the numbers, not the text.
 
 `parseSequence` reads the syntax a schema writes in `send_sequence`, so a
-component that forwards keys does not need its own parser:
+component that forwards keys needs no parser of its own:
 
 ```js
 const keys = parseSequence("{Up}a{Control+j}");   // three KeyInfo objects
@@ -521,10 +522,10 @@ for (const one of keys) engine.processKey(one.repr);
 | `setBool(path, v)`, `setInt(path, v)`, `setDouble(path, v)`, `setString(path, v)` | boolean |
 
 Scalars are converted on the way out: `true` and `false` become booleans, a
-number stays a number, and anything else is a string — `"0012"` keeps its
+number stays a number, and anything else is a string. `"0012"` keeps its
 leading zeroes and stays a string. An empty value reads as `null`; a list reads
-as an array and a map as an object, recursively. A key name or sequence that is
-stored as a bare number therefore arrives as a number, so read a field with
+as an array and a map as an object, recursively. A key name or sequence stored
+as a bare number therefore arrives as a number, so read a field with
 `getString` when its exact text matters.
 
 A list entry is named `@0`, `@1`, … as rime's own paths do, and rime's typed
@@ -536,7 +537,7 @@ config.getString("key_binder/bindings/@0/accept");  // the canonical form
 config.get("key_binder/bindings/0/accept");         // the same entry
 ```
 
-A list of maps reads in one call. This is the standard shape of
+A list of maps reads in one call. This is the shape of
 `key_binder/bindings` and of the switch list:
 
 ```js
@@ -545,7 +546,7 @@ const accept = config.getString("key_binder/bindings/@0/accept");
 ```
 
 Map entries are enumerated through rime's C API, which walks the same config
-tree inside librime; the C++ iterator is not exported from a shared build, so a
+tree inside librime. The C++ iterator is not exported from a shared build, so a
 direct walk would not link on Windows.
 
 Writes change the loaded config in memory. Writing it back to disk is not
@@ -580,8 +581,8 @@ Methods that read:
 
 `confirmedPos` is where the still-editable input begins: the end of the last
 segment whose `status` is `selected` or `confirmed`, or `0` when there is none.
-It is rime's own `Segmentation::GetConfirmedPosition`, which a shared build
-exports, so the same number is available to `segments` readers:
+It is rime's own `Segmentation::GetConfirmedPosition`, so a loop over
+`segments` finds the same number:
 
 ```js
 let confirmed = 0;
@@ -593,10 +594,10 @@ for (const segment of context.segments) {
 // confirmed === context.confirmedPos
 ```
 
-The statuses are writable with `segment.setStatus(name)`, so a processor can put
-a `confirmed` segment back to `selected` before rime's own editor decides the
-composition is finished; that is how a schema keeps a just-built sentence
-re-editable, and `sample/js/confirmed_prefix.js` is the whole of it.
+A processor can put a `confirmed` segment back to `selected` with
+`segment.setStatus("selected")` before rime's own editor decides the
+composition is finished. That is how a schema keeps a just-built sentence
+re-editable; `sample/js/confirmed_prefix.js` is the whole of it.
 
 `reopenPreviousSegment()` is a different thing: it reopens the trailing
 zero-length segment rime keeps for pending input.
@@ -631,8 +632,8 @@ Processor only — calling one from another entry point throws
 | `reopenPreviousSelection()` | nothing |
 | `abortComposition()` | nothing |
 
-They are the remaining actions on rime's `update_notifier_`, where no ported
-component has shown a need outside a processor.
+These are the remaining actions on rime's `update_notifier_`; no ported
+component has needed them outside a processor.
 
 Events subscribe with `on(name, callback)` and return a subscription:
 
@@ -649,11 +650,11 @@ subscription.off();
 
 A subscription is dropped when the component is destroyed, whether or not
 `off()` was called. It may be made in `create()` or in any handler, including
-one that runs while a translation is being read. A callback that throws is
-logged and swallowed: rime calls it from its own C++ stack, which a script must
-not unwind. The `update` callback runs during `Compose`, so treat it as
-re-entrant. There is no `Connection` and no way to subscribe outside a
-component.
+one that runs while a translation is being read. An unknown event name throws.
+A callback that throws is logged and swallowed: rime calls it from its own C++
+stack, which a script must not unwind. The `update` callback runs during
+`Compose`, so treat it as re-entrant. There is no `Connection`, and no way to
+subscribe outside a component.
 
 ### `Engine`
 
@@ -675,9 +676,6 @@ process(key) {
     return "accepted";
 }
 ```
-
-`schemaId`, `schemaName`, `pageSize`, `selectKeys` and `pageDownCycle` are also
-available on `engine.schema`.
 
 ## Errors
 

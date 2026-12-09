@@ -8,7 +8,7 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/date_translator.js` | translator | several candidates from one input |
 | `js/time_translator.js` | translator | the simplest translator |
 | `js/number_translator.js` | translator | a prefix, and reading a helper module |
-| `js/unicode_translator.js` | translator | a recognizer tag, and a config-driven prefix |
+| `js/unicode_translator.js` | translator | a recognizer tag, and a prefix read from the recognizer pattern |
 | `js/calculator_translator.js` | translator | parsing instead of `eval`, and candidate quality |
 | `js/english_case_translator.js` | translator | offering both letter cases, gated on an option |
 | `js/date_segmentor.js` | segmentor | adding a tagged segment |
@@ -27,14 +27,19 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/confirmed_prefix.js` | processor | keeping a built sentence editable, and finding its accepted prefix |
 
 The last eight are ports of components from existing schemas, kept close to the
-originals; each file opens by naming the project it came from. They also show
-how a real component reads its own settings:
+originals; each file opens by naming the project it came from.
 
-- `key_binder` reads `key_binder/bindings`, a list of maps read as data, and
+## Settings
+
+Most samples need no configuration. The ones that do:
+
+- `key_binder` reads `key_binder/bindings`, a list of maps, and
   `key_binder/tags`, which defaults to `["abc"]`. Each binding is
-  `{ accept, match, send_sequence }`, with `match` optional and
-  `{option:name=toggle}` allowed anywhere in the sequence. `send_sequence` is
-  parsed with `parseSequence`, so it follows rime's own key syntax.
+  `{ accept, match, send_sequence }`: `accept` is one key name, `match` is an
+  optional regular expression over the input, and `send_sequence` is rime's key
+  syntax. An entry written `{option:name=true|false|toggle}` flips an option
+  instead of sending a key. `parseSequence` parses the keys, so `{Up}` and
+  `{space}` behave as rime does.
 - `confirmed_prefix` reads `confirmed_prefix/option`, a switch it acts only
   while on, and `confirmed_prefix/digits`, whether a digit counts as a key that
   finishes the composition. It exports `confirmedPrefix(context)`, which is
@@ -43,17 +48,29 @@ how a real component reads its own settings:
 - `postpone` acts only while the `postpone` switch is on and the caret is at
   the end of the input.
 - `radicals` reads `<user data>/lua/sbxlm/radicals.txt` and the tags in
-  `reverse_lookup/tags`; a fly-code segment cleans its comment first.
+  `reverse_lookup/tags`; under the `sbxm` schema it reads `sbxmcf.txt` instead,
+  and a fly-code segment cleans its comment first.
 - `number_conversion` takes its trigger from the second character of
   `recognizer/patterns/number`, and tags the segment as it answers.
 - `select_character` reads `key_binder/select_first_character` and
-  `key_binder/select_last_character`; `autocap_filter` and `t9_preedit` need no
-  settings.
+  `key_binder/select_last_character`.
+- `unicode_translator` takes its trigger from the second character of
+  `recognizer/patterns/unicode`, so the schema can move it from `U` to another
+  letter.
+- `calculator_translator`, `long_word_filter` and `pin_cand_filter` read their
+  own `<name>/` section.
+
+`select_key_comment_filter` reads `menu/select_keys` through
+`engine.schema.selectKeys`; `english_case_translator` acts only while the
+`english` switch is on and `ascii_mode` is off, mirroring how it is gated in
+Wanxiang. `autocap_filter` and `t9_preedit` need no settings.
 
 The part after `@` is the module, and the part before it is the component type
 the plugin registers. A bare name resolves to `js/<name>.js`; `./name.js` and
 `sub/name` pick a file directly. `rime.js` demonstrates the single-file layout
 described in [../doc/js-api.md](../doc/js-api.md).
+
+## Enabling the samples
 
 ```yaml
 # in a *.custom.yaml
@@ -95,19 +112,17 @@ patch:
     - js_processor@confirmed_prefix
 ```
 
-Two of the translators only act on a tagged segment, so their recognizer
-patterns go in the same patch:
+Two translators only act on a tagged segment, so their recognizer patterns go in
+the same patch:
 
 ```yaml
   recognizer/patterns/unicode: "^U[a-fA-F0-9]+$"
   recognizer/patterns/calculator: "^=.*$"
 ```
 
-Four components read their own settings from their schema section, below
-`<name>/`, where `<name>` is the part after `@`:
+Settings for the components that read them:
 
 ```yaml
-  unicode_translator: {}          # the defaults are fine
   calculator_translator:
     prefix: "="
     showPrefix: false
@@ -118,13 +133,6 @@ Four components read their own settings from their schema section, below
     - "l\t了 啦"                    # a code, a tab, then the texts in order
     - "ni hao\t你好"                # also matches the short form "nih"
 ```
-
-`select_key_comment_filter` needs nothing of its own: it reads
-`menu/select_keys` through `engine.schema.selectKeys`.
-
-`english_case_translator` acts only while the `english` switch is on and
-`ascii_mode` is off, which mirrors how it is gated in Wanxiang. Turn the switch
-on in a schema or by key binding before expecting it to contribute.
 
 The single-file sample is enabled the same way, by the exported name:
 

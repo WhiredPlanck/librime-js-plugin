@@ -1,21 +1,23 @@
-# Contract tests for the JavaScript API
+# Contract tests
 
-Status: implemented. The behaviour tests are in `test/contract_test.cc`, the
-surface tests in `test/gear_api_test.cc`, and `test/schema_test.cc` runs a whole
-schema through them. Nothing is gated: v2 landed in one round, so every test
-runs unconditionally.
+Status: implemented. Behaviour tests are in `test/contract_test.cc`, surface
+tests in `test/gear_api_test.cc`, and `test/schema_test.cc` composes a whole
+schema through the plugin. No test is gated; all run unconditionally.
 
-Two jobs: lock the surface, so adding a name is a deliberate act (the growth
-rules in the design note depend on this); and pin the behaviour the API must
-have. Both are cheap, because nothing here needs a deployed dictionary or a
-session, only one gear driven over a hand-built translation.
+The tests do two jobs:
+
+- lock the surface, so adding a name is a deliberate act;
+- pin the behaviour the API promises.
+
+Both are cheap: nothing here needs a deployed dictionary or a session, only one
+gear driven over a hand-built translation.
 
 ## Harness
 
-Reuse `test/gear_fixture.h` (`GearTest`). Helpers live in the test tree:
+Reuse `test/gear_fixture.h` (`GearTest`). Helpers in the test tree:
 
-- `Texts()` and `Comments()`, walking a translation the way `Menu` does.
-- `NewestInfoLog()`, `ReadFile()` and `LogHas()` in `test/log_file.h`, for the
+- `Texts()` and `Comments()`, walking a translation the way `Menu` does;
+- `NewestInfoLog()`, `ReadFile()` and `LogHas()` in `test/log_file.h`, for
   assertions that need a log line.
 
 Behaviour tests drive gears directly: `filter.Apply(source, &candidates)` over a
@@ -24,7 +26,7 @@ engine run. `SchemaTest` is the exception: it composes a real schema, because
 its subject is the plugin's wiring rather than one gear.
 
 Do not use `rime/log_sink.h`: `SetLogSink` exists only on `logging-remake`, not
-upstream `master`, which is what CI builds against.
+on upstream `master`, which is what CI builds against.
 
 ### The learning probe
 
@@ -36,17 +38,18 @@ bool recognized = Language::intelligible(phrase, this);
 ```
 
 `FilterKeepsTheSameCandidate` asserts the first half: a filter yields an
-upstream `Phrase` unchanged, then `As<Phrase>(Candidate::GetGenuineCandidate(...))`
-must still hold, and the pointer must be the same object.
+upstream `Phrase` unchanged, so `As<Phrase>(Candidate::GetGenuineCandidate(...))`
+must still hold and the pointer must be the same object.
 
-It is the exact predicate learning uses, so a `SimpleCandidate` fails it. It
+This is the exact predicate learning uses, so a `SimpleCandidate` fails it. It
 needs no dictionary, deployment or `Memory`; `Language` stays null, because the
 question is identity, not a user-dict write. It links on exported symbols only:
-`FifoTranslation` and `GetGenuineCandidate` are `RIME_DLL`, `Phrase` and
+`FifoTranslation` and `GetGenuineCandidate` are `RIME_DLL`, and `Phrase` and
 `DictEntry` are header-inline.
 
-A "commit writes the user dictionary" test is out of scope: it needs a deployed
-`.table.bin`/`.prism.bin` and turns a one-second test into a fixture problem.
+A test that commits and writes the user dictionary is out of scope: it needs a
+deployed `.table.bin`/`.prism.bin` and turns a one-second test into a fixture
+problem.
 
 ## Behaviour tests
 
@@ -54,9 +57,9 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 | --- | --- | --- |
 | CT-01 | `TranslatorThatDeclinesIsNotAnError` | a translator that yields nothing returns null, and the log has no failure line |
 | CT-02 | `FilterReplaysWhatTheScriptConsumed` | a filter that yields one candidate then throws still gives all three, in order |
-| CT-03 | `FilterReplaysAfterReadingAhead` | same, after consuming the whole upstream first |
+| CT-03 | `FilterReplaysAfterReadingAhead` | the same, after consuming the whole upstream first |
 | CT-03b | `ReadingOnPicksUpWhereTheLastLoopStopped` | a second loop over the argument continues rather than restarting |
-| CT-04 | `FilterKeepsTheSameCandidate` | a yielded phrase is the same object, and still a `Phrase` under learning's predicate |
+| CT-04 | `FilterKeepsTheSameCandidate` | a yielded phrase is the same object, and is still a `Phrase` under learning's predicate |
 | CT-04b | `CandidateViewHasNoOwnFields` | `Object.keys` is empty; `JSON.stringify` gives the seven data fields, without `source` |
 | CT-04c | `SpreadCandidateIsRefused` | `{ ...candidate }` ends the round with an error naming `with()` |
 | CT-04d | `JsonRoundTripMakesANewCandidate` | `JSON.parse(JSON.stringify(candidate))` is accepted as data, and is not the original |
@@ -74,9 +77,9 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 | CT-12b | `CommitHistoryIsACopy` | a key press reaches `commitHistory`, and writing to the copy changes nothing |
 | CT-12c | `ConfirmedPosEndsAtTheLastAcceptedSegment` | `confirmedPos` is the end of the last selected/confirmed segment and ignores what follows |
 | CT-13 | `HandleKeptPastTheComponentIsRefused` | a handle used after its component died fails with a defined error |
+| CT-13b | `ConfigPathsNameAListEntryTheWayRimeDoes` | `key_binder/bindings/@0/accept` reads through both `getString` and `get`, and a bare `0` reads through `get` |
 | CT-13c | `ParseKeyUsesRimeKeyNames` | `parseKey("`")` and `parseKey("grave")` agree, `space` is 0x20, a chord reports `ctrl`, and garbage is `null` |
 | CT-13d | `ParseSequenceUsesRimeSyntax` | `parseSequence` expands bare characters, braced names and chords, and rejects a bad name |
-| CT-13b | `ConfigPathsNameAListEntryTheWayRimeDoes` | `key_binder/bindings/@0/accept` reads through both `getString` and `get`, and a bare `0` reads through `get` |
 | CT-14 | `EveryContextMemberHasTheDocumentedType` | every documented read, action and config member exists and returns its documented type |
 | CT-14b | `ProcessorOnlyMembersAreGated`, `ProcessorReachesEveryGatedMember` | the same member throws from a translator and runs from a processor |
 | CT-15 | `IdentityComesFromTheSpecifier` | five spellings give the documented identities, in config, `type` and `create({ name })` |
@@ -89,34 +92,33 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 Notes:
 
 - **CT-01** is observed through the log because returning nothing is already
-  correct: the failure mode is a complaint about a non-iterable result.
-- **CT-02/03** cover both ends of the tee: part consumed, and all consumed.
+  correct; the failure mode is a complaint about a non-iterable result.
+- **CT-02/03** cover both ends of the replay: part consumed and all consumed.
   **CT-03b** pins that a second loop continues, which is what a script ported
   from Lua expects.
-- **CT-04/04b/04c/05/09b** depend on the view shape. `Object.keys` empty and
-  spread yielding `{}` are the same fact; `with()` must return a view, not a
-  spec, or the candidate is rebuilt and learning lost.
-- **CT-11** needs setup written from C++ (`SetItem` with a `ConfigList` and a
+- **CT-04/04b/04c/05/09b** depend on the view shape. An empty `Object.keys` and
+  a spread that yields `{}` are the same fact. `with()` must return a view, not
+  a plain spec, or the candidate is rebuilt and learning is lost.
+- **CT-11** writes its setup from C++ (`SetItem` with a `ConfigList` and a
   `ConfigValue`), because the fixture's schema config starts empty. A map is
-  read through the C API, because the C++ iterator is not exported from a
-  shared rime, and the test reads a nested map to pin that path.
+  read through the C API, because the C++ iterator is not exported from a shared
+  rime, and the test reads a nested map to pin that path.
 - **CT-12b** pushes a record through `Engine::ProcessKey` rather than through
   `CommitHistory::Push`, which is not exported. The engine does it internally,
-  so the test still runs on Windows and over `rime.lib`.
+  so the test also runs on Windows and over `rime.lib`.
 - **CT-14** is one table-driven case rather than one test per member, so breadth
-  stays cheap. It is the test that a new member has to touch, which is what
-  growth rule 1 means in practice.
+  stays cheap. It is the test a new member has to touch.
 - **CT-14b** covers per-entry gating, which the surface walk cannot: the same
   `Context` class is handed to every entry, so only calling the method shows
   whether the check works. `refreshNonConfirmedComposition` is the exception and
   is called from a translator by CT-14.
-- **CT-15** checks three consumers at once because the bug it prevents is the
+- **CT-15** checks three consumers at once, because the bug it prevents is the
   identity leaking into config, `type` and logs independently.
 - **CT-17/17b** cover the promise that subscriptions die with the component and
   cannot throw into rime. **CT-17c** covers the other half: a handler body that
   runs later than the call that started it can still subscribe.
 
-The view shape follows the platform: with the fields as prototype getters,
+The view shape follows the platform: fields are prototype getters, so
 `Object.keys` and `for-in` are empty, `JSON.stringify` calls `toJSON`,
 destructuring works, and spread gives `{}`. `Date`, `Map` and DOM nodes behave
 the same way. The implementation defines the fields with
@@ -134,7 +136,7 @@ this is where adding a name gets reviewed.
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
 | SL-03 | `Engine` has none of `applySchema`, `activeEngine`, `compose`, `create` |
 | SL-04 | `Context` has none of `composition`, `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
-| SL-05 | A view has no own keys, no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type` and `preedit`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
+| SL-05 | A view has no own keys and no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type` and `preedit`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
 | SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()` each throw |
 
 SL-01..SL-04 are `RimeModuleExportsTypes` and `UndocumentedNamesAreUnreachable`;
@@ -149,26 +151,26 @@ tests landed; the last two when the surface was locked.
 | Test | Break this |
 | --- | --- |
 | CT-01 | return a translation whenever the handler result is not an empty `Value` |
-| CT-02 | return the script's output directly instead of the tee |
-| CT-03 | replay only when the tee is empty |
+| CT-02 | return the script's output directly instead of the replay |
+| CT-03 | replay only when the upstream is empty |
 | CT-04 | build every yielded value with `New<SimpleCandidate>` |
 | CT-04b | define the fields as own properties |
 | CT-04c | accept a plain object without `text` as a candidate |
 | CT-04d | keep a JSON round trip bound to the original candidate |
 | CT-05 | have `with()` return a plain spec |
-| CT-09b | let `with()` override `start` |
 | CT-06 | treat an undefined filter result as an empty translation |
+| CT-09b | let `with()` override `start` |
+| CT-11 | make `ItemToValue` throw for a map, or convert only its first level |
 | CT-12b | return the history newest-first, or return the live list instead of a copy |
+| CT-12c | return the last segment's end whatever its status |
+| CT-13d | split a sequence on `{`/`}` in the plugin instead of asking rime |
 | CT-14 | add `composition`, `menu`, `setComposition` or `confirmPreviousSelection` to `Context` |
 | CT-14b | drop the entry-kind check from processor-only methods |
-| CT-15 | use `ticket.name_space` raw, as v1 does |
+| CT-15 | use `ticket.name_space` raw, as version 1 does |
 | CT-16 | hand the handler a copy of the segment instead of the live one |
 | CT-17 | keep subscriptions alive after the component is destroyed |
 | CT-17b | let a callback's exception propagate out of the signal |
 | CT-17c | refuse `on()` once the handler has returned |
-| CT-11 | make `ItemToValue` throw for a map, or convert only its first level |
-| CT-12c | return the last segment's end whatever its status |
-| CT-13d | split a sequence on `{`/`}` in the plugin instead of asking rime |
 | SL-02 | add `saveToFile` to `Config` |
 | SL-05 | make the prototype fields enumerable, or drop the freeze |
 
