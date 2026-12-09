@@ -55,11 +55,14 @@ requiring a dictionary layer or a built-in component:
 
 | Corpus | Script | Why |
 | --- | --- | --- |
-| sbsrf | `sbxlm_sp_editor` | walks each segment, reads the confirmed position, and changes segment status |
-| sbsrf | `sbxlm_key_binder` | already ported; its `composition:back()` use should move to the view without changing behaviour |
+| sbsrf | `key_binder` (already ported) | its `composition:back()` use maps directly to `composition.back` |
+| sbsrf | `sp_editor` (already ported) | its `toSegmentation():get_segments()` use maps directly to `composition.segments` |
 
 `super_tips` also reads the back segment, but it opens a database in `init`, so
-it is not a fit for a composition-only validation pass.
+it is not a fit for a composition-only validation pass. The point of switching
+these existing ports is to check that the view returns the same objects and
+ranges as `context.segments` and `context.segment`, not just that a new script
+loads.
 
 A port is only a validation if the original behaviour is checked; a script
 that merely loads does not prove the view's semantics. The sbsrf and Wanxiang
