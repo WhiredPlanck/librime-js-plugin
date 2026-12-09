@@ -72,6 +72,14 @@ into the candidate. Cost: one indirection and a rule about when views die.
 find their own data files and to branch on the API version. Alternative: none;
 this is the minimum for a portable component.
 
+**List entries are named `@0` in a config path** — that is rime's own spelling,
+and its typed getters accept only that, so `getListSize` plus `getString` can
+walk `key_binder/bindings` one field at a time. `get()` also takes a bare
+integer, because that is what someone reading a JavaScript array writes.
+Alternative: a bare index everywhere. Cost: none; the two spellings name the
+same node, and the divergence this replaced (v2 spelled it `0`, rime spelled it
+`@0`) meant a port read the list with one API and then failed with the other.
+
 ## Rejected, with the reason
 
 | Ask | Source | Why not |

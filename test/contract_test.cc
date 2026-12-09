@@ -529,6 +529,35 @@ TEST_F(GearTest, ContextReadsTheComposition) {
               (std::vector<std::string>{"abc:3:0:3:3"}));
 }
 
+TEST_F(GearTest, ConfigPathsNameAListEntryTheWayRimeDoes) {
+    Config* config = engine_->schema()->config();
+    auto bindings = New<ConfigList>();
+    auto binding = New<ConfigMap>();
+    binding->Set("accept", New<ConfigValue>("Control+p"));
+    bindings->Append(binding);
+    ASSERT_TRUE(config->SetItem("shapes/bindings", bindings));
+
+    WriteModule("path_reader", R"(
+        export function create({ engine }) {
+            const config = engine.schema.config;
+            return {
+                *translate() {
+                    // rime's own getters only take "@0"; get() takes either.
+                    const ok =
+                        config.getString("shapes/bindings/@0/accept") ===
+                            "Control+p" &&
+                        config.get("shapes/bindings/@0/accept") ===
+                            "Control+p" &&
+                        config.get("shapes/bindings/0/accept") === "Control+p";
+                    yield { text: String(ok) };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("path_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true"}));
+}
+
 TEST_F(GearTest, CommitHistoryIsACopy) {
     engine_->ProcessKey(KeyEvent("a"));
     WriteModule("history_reader", R"(

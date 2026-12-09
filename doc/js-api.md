@@ -500,15 +500,30 @@ number stays a number, and anything else is a string — `"0012"` keeps its
 leading zeroes and stays a string. An empty value reads as `null`, and a list
 reads as an array, recursively.
 
+A list entry is named `@0`, `@1`, … as rime's own paths do, and rime's typed
+getters accept only that spelling. `get()` also takes a bare integer, which is
+what a script author reaching for an array writes:
+
+```js
+config.getString("key_binder/bindings/@0/accept");  // the canonical form
+config.get("key_binder/bindings/0/accept");         // the same entry
+```
+
 `get()` cannot return a map as an object, because enumerating one needs a
-symbol a shared librime does not export. Read a map's entries one at a time by
-path instead:
+symbol a shared librime does not export. Read the keys a component knows one at
+a time:
 
 ```js
 const size = config.get("menu/page_size");
-const tags = config.get("my_filter/tags");     // array
-const first = config.get("my_filter/words/0"); // one entry
+const tags = config.get("my_filter/tags");           // array
+const count = config.getListSize("key_binder/bindings");
+const accept = config.getString(`key_binder/bindings/@${i}/accept`);
 ```
+
+A list whose entries are maps therefore cannot be read in one call; reading
+`get("key_binder/bindings")` throws and says so. This is the standard shape of
+`key_binder/bindings` and of the switch list, so it comes up as soon as a
+component reads rime's own settings.
 
 Writes change the loaded config in memory. Writing it back to disk is not
 exposed: the deploy step that would make that meaningful belongs to rime, not
@@ -600,6 +615,19 @@ component.
 | `context`, `schema` | the engine's context and schema |
 | `commitText(text)` | commits text directly |
 | `processKey(repr)` | boolean, feeds a key back into the engine |
+
+A key fed back this way goes through the processor chain again, this processor
+included, so a component that sends keys must ignore its own while it does:
+
+```js
+let sending = false;
+process(key) {
+    if (sending) return "noop";
+    sending = true;
+    try { engine.processKey("Down"); } finally { sending = false; }
+    return "accepted";
+}
+```
 
 `schemaId`, `schemaName`, `pageSize`, `selectKeys` and `pageDownCycle` are also
 available on `engine.schema`.

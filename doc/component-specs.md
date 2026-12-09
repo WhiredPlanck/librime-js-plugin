@@ -45,11 +45,11 @@ register, not how many files each project has.
 | Corpus | Components | Product | Host compensation | Environment shell |
 | --- | --- | --- | --- | --- |
 | rime-ice | 23 | 17 | 3 | 3 |
-| sbsrf | 15 | 11 | 4 | 0 |
+| sbsrf | 15 | 12 | 3 | 0 |
 | Wanxiang | 19 | 17 | 2 | 0 |
-| **Total** | **57** | **45** | **9** | **3** |
+| **Total** | **57** | **46** | **8** | **3** |
 
-Host compensation, all nine:
+Host compensation, all eight:
 
 | Component | What the host is missing | Verdict |
 | --- | --- | --- |
@@ -58,15 +58,16 @@ Host compensation, all nine:
 | sbsrf `ascii_composer` | no way to observe or override the composition mode, so it constructs the built-in processor and delegates to it | **Out of scope.** Constructing a component means handing the script the engine. |
 | sbsrf `selector` | stock `selector` cannot condition on the input, so it constructs one and swaps the select keys around each call | **Out of scope**, same reason. |
 | sbsrf `popping` | stock `speller` cannot be told to pop the segment, so it constructs one | **Out of scope**, same reason. |
-| sbsrf `key_binder`, Wanxiang `key_binder` | stock `key_binder` matches literal key codes, not a regular expression over the input; both reimplement it | **Partly portable.** The condition is a processor's job; the *actions* it fires are not all available, so full parity needs the action set, not a new object. |
+| sbsrf `key_binder`, Wanxiang `key_binder` | stock `key_binder` matches literal key codes, not a regular expression over the input; both reimplement it | **Portable.** The condition is a processor's job and the actions are `processKey` plus `setOption`; the pilot in `test/spec_test.cc` runs one. |
 | Wanxiang `custom_phrase` | no way to build a translator over a dictionary from a script, so it constructs a `script_translator` | **Out of scope.** Same rule as the processors. |
 
-Two components moved class on review. `is_in_user_dict` first looked like a
-compensation for a missing flag, but `type` already answers the question. And
-the first pass counted nine host compensations per corpus by counting *files*
-that touched a missing capability; measured per registered component the real
-figure is nine in total. That correction is the point of doing this on
-specifications rather than on grep hits.
+Three components moved class on review. `is_in_user_dict` first looked like a
+compensation for a missing flag, but `type` already answers the question. Both
+`key_binder`s looked like they needed a new object, and needed a path fix and
+nothing else. And the first pass counted nine host compensations per corpus by
+counting *files* that touched a missing capability; measured per registered
+component the real figure is eight. That correction is the point of doing this
+on specifications rather than on grep hits.
 
 Environment shell: rime-ice `cold_word_drop_logger`, `debuger`, `force_gc`.
 None is in the input pipeline; `force_gc` cannot exist in JavaScript and is not
@@ -132,6 +133,22 @@ selected candidate, commits it, and re-inputs the rest. Emits a commit plus a ne
 input. Keeps nothing.
 *Needs:* `getSelectedCandidate`, `getCommitText`, `caretPos`, `commitText`,
 `clear`, `pushInput`, and the key event.
+
+**`key_binder`, both corpora (product, partly host compensation).**
+Observes the incoming key, the input, the schema's `key_binder/bindings` list,
+and each candidate's highlight. Decides: a binding whose `accept` key matches
+and whose `match` pattern matches the input fires its actions, in order; the
+actions are key sequences fed back to the engine and option changes that keep
+the highlighted candidate. Emits the engine's answer plus whatever the actions
+changed. Keeps the parsed bindings.
+*Needs:* `context` reads and writes, `setOption`, `refreshNonConfirmedComposition`,
+`highlight`, `engine.processKey`, `key.repr`, and `key_binder/bindings` read per
+entry. Verified in `test/spec_test.cc`, which also found that v2 spelled a list
+index `0` where rime spells it `@0`, so only `get()` worked and the typed
+getters did not.
+*Not needed:* the stock `key_binder` can already bind a literal key to a
+sequence; what it cannot do is condition on the input. That condition is a
+processor's work, which is what both scripts already are.
 
 **`cold_word_drop` (rime-ice, host compensation).**
 Observes the input, each candidate's code and text, and a key. Decides: hide any
@@ -226,16 +243,16 @@ be answered explicitly.
 
 ## Next
 
-Two groups are worth revisiting, and nothing else:
+One group is left to try:
 
-- **`key_binder`** (sbsrf and Wanxiang): both exist because stock `key_binder`
-  matches literal key codes, not a regular expression over the input. A
-  processor can already express the condition; what is missing is the *action*
-  set it fires (commit, select, flip, toggle, property). That is a small,
-  enumerable surface, unlike the rest.
 - **`editor` / `sp_editor`** (sbsrf): both reopen a confirmed segment to take a
   correction. `confirmedPosition` is four lines over `segments`; what remains is
   `reopenPreviousSegment` beside the input edits a processor already has.
+
+`key_binder` is now covered: the pilot runs a schema binding that sends a key
+sequence and flips an option, needing only the `@N` path fix. What it cannot do
+is condition a *built-in* binding on the input without a processor, which is a
+schema limitation rather than an API one.
 
 Everything else on the list needs one of: constructing a built-in component,
 dictionary learning, LevelDB, a reverse-lookup database, or `composition:spans()`.

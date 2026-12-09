@@ -4,9 +4,11 @@
 
 #include <gtest/gtest.h>
 #include <rime/candidate.h>
+#include <rime/config.h>
 #include <rime/context.h>
 #include <rime/key_event.h>
 #include <rime/menu.h>
+#include <rime/engine.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/service.h>
@@ -255,6 +257,114 @@ TEST_F(SpecTest, HidesAMarkedWordAcrossRestarts) {
 
     std::error_code error;
     std::filesystem::remove(UserData("hidden_words.json"), error);
+}
+
+// Spec: a key binding is "when the input matches this pattern and the key is
+// this one, do these actions". The actions are key sequences fed back to the
+// engine, and option changes that keep the highlighted candidate.
+//
+// Both corpora's key_binder exists for this; stock key_binder matches literal
+// key codes only. Everything but the schema shape is ordinary processor work.
+TEST_F(SpecTest, RoutesASchemaBindingToAKeySequence) {
+    const std::filesystem::path directory =
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+        "js";
+    WriteFile(directory / "key_bindings.js", R"(
+        export function create({ engine }) {
+            const config = engine.schema.config;
+            const bindings = [];
+            // key_binder/bindings is a list of maps. A map cannot be read as an
+            // object, so each entry is read by the keys this component uses.
+            const count = config.getListSize("key_binder/bindings");
+            for (let at = 0; at < count; at += 1) {
+                const path = `key_binder/bindings/@${at}`;
+                bindings.push({
+                    accept: config.getString(`${path}/accept`),
+                    send: config.getString(`${path}/send_sequence`),
+                    option: config.getString(`${path}/option`),
+                });
+            }
+            let redirecting = false;
+            return {
+                process(key) {
+                    // A sent key comes back through this processor.
+                    if (redirecting || key.release) return "noop";
+                    for (const binding of bindings) {
+                        if (binding.accept !== key.repr) continue;
+                        redirecting = true;
+                        try {
+                            for (const piece of (binding.send ?? "").split(" ")) {
+                                if (piece) engine.processKey(piece);
+                            }
+                            if (binding.option) {
+                                const { context } = engine;
+                                context.setOption(
+                                    binding.option,
+                                    !context.getOption(binding.option),
+                                );
+                            }
+                        } finally {
+                            redirecting = false;
+                        }
+                        return "accepted";
+                    }
+                    return "noop";
+                },
+            };
+        })");
+
+    // A binding whose sent key another binding would also catch: a sent key
+    // must not start a second round of bindings.
+    auto bindings = New<ConfigList>();
+    auto send = New<ConfigMap>();
+    send->Set("accept", New<ConfigValue>("Control+p"));
+    send->Set("send_sequence", New<ConfigValue>("b"));
+    bindings->Append(send);
+    auto chained = New<ConfigMap>();
+    chained->Set("accept", New<ConfigValue>("b"));
+    chained->Set("send_sequence", New<ConfigValue>("c"));
+    bindings->Append(chained);
+    auto toggle = New<ConfigMap>();
+    toggle->Set("accept", New<ConfigValue>("Control+t"));
+    toggle->Set("option", New<ConfigValue>("simplified"));
+    bindings->Append(toggle);
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("schema/schema_id", "spec_test"));
+    ASSERT_TRUE(config->SetInt("menu/page_size", 5));
+    ASSERT_TRUE(config->SetItem("key_binder/bindings", bindings));
+    auto processors = New<ConfigList>();
+    processors->Append(New<ConfigValue>("js_processor@key_bindings"));
+    ASSERT_TRUE(config->SetItem("engine/processors", processors));
+    engine_->ApplySchema(engine_->schema());
+
+    // The bound key sends "b" to the engine, which has no other processor, so
+    // the character lands in the commit history. The binding on "b" does not
+    // fire, because the key came from a binding rather than from the user.
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+p")));
+    EXPECT_EQ(engine_->context()->commit_history().latest_text(), "b");
+    EXPECT_EQ(engine_->context()->commit_history().repr().find("[c]c"),
+              std::string::npos)
+        << engine_->context()->commit_history().repr();
+
+    // The same key from the user does fire it.
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("b")));
+    EXPECT_EQ(engine_->context()->commit_history().latest_text(), "c");
+
+    // An option action flips the switch, and the sent key does not re-enter
+    // the binding.
+    Context* context = engine_->context();
+    EXPECT_FALSE(context->get_option("simplified"));
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+t")));
+    EXPECT_TRUE(context->get_option("simplified"));
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+t")));
+    EXPECT_FALSE(context->get_option("simplified"));
+
+    // A key no binding names is left alone.
+    EXPECT_FALSE(engine_->ProcessKey(KeyEvent("Control+q")));
+
+    std::error_code error;
+    std::filesystem::remove(directory / "key_bindings.js", error);
 }
 
 }  // namespace

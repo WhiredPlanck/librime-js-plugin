@@ -577,7 +577,7 @@ memory adapter configured per component, not an exposed `UserDictionary`.
 
 ## How far the three corpora get
 
-Measured per registered component: 37 of 57 are expressible in v2, 20 are not.
+Measured per registered component: 38 of 57 are expressible in v2, 19 are not.
 `doc/component-specs.md` has the classification and the specifications the
 counts rest on; `doc/api-decisions.md` records what each missing piece would
 cost and why it was turned down.
@@ -585,7 +585,7 @@ cost and why it was turned down.
 | Corpus | Expressible | Not expressible | Why |
 | --- | --- | --- | --- |
 | rime-ice | 21 / 23 | `lunar`, `search` | a reverse-lookup database file; dictionary learning |
-| sbsrf | 9 / 15 | `ascii_composer`, `selector`, `popping`, `auto_length`, `hint`; `key_binder` in part | constructing a built-in processor; `Memory`; the key-binding action set |
+| sbsrf | 10 / 15 | `ascii_composer`, `selector`, `popping`, `auto_length`, `hint` | constructing a built-in processor; `Memory` |
 | Wanxiang | 7 / 19 | `auto_phrase`, `charset_filter`, `context_reorder`, `custom_phrase`, `force_upper_aux`, `partial_commit`, `super_english`, `super_lookup`, `super_processor`, `super_replacer`, `super_sequence`, `super_tips` | `Memory`, `LevelDb`, a reverse database, component construction, `composition:spans()` |
 
 The counts are lower than an earlier pass that counted grep hits per file: nine

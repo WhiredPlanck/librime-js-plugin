@@ -73,6 +73,7 @@ A "commit writes the user dictionary" test is out of scope: it needs a deployed
 | CT-12 | `ContextReadsTheComposition` | `input`, `caretPos` and `segments` describe the composition |
 | CT-12b | `CommitHistoryIsACopy` | a key press reaches `commitHistory`, and writing to the copy changes nothing |
 | CT-13 | `HandleKeptPastTheComponentIsRefused` | a handle used after its component died fails with a defined error |
+| CT-13b | `ConfigPathsNameAListEntryTheWayRimeDoes` | `key_binder/bindings/@0/accept` reads through both `getString` and `get`, and a bare `0` reads through `get` |
 | CT-14 | `EveryContextMemberHasTheDocumentedType` | every documented read, action and config member exists and returns its documented type |
 | CT-14b | `ProcessorOnlyMembersAreGated`, `ProcessorReachesEveryGatedMember` | the same member throws from a translator and runs from a processor |
 | CT-15 | `IdentityComesFromTheSpecifier` | five spellings give the documented identities, in config, `type` and `create({ name })` |

@@ -34,6 +34,21 @@ bool IsDigits(const char* text) {
     return true;
 }
 
+// rime writes a list index as "@3" in a config path, and its own getters only
+// accept that spelling. A bare integer is accepted here as well, because it is
+// what a script author reaching for an array writes; both name the same entry.
+bool ListIndex(const std::string& key, size_t* index) {
+    const char* digits = key.c_str();
+    if (*digits == '@') {
+        ++digits;
+    }
+    if (!IsDigits(digits)) {
+        return false;
+    }
+    *index = static_cast<size_t>(std::strtoul(digits, nullptr, 10));
+    return true;
+}
+
 // True for "12" and "1.5", false for "0012" and "1.5.6": a leading zero is how
 // a config author keeps a number-looking value a string.
 bool IsNumberText(const std::string& text) {
@@ -90,11 +105,11 @@ an<ConfigItem> Lookup(const Config& config, const std::string& path) {
             const size_t slash = path.find('/', at);
             const std::string key = path.substr(
                 at, slash == std::string::npos ? slash : slash - at);
-            if (!IsDigits(key.c_str())) {
+            size_t index = 0;
+            if (!ListIndex(key, &index)) {
                 return nullptr;
             }
-            item = As<ConfigList>(item)->GetAt(
-                static_cast<size_t>(std::strtoul(key.c_str(), nullptr, 10)));
+            item = As<ConfigList>(item)->GetAt(index);
             if (slash == std::string::npos) {
                 return item;
             }
