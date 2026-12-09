@@ -52,6 +52,7 @@ named exports.
 | [`doc/js-api.md`](doc/js-api.md) | the contract: handlers, data objects, `Context`/`Config`/`Schema`/`Engine`, errors and lifetime |
 | [`sample/`](sample/) | runnable components, and the schema patch that enables them |
 | [`doc/porting.md`](doc/porting.md) | what a Lua component needs, which of 57 existing ones fit, and the pilots behind that count |
+| [`doc/porting-matrix.md`](doc/porting-matrix.md) | the shared capabilities a new port can use, and the deliberate omissions |
 | [`doc/design.md`](doc/design.md) | why the API has this shape, what it rejects, and what that costs |
 | [`doc/contract-tests.md`](doc/contract-tests.md) | the tests that lock the surface and behaviour, plus the mutations that break them |
 | [`doc/windows-abi.md`](doc/windows-abi.md) | which librime symbols a Windows plugin cannot link, and what this one does instead |
