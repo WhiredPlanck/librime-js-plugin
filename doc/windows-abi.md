@@ -93,7 +93,11 @@ likely to reach, each confirmed against the header:
 | `rime/config/config_types.h` | `ConfigValue::GetBool`, `GetDouble`, `SetBool`, `SetInt`, `SetDouble`, `SetString` (both overloads); `ConfigList::Insert`, `Resize`, `begin`, `end`; `ConfigMap::Clear`, `begin`, `end` |
 | `rime/composition.h` | `Composition::HasFinishedComposition`, `GetPrompt` |
 | `rime/menu.h` | whole `Menu` |
-| `rime/schema.h` | `Schema::Schema()` |
+| `rime/schema.h` | `Schema::Schema()`, `Schema::Schema(const string&)` |
+| `rime/deployer.h` | `Deployer::user_data_sync_dir()` |
+| `rime/dict/reverse_lookup_dictionary.h` | `ReverseLookupDictionary::Load/ReverseLookup/LookupStems` |
+| `rime/ticket.h` | `Ticket::Ticket(Schema*, const string&)` |
+| `rime/commit_history.h` | `CommitHistory::Push` |
 | `rime/module.h` | whole `ModuleManager` |
 
 Each listed declaration has no `RIME_DLL` and an out-of-line definition, so the
@@ -125,6 +129,21 @@ It does not touch:
 - `rime/composition.h`, `rime/menu.h`, `rime/schema.h`
 
 Those are the gaps this plugin works around.
+
+## How this plugin avoids the remaining symbols
+
+- `reverse(name)` opens `ReverseDb` directly at `staging_dir/<name>.reverse.bin`
+  and falls back to `prebuilt_data_dir`; `ReverseDb`'s constructor, `Load` and
+  `Lookup` are exported, while `ReverseLookupDictionary` is not.
+- `syncDir` is `sync_dir / user_id` from the public `Deployer` fields.
+- The private dictionaries build a default `Ticket` and fill its public fields,
+  instead of calling the unexported `Ticket(Schema*, ...)` constructor.
+- `applySchema` needs `Schema(const string&)`, which rime.dll does not export at
+  1.18. It is available in the merged Windows plugin, which is compiled without
+  `RIME_IMPORTS`; a separately linked Windows test gets a clear runtime error
+  instead of a link failure.
+- The sample test records history with the inherited `list::push_back`, not
+  `CommitHistory::Push`.
 
 ## The merged-mode test problem
 

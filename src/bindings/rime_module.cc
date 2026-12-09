@@ -150,7 +150,7 @@ bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
                         deployer.shared_data_dir.string()) &&
            ExportString(ctx, module, "userId", deployer.user_id) &&
            ExportString(ctx, module, "syncDir",
-                        deployer.user_data_sync_dir().string()) &&
+                        (deployer.sync_dir / deployer.user_id).string()) &&
            ExportValue(ctx, module, "distribution", distribution) &&
            ExportValue(ctx, module, "time", time);
 }

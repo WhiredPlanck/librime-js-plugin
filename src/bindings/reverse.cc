@@ -12,7 +12,7 @@ namespace rime {
 namespace js {
 namespace {
 
-using Lookup = an<ReverseLookupDictionary>;
+using Lookup = an<ReverseDb>;
 
 Lookup Self(JSContext* ctx, JSValueConst this_value) {
     return UnwrapHandle<Lookup>(ctx, this_value, Bindings(ctx).reverse,
@@ -28,7 +28,7 @@ JSValue LookupText(JSContext* ctx,
             return JS_ThrowTypeError(ctx, "lookup requires text");
         }
         string result;
-        if (!Self(ctx, self)->ReverseLookup(ToString(ctx, argv[0]), &result)) {
+        if (!Self(ctx, self)->Lookup(ToString(ctx, argv[0]), &result)) {
             return JS_NULL;
         }
         return NewString(ctx, result).release();
@@ -44,7 +44,8 @@ JSValue LookupStems(JSContext* ctx,
             return JS_ThrowTypeError(ctx, "lookupStems requires text");
         }
         string result;
-        if (!Self(ctx, self)->LookupStems(ToString(ctx, argv[0]), &result)) {
+        if (!Self(ctx, self)->Lookup(ToString(ctx, argv[0]) + "\x1fstem",
+                                     &result)) {
             return JS_NULL;
         }
         return NewString(ctx, result).release();

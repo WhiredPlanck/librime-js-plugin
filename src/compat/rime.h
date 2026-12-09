@@ -11,7 +11,7 @@ class ConfigList;
 class Dictionary;
 class Engine;
 class Projection;
-class ReverseLookupDictionary;
+class ReverseDb;
 class UserDictionary;
 
 namespace js {
@@ -20,7 +20,7 @@ namespace compat {
 // Factories for the librime objects a script may open. They live here so the
 // bindings only see the exported surface of rime, not its component classes.
 an<Dictionary> OpenDictionary(const std::string& name);
-an<ReverseLookupDictionary> OpenReverse(const std::string& name);
+an<ReverseDb> OpenReverse(const std::string& name);
 an<UserDictionary> OpenUserDictionary(const std::string& name);
 std::unique_ptr<Projection> MakeProjection(an<ConfigList> rules);
 void ApplySchema(Engine* engine, const std::string& schema_id);

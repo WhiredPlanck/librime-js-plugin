@@ -142,7 +142,7 @@ TEST_F(SampleTest, ReduceEnglishFilter) {
 
 TEST_F(SampleTest, EnSpacer) {
     JsFilter filter(TicketFor("en_spacer"), host_);
-    engine_->context()->commit_history().Push(
+    engine_->context()->commit_history().push_back(
         CommitRecord("en_spacer", "hello"));
     auto source = New<FifoTranslation>();
     source->Append(New<SimpleCandidate>("abc", 0, 3, "world"));

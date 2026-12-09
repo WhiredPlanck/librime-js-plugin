@@ -7,6 +7,7 @@
 #include <rime/dict/dictionary.h>
 #include <rime/engine.h>
 #include <rime/dict/reverse_lookup_dictionary.h>
+#include <rime/service.h>
 #include <rime/dict/user_dictionary.h>
 #include <rime/schema.h>
 #include <rime/ticket.h>
@@ -34,7 +35,10 @@ Schema MakeSchema(const std::string& name,
 
 an<Dictionary> OpenDictionary(const std::string& name) {
     Schema schema = MakeSchema(name, "translator", "dictionary");
-    Ticket ticket(&schema, "translator");
+    Ticket ticket;
+    ticket.schema = &schema;
+    ticket.name_space = "translator";
+    ticket.klass = "translator";
     auto* component = Dictionary::Require("dictionary");
     if (!component) {
         throw std::runtime_error("dictionary lookup is not available");
@@ -49,29 +53,27 @@ an<Dictionary> OpenDictionary(const std::string& name) {
     return dictionary;
 }
 
-an<ReverseLookupDictionary> OpenReverse(const std::string& name) {
-    Schema schema = MakeSchema(name, "reverse_lookup", "dictionary");
-    Ticket ticket(&schema, "reverse_lookup");
-    auto* component =
-        ReverseLookupDictionary::Require("reverse_lookup_dictionary");
-    if (!component) {
-        throw std::runtime_error("reverse lookup is not available");
+an<ReverseDb> OpenReverse(const std::string& name) {
+    // ReverseLookupDictionary is not exported from rime.dll, but ReverseDb
+    // is. Open the same deployed file through the public path fields.
+    const Deployer& deployer = Service::instance().deployer();
+    for (const path& root :
+         {deployer.staging_dir, deployer.prebuilt_data_dir}) {
+        an<ReverseDb> reverse = New<ReverseDb>(root / (name + ".reverse.bin"));
+        if (reverse->Load()) {
+            return reverse;
+        }
     }
-    an<ReverseLookupDictionary> reverse(component->Create(ticket));
-    if (!reverse) {
-        throw std::runtime_error("cannot open the reverse dictionary '" + name +
-                                 "'");
-    }
-    if (!reverse->Load()) {
-        throw std::runtime_error("cannot load the reverse dictionary '" + name +
-                                 "'");
-    }
-    return reverse;
+    throw std::runtime_error("cannot load the reverse dictionary '" + name +
+                             "'");
 }
 
 an<UserDictionary> OpenUserDictionary(const std::string& name) {
     Schema schema = MakeSchema(name, "translator", "dictionary");
-    Ticket ticket(&schema, "translator");
+    Ticket ticket;
+    ticket.schema = &schema;
+    ticket.name_space = "translator";
+    ticket.klass = "translator";
     auto* component = UserDictionary::Require("user_dictionary");
     if (!component) {
         throw std::runtime_error("user dictionary is not available");
@@ -92,7 +94,15 @@ void ApplySchema(Engine* engine, const std::string& schema_id) {
     if (!engine) {
         throw std::runtime_error("applySchema needs an engine");
     }
+#if defined(_WIN32) && defined(RIME_IMPORTS)
+    // rime.dll does not export Schema(string); a separately linked Windows
+    // plugin cannot construct the schema. The merged plugin is built without
+    // RIME_IMPORTS and keeps the feature.
+    throw std::runtime_error(
+        "applySchema is not available in a separately linked Windows build");
+#else
     engine->ApplySchema(new Schema(schema_id));
+#endif
 }
 
 std::unique_ptr<Projection> MakeProjection(an<ConfigList> rules) {
