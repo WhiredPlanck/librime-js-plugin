@@ -3,6 +3,7 @@
 #include <rime/common.h>
 
 #include "bindings/input_spec.h"
+#include "bindings/offsets.h"
 #include "host.h"
 
 namespace rime {
@@ -42,12 +43,16 @@ void ApplySegments(JSContext* ctx,
         if (!JS_IsObject(spec.get())) {
             throw Exception("segment(): each segment must be an object", "");
         }
-        const size_t start = GetSizeProperty(
-            ctx, spec.get(), "start", segmentation->GetCurrentStartPosition());
-        const size_t end = GetSizeProperty(ctx, spec.get(), "end", start);
-        if (end < start) {
+        const std::string& input = segmentation->input();
+        const size_t js_start = GetSizeProperty(
+            ctx, spec.get(), "start",
+            Utf8ToJsIndex(input, segmentation->GetCurrentStartPosition()));
+        const size_t js_end = GetSizeProperty(ctx, spec.get(), "end", js_start);
+        if (js_end < js_start) {
             throw Exception("segment(): end must not come before start", "");
         }
+        const size_t start = JsToUtf8Index(input, js_start);
+        const size_t end = JsToUtf8Index(input, js_end);
         Segment segment(start, end);
         ReadTags(ctx, spec.get(), &segment);
 
@@ -62,7 +67,8 @@ void ApplySegments(JSContext* ctx,
 }  // namespace
 
 JsSegmentor::JsSegmentor(const Ticket& ticket, an<Host> host)
-    : Segmentor(ticket), GearBase(ticket, std::move(host)) {}
+    : Segmentor(ticket),
+      GearBase(ticket, std::move(host), EntryKind::segmentor) {}
 
 bool JsSegmentor::Proceed(Segmentation* segmentation) {
     if (!ready()) {
@@ -76,7 +82,8 @@ bool JsSegmentor::Proceed(Segmentation* segmentation) {
             nullptr};
         Frame frame(*this, EntryKind::segmentor, anchor);
         Value info = SegmentationToValue(ctx, host_->classes(), *segmentation,
-                                         runtime()->calls().FrameLease());
+                                         runtime()->calls().FrameLease(),
+                                         segmentation->input());
         JSValueConst argv[] = {info.get()};
         Value result = CallHandler("segment", 1, argv);
         if (result.empty() || JS_IsUndefined(result.get())) {

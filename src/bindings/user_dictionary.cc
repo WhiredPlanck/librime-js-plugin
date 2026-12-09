@@ -1,0 +1,171 @@
+#include "bindings/user_dictionary.h"
+
+#include <rime/dict/user_dictionary.h>
+#include <rime/dict/vocabulary.h>
+
+#include <string>
+
+#include "bindings/handle.h"
+#include "bindings/rime_module.h"
+#include "compat/rime.h"
+#include "lib/js/class.h"
+#include "lib/js/runtime.h"
+
+namespace rime {
+namespace js {
+namespace {
+
+using UserDict = an<rime::UserDictionary>;
+
+UserDict Self(JSContext* ctx, JSValueConst this_value) {
+    return UnwrapHandle<UserDict>(
+        ctx, this_value, Bindings(ctx).user_dictionary, "userDictionary");
+}
+
+Value EntryToValue(JSContext* ctx, const an<DictEntry>& entry) {
+    Value object = NewObject(ctx);
+    SetProperty(ctx, object.get(), "text", NewString(ctx, entry->text).get());
+    SetProperty(ctx, object.get(), "comment",
+                NewString(ctx, entry->comment).get());
+    SetProperty(ctx, object.get(), "preedit",
+                NewString(ctx, entry->preedit).get());
+    SetProperty(ctx, object.get(), "customCode",
+                NewString(ctx, entry->custom_code).get());
+    SetProperty(ctx, object.get(), "weight",
+                NewNumber(ctx, entry->weight).get());
+    return object;
+}
+
+DictEntry EntryFromValue(JSContext* ctx, JSValueConst value) {
+    if (!JS_IsObject(value)) {
+        throw Exception("learn() requires an entry object", "");
+    }
+    const Value text = GetProperty(ctx, value, "text");
+    if (!JS_IsString(text.get())) {
+        throw Exception("learn() requires a text string", "");
+    }
+    const Value custom = GetProperty(ctx, value, "customCode");
+    if (!JS_IsString(custom.get())) {
+        throw Exception("learn() requires a customCode string", "");
+    }
+    DictEntry entry;
+    entry.text = ToString(ctx, text.get());
+    entry.custom_code = ToString(ctx, custom.get());
+    return entry;
+}
+
+JSValue Lookup(JSContext* ctx,
+               JSValueConst self,
+               int argc,
+               JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "lookup requires a code");
+        }
+        bool predictive = false;
+        size_t limit = 0;
+        if (argc > 1 && JS_IsObject(argv[1])) {
+            const Value flag = GetProperty(ctx, argv[1], "predictive");
+            predictive = !JS_IsUndefined(flag.get()) && ToBool(ctx, flag.get());
+            const Value size = GetProperty(ctx, argv[1], "limit");
+            if (!JS_IsUndefined(size.get())) {
+                const int32_t number = ToInt32(ctx, size.get());
+                limit = number < 0 ? 0 : static_cast<size_t>(number);
+            }
+        }
+
+        UserDictEntryIterator iterator;
+        Self(ctx, self)->LookupWords(&iterator, ToString(ctx, argv[0]),
+                                     predictive, limit);
+        Value result = NewArray(ctx);
+        uint32_t index = 0;
+        while (iterator.Peek()) {
+            Value object = EntryToValue(ctx, iterator.Peek());
+            SetElement(ctx, result.get(), index++, object.get());
+            iterator.Next();
+        }
+        return result.release();
+    });
+}
+
+JSValue Learn(JSContext* ctx,
+              JSValueConst self,
+              int argc,
+              JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "learn requires an entry");
+        }
+        DictEntry entry = EntryFromValue(ctx, argv[0]);
+        int32_t commits = 1;
+        if (argc > 1) {
+            commits = ToInt32(ctx, argv[1]);
+        }
+        return JS_NewBool(ctx, Self(ctx, self)->UpdateEntry(entry, commits));
+    });
+}
+
+JSValue Forget(JSContext* ctx,
+               JSValueConst self,
+               int argc,
+               JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "forget requires an entry");
+        }
+        DictEntry entry = EntryFromValue(ctx, argv[0]);
+        return JS_NewBool(ctx, Self(ctx, self)->UpdateEntry(entry, -1));
+    });
+}
+
+JSValue Reload(JSContext* ctx,
+               JSValueConst self,
+               int /*argc*/,
+               JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx,
+                 [&] { return JS_NewBool(ctx, Self(ctx, self)->Reload()); });
+}
+
+}  // namespace
+
+void RegisterUserDictionary(JSContext* ctx, JSClassID* class_id) {
+    static const Method kMethods[] = {
+        {"lookup", Lookup, 2},
+        {"learn", Learn, 2},
+        {"forget", Forget, 1},
+        {"reload", Reload, 0},
+    };
+    DefineClass(ctx, "UserDictionary", class_id, kMethods,
+                sizeof(kMethods) / sizeof(kMethods[0]),
+                DestroyHandle<UserDict>);
+}
+
+JSValue MakeUserDictionary(JSContext* ctx,
+                           const Classes& classes,
+                           const std::string& name) {
+    try {
+        return WrapHandle(ctx, classes.user_dictionary,
+                          compat::OpenUserDictionary(name),
+                          Runtime::From(ctx)->calls().FrameLease(),
+                          "userDictionary")
+            .release();
+    } catch (const std::exception& error) {
+        throw Exception(error.what(), "");
+    }
+}
+
+JSValue UserDictionaryFactory(JSContext* ctx,
+                              JSValueConst /*this_value*/,
+                              int argc,
+                              JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(
+                ctx, "userDictionary requires a dictionary name");
+        }
+        return MakeUserDictionary(ctx, Bindings(ctx), ToString(ctx, argv[0]));
+    });
+}
+
+}  // namespace js
+}  // namespace rime

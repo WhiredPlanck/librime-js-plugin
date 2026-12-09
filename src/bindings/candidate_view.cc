@@ -6,6 +6,7 @@
 #include <rime/candidate.h>
 
 #include "bindings/candidate_spec.h"
+#include "bindings/offsets.h"
 #include "bindings/rime_module.h"
 #include "lib/js/class.h"
 
@@ -16,6 +17,8 @@ namespace {
 struct View {
     an<Candidate> candidate;
     LeaseRef lease;
+    // The composition input the candidate's byte offsets refer to.
+    std::string input;
 };
 
 // ShadowCandidate takes text and comment but leaves preedit to the item, and a
@@ -28,9 +31,11 @@ public:
                      const std::string& type,
                      const std::string& text,
                      const std::string& comment,
-                     const std::string& preedit)
-        : ShadowCandidate(item, type, text, comment, false),
-          preedit_(preedit) {}
+                     const std::string& preedit,
+                     double quality)
+        : ShadowCandidate(item, type, text, comment, false), preedit_(preedit) {
+        set_quality(quality);
+    }
 
     std::string preedit() const override { return preedit_; }
 
@@ -97,6 +102,20 @@ JSValue Source(JSContext* ctx,
     });
 }
 
+// The candidate rime would learn into: the one under any shadow a filter added.
+JSValue Genuine(JSContext* ctx,
+                JSValueConst this_value,
+                int /*argc*/,
+                JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const View* view = Live(ctx, this_value);
+        return CandidateToView(ctx, Bindings(ctx).candidate_view,
+                               Candidate::GetGenuineCandidate(view->candidate),
+                               view->lease, view->input)
+            .release();
+    });
+}
+
 JSValue Type(JSContext* ctx,
              JSValueConst this_value,
              int /*argc*/,
@@ -122,8 +141,9 @@ JSValue Start(JSContext* ctx,
               int /*argc*/,
               JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        const Candidate* candidate = Live(ctx, this_value)->candidate.get();
-        return NewNumber(ctx, static_cast<double>(candidate->start()))
+        const View* view = Live(ctx, this_value);
+        return NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
+                                  view->input, view->candidate->start())))
             .release();
     });
 }
@@ -133,8 +153,10 @@ JSValue End(JSContext* ctx,
             int /*argc*/,
             JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        const Candidate* candidate = Live(ctx, this_value)->candidate.get();
-        return NewNumber(ctx, static_cast<double>(candidate->end())).release();
+        const View* view = Live(ctx, this_value);
+        return NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
+                                  view->input, view->candidate->end())))
+            .release();
     });
 }
 
@@ -143,12 +165,20 @@ JSValue ToJSON(JSContext* ctx,
                int /*argc*/,
                JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        return CandidateToValue(ctx, Live(ctx, this_value)->candidate)
-            .release();
+        const View* view = Live(ctx, this_value);
+        return CandidateToValue(ctx, view->candidate, view->input).release();
     });
 }
 
 // Reads an overridable field. Absent or undefined leaves the value alone.
+void ReadQualityOverride(JSContext* ctx, JSValueConst object, double* value) {
+    Value property = GetProperty(ctx, object, "quality");
+    if (JS_IsUndefined(property.get())) {
+        return;
+    }
+    *value = ToDouble(ctx, property.get());
+}
+
 void ReadOverride(JSContext* ctx,
                   JSValueConst object,
                   const char* name,
@@ -191,33 +221,36 @@ JSValue With(JSContext* ctx,
             if (std::strcmp(name, "text") != 0 &&
                 std::strcmp(name, "comment") != 0 &&
                 std::strcmp(name, "type") != 0 &&
-                std::strcmp(name, "preedit") != 0) {
+                std::strcmp(name, "preedit") != 0 &&
+                std::strcmp(name, "quality") != 0) {
                 rejected = name;
             }
             JS_FreeCString(ctx, name);
         }
         JS_FreePropertyEnum(ctx, names, count);
         if (!rejected.empty()) {
-            return JS_ThrowTypeError(
-                ctx,
-                "candidate.with() cannot change '%s'; only text, comment, type "
-                "and preedit are overridable",
-                rejected.c_str());
+            return JS_ThrowTypeError(ctx,
+                                     "candidate.with() cannot change '%s'; "
+                                     "only text, comment, type, "
+                                     "preedit and quality are overridable",
+                                     rejected.c_str());
         }
 
         std::string text = view->candidate->text();
         std::string comment = view->candidate->comment();
         std::string type = view->candidate->type();
         std::string preedit = view->candidate->preedit();
+        double quality = view->candidate->quality();
         ReadOverride(ctx, overrides, "text", &text);
         ReadOverride(ctx, overrides, "comment", &comment);
         ReadOverride(ctx, overrides, "type", &type);
         ReadOverride(ctx, overrides, "preedit", &preedit);
+        ReadQualityOverride(ctx, overrides, &quality);
 
         auto derived = New<DerivedCandidate>(view->candidate, type, text,
-                                             comment, preedit);
+                                             comment, preedit, quality);
         return CandidateToView(ctx, Bindings(ctx).candidate_view, derived,
-                               view->lease)
+                               view->lease, view->input)
             .release();
     });
 }
@@ -235,7 +268,7 @@ void RegisterCandidateView(JSContext* ctx, JSClassID* class_id) {
     static const Getter kGetters[] = {
         {"text", Text},       {"comment", Comment}, {"preedit", Preedit},
         {"quality", Quality}, {"type", Type},       {"source", Source},
-        {"start", Start},     {"end", End},
+        {"genuine", Genuine}, {"start", Start},     {"end", End},
     };
     DefineGetters(ctx, *class_id, kGetters,
                   sizeof(kGetters) / sizeof(kGetters[0]));
@@ -244,8 +277,9 @@ void RegisterCandidateView(JSContext* ctx, JSClassID* class_id) {
 Value CandidateToView(JSContext* ctx,
                       JSClassID class_id,
                       const an<Candidate>& candidate,
-                      LeaseRef lease) {
-    auto* view = new View{candidate, std::move(lease)};
+                      LeaseRef lease,
+                      const std::string& input) {
+    auto* view = new View{candidate, std::move(lease), input};
     JSValue object = WrapNative(ctx, class_id, view);
     if (JS_IsException(object)) {
         delete view;

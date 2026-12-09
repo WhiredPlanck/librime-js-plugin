@@ -57,7 +57,7 @@ JSValue NextCandidate(JSContext* ctx,
         SetProperty(ctx, result.get(), "done", NewBool(ctx, false).get());
         SetProperty(ctx, result.get(), "value",
                     CandidateToView(ctx, Bindings(ctx).candidate_view,
-                                    candidate, state->lease)
+                                    candidate, state->lease, state->tee->input)
                         .get());
         return result.release();
     });

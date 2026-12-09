@@ -34,6 +34,7 @@ public:
                   EntryKind kind,
                   SegmentAnchor anchor,
                   CallStack::KeepFunction keep,
+                  std::string input,
                   std::shared_ptr<Tee> fallback = nullptr);
 
     ~JsTranslation() override;
@@ -49,6 +50,7 @@ private:
     std::unique_ptr<Iterator> iterator_;
     CandidateDefaults defaults_;
     std::string identity_;
+    std::string input_;
     SharedLease lease_;
     EntryKind kind_;
     SegmentAnchor anchor_;

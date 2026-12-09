@@ -69,6 +69,35 @@ std::string StripStar(const std::string& specifier) {
     return specifier.substr(1);
 }
 
+const char* KindName(EntryKind kind) {
+    switch (kind) {
+        case EntryKind::translator:
+            return "translator";
+        case EntryKind::filter:
+            return "filter";
+        case EntryKind::segmentor:
+            return "segmentor";
+        case EntryKind::processor:
+            return "processor";
+        case EntryKind::setup:
+            return "setup";
+    }
+    return "setup";
+}
+
+// Wanxiang registers one file as a translator, filter and processor by adding
+// *T, *F or *P to the prescription. The suffix says which role this instance
+// plays; it is not part of the module name or the config path.
+void SplitRole(std::string* name, std::string* role) {
+    for (const char* suffix : {"*T", "*F", "*P"}) {
+        if (EndsWith(*name, suffix)) {
+            *role = suffix + 1;
+            name->resize(name->size() - 2);
+            break;
+        }
+    }
+}
+
 // The short name a specifier stands for, used for the config section, the
 // default candidate type and log labels.
 std::string DeriveIdentity(const std::string& specifier) {
@@ -92,13 +121,22 @@ std::string DeriveIdentity(const std::string& specifier) {
 
 }  // namespace
 
-GearBase::Frame::Frame(GearBase& gear, EntryKind kind, SegmentAnchor anchor)
-    : scope_(gear.runtime()->calls(), kind, anchor, gear.Keeper()) {}
+GearBase::Frame::Frame(GearBase& gear,
+                       EntryKind kind,
+                       SegmentAnchor anchor,
+                       SharedLease lease)
+    : scope_(gear.runtime()->calls(),
+             kind,
+             anchor,
+             gear.Keeper(),
+             std::move(lease)) {}
 
-GearBase::GearBase(const Ticket& ticket, an<Host> host)
+GearBase::GearBase(const Ticket& ticket, an<Host> host, EntryKind kind)
     : host_(std::move(host)),
       name_(StripStar(ticket.name_space)),
-      identity_(DeriveIdentity(name_)) {
+      entry_kind_(kind) {
+    SplitRole(&name_, &role_);
+    identity_ = DeriveIdentity(name_);
     Runtime::Access access(runtime());
     Runtime::ComponentScope scope(runtime(), identity_);
     try {
@@ -109,7 +147,7 @@ GearBase::GearBase(const Ticket& ticket, an<Host> host)
                    << ErrorStack(error);
         // A component that subscribed before it failed has nothing left to
         // answer with, so it stops listening now rather than at teardown.
-        subscriptions_->list.clear();
+        ClearSubscriptions();
         handlers_.Reset();
     }
 }
@@ -138,8 +176,12 @@ void GearBase::Load(const Ticket& ticket) {
                                  LeaseRef(component_lease_)));
     SetProperty(ctx, info.get(), "engine", engine.get());
     SetProperty(ctx, info.get(), "name", NewString(ctx, identity_).get());
+    SetProperty(ctx, info.get(), "kind",
+                NewString(ctx, KindName(entry_kind_)).get());
+    SetProperty(ctx, info.get(), "role",
+                role_.empty() ? JS_NULL : NewString(ctx, role_).get());
 
-    Frame frame(*this, EntryKind::setup);
+    Frame frame(*this, EntryKind::setup, {}, component_lease_);
     Value namespace_value;
     const auto file = runtime()->Resolve(name_);
     if (!file.empty()) {
@@ -176,7 +218,7 @@ void GearBase::Dispose() {
         Runtime::ComponentScope scope(runtime(), identity_);
         JSContext* ctx = access.context();
         try {
-            Frame frame(*this, EntryKind::setup);
+            Frame frame(*this, EntryKind::setup, {}, component_lease_);
             // A plain dispose() wins; Symbol.dispose is the other accepted
             // name.
             Value dispose = GetProperty(ctx, handlers_.get(), "dispose");
@@ -195,7 +237,7 @@ void GearBase::Dispose() {
     }
     // A component that failed to load may still have subscribed from create()
     // before it threw.
-    subscriptions_->list.clear();
+    ClearSubscriptions();
     handlers_.Reset();
     component_lease_->Revoke();
 }
@@ -223,6 +265,13 @@ Value GearBase::CallHandler(const char* name, int argc, JSValueConst* argv) {
         return {};
     }
     return Call(ctx, handler.get(), handlers_.get(), argc, argv);
+}
+
+void GearBase::ClearSubscriptions() {
+    for (const auto& subscription : subscriptions_->list) {
+        subscription->Off();
+    }
+    subscriptions_->list.clear();
 }
 
 CallStack::KeepFunction GearBase::Keeper() const {

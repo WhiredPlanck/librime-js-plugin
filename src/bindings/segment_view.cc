@@ -4,6 +4,7 @@
 
 #include <rime/segmentation.h>
 
+#include "bindings/offsets.h"
 #include "bindings/rime_module.h"
 #include "lib/js/class.h"
 
@@ -14,6 +15,8 @@ namespace {
 struct View {
     SegmentAnchor anchor;
     LeaseRef lease;
+    // The composition input the segment's byte offsets refer to.
+    std::string input;
 };
 
 void DestroyView(JSRuntime* runtime, JSValue object) {
@@ -79,7 +82,11 @@ JSValue ReadStart(JSContext* ctx,
                   int /*argc*/,
                   JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        return NewNumber(ctx, static_cast<double>(Live(ctx, this_value)->start))
+        const View* view = static_cast<View*>(
+            ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
+        const Segment* segment = Live(ctx, this_value);
+        return NewNumber(ctx, static_cast<double>(
+                                  Utf8ToJsIndex(view->input, segment->start)))
             .release();
     });
 }
@@ -89,7 +96,11 @@ JSValue ReadEnd(JSContext* ctx,
                 int /*argc*/,
                 JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        return NewNumber(ctx, static_cast<double>(Live(ctx, this_value)->end))
+        const View* view = static_cast<View*>(
+            ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
+        const Segment* segment = Live(ctx, this_value);
+        return NewNumber(ctx, static_cast<double>(
+                                  Utf8ToJsIndex(view->input, segment->end)))
             .release();
     });
 }
@@ -99,8 +110,12 @@ JSValue ReadLength(JSContext* ctx,
                    int /*argc*/,
                    JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        return NewNumber(ctx,
-                         static_cast<double>(Live(ctx, this_value)->length))
+        const View* view = static_cast<View*>(
+            ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
+        const Segment* segment = Live(ctx, this_value);
+        return NewNumber(ctx, static_cast<double>(
+                                  Utf8ToJsIndex(view->input, segment->end) -
+                                  Utf8ToJsIndex(view->input, segment->start)))
             .release();
     });
 }
@@ -242,11 +257,12 @@ void RegisterSegmentView(JSContext* ctx, JSClassID* class_id) {
 Value SegmentToView(JSContext* ctx,
                     JSClassID class_id,
                     const SegmentAnchor& anchor,
-                    LeaseRef lease) {
+                    LeaseRef lease,
+                    const std::string& input) {
     if (!anchor) {
         throw Exception("there is no segment in this call", "");
     }
-    auto* view = new View{anchor, std::move(lease)};
+    auto* view = new View{anchor, std::move(lease), input};
     JSValue object = WrapNative(ctx, class_id, view);
     if (JS_IsException(object)) {
         delete view;

@@ -13,6 +13,7 @@
 #include "lib/js/value.h"
 
 namespace rime {
+class Engine;
 namespace js {
 
 struct Classes;
@@ -96,6 +97,10 @@ public:
     // The calls in progress; host wrappers resolve their permissions here.
     CallStack& calls() { return calls_; }
 
+    // The object behind engine.shared: one per engine, so components of the
+    // same engine share it and nothing leaks between engines.
+    JSValue SharedObject(Engine* engine);
+
     // Runs a full GC and reports how many bytes the runtime holds afterwards.
     // Used to check that component lifecycles release what they take.
     size_t GarbageCollect();
@@ -136,6 +141,7 @@ private:
     JSAtom iterator_atom_ = JS_ATOM_NULL;
     JSAtom dispose_atom_ = JS_ATOM_NULL;
     std::vector<std::filesystem::path> search_paths_;
+    std::map<Engine*, JSValue> shared_objects_;
     const Classes* bindings_ = nullptr;
     std::map<std::string, Value> modules_;
     Value shared_namespace_;

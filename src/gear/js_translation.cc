@@ -15,10 +15,12 @@ JsTranslation::JsTranslation(an<Host> host,
                              EntryKind kind,
                              SegmentAnchor anchor,
                              CallStack::KeepFunction keep,
+                             std::string input,
                              std::shared_ptr<Tee> fallback)
     : host_(std::move(host)),
       defaults_(defaults),
       identity_(std::move(identity)),
+      input_(std::move(input)),
       lease_(std::move(lease)),
       kind_(kind),
       anchor_(anchor),
@@ -47,8 +49,9 @@ bool JsTranslation::NextFromScript() {
         if (!iterator_->Next(&item)) {
             return false;
         }
-        candidate_ = CandidateFromValue(access.context(), item.get(), defaults_,
-                                        host_->classes().candidate_view);
+        candidate_ =
+            CandidateFromValue(access.context(), item.get(), defaults_,
+                               host_->classes().candidate_view, input_);
         return true;
     } catch (const std::exception& error) {
         LOG(ERROR) << "js: translation error: " << error.what()

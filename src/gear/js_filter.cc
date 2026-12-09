@@ -58,7 +58,7 @@ std::vector<std::string> TagsFromSchema(const Ticket& ticket,
 
 JsFilter::JsFilter(const Ticket& ticket, an<Host> host)
     : Filter(ticket),
-      GearBase(ticket, std::move(host)),
+      GearBase(ticket, std::move(host), EntryKind::filter),
       tags_(TagsFromSchema(ticket, identity())) {}
 
 bool JsFilter::TagsMatch(Segment* segment) const {
@@ -87,6 +87,7 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
     const SharedLease round = std::make_shared<Lease>();
     auto tee = std::make_shared<Tee>();
     tee->upstream = translation;
+    tee->input = engine_->context()->input();
     try {
         // Read the segment the candidates belong to before the script may have
         // consumed the translation.
@@ -105,7 +106,7 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
         }
         return New<JsTranslation>(host_, std::move(iterable), defaults,
                                   identity(), round, EntryKind::filter, anchor_,
-                                  Keeper(), tee);
+                                  Keeper(), tee->input, tee);
     } catch (const std::exception& error) {
         ReportFailure("filter", error);
         round->Revoke();
@@ -125,9 +126,9 @@ bool JsFilter::AppliesToSegment(Segment* segment) {
     JSContext* ctx = access.context();
     try {
         Frame frame(*this, EntryKind::filter, anchor_);
-        Value segment_value =
-            SegmentToView(ctx, host_->classes().segment_view, anchor_,
-                          runtime()->calls().FrameLease());
+        Value segment_value = SegmentToView(
+            ctx, host_->classes().segment_view, anchor_,
+            runtime()->calls().FrameLease(), engine_->context()->input());
         JSValueConst argv[] = {segment_value.get()};
         Value result = CallHandler("tagsMatch", 1, argv);
         return ToBool(ctx, result.get());

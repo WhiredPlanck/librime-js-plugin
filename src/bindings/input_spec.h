@@ -18,11 +18,13 @@ struct Classes;
 Value SegmentsToArray(JSContext* ctx,
                       const Classes& classes,
                       Segmentation& segmentation,
-                      LeaseRef lease);
+                      LeaseRef lease,
+                      const std::string& input);
 Value SegmentationToValue(JSContext* ctx,
                           const Classes& classes,
                           Segmentation& segmentation,
-                          LeaseRef lease);
+                          LeaseRef lease,
+                          const std::string& input);
 Value KeyEventToValue(JSContext* ctx, const KeyEvent& key_event);
 
 // Parses a key name ("grave", "`", "Control+j") the way rime does, so a script

@@ -29,6 +29,16 @@ struct Classes {
     JSClassID segment_view = 0;
     // What context.on() hands back.
     JSClassID subscription = 0;
+    // A reverse lookup dictionary.
+    JSClassID reverse = 0;
+    // A component-owned key/value store.
+    JSClassID store = 0;
+    // A static dictionary.
+    JSClassID dictionary = 0;
+    // A user dictionary.
+    JSClassID user_dictionary = 0;
+    // A compiled text projection.
+    JSClassID projection = 0;
 };
 
 // Registers the native classes and the "rime" module that exports them.
@@ -47,6 +57,11 @@ void RegisterEngine(JSContext* ctx, JSClassID* class_id);
 void RegisterCandidateView(JSContext* ctx, JSClassID* class_id);
 void RegisterSegmentView(JSContext* ctx, JSClassID* class_id);
 void RegisterSubscription(JSContext* ctx, JSClassID* class_id);
+void RegisterReverse(JSContext* ctx, JSClassID* class_id);
+void RegisterStore(JSContext* ctx, JSClassID* class_id);
+void RegisterDictionary(JSContext* ctx, JSClassID* class_id);
+void RegisterUserDictionary(JSContext* ctx, JSClassID* class_id);
+void RegisterProjection(JSContext* ctx, JSClassID* class_id);
 
 // Builds the JS object for a host-owned instance. Wrappers reachable from it
 // (engine.context, schema.config) are created here, so they stay stable for as

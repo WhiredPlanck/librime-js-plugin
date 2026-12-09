@@ -34,7 +34,8 @@ ProcessResult ParseResult(JSContext* ctx, JSValueConst value) {
 }  // namespace
 
 JsProcessor::JsProcessor(const Ticket& ticket, an<Host> host)
-    : Processor(ticket), GearBase(ticket, std::move(host)) {}
+    : Processor(ticket),
+      GearBase(ticket, std::move(host), EntryKind::processor) {}
 
 ProcessResult JsProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
     if (!ready()) {

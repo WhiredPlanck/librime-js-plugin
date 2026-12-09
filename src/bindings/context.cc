@@ -16,8 +16,10 @@
 #include <vector>
 
 #include "bindings/candidate_spec.h"
+#include "bindings/candidate_view.h"
 #include "bindings/handle.h"
 #include "bindings/input_spec.h"
+#include "bindings/offsets.h"
 #include "bindings/segment_view.h"
 #include "lib/js/call.h"
 #include "lib/js/runtime.h"
@@ -74,10 +76,28 @@ size_t OptionalCountArg(JSContext* ctx, int argc, JSValueConst* argv) {
 // would call anyway.
 bool CanDelete(Context* context, size_t index) {
     const Composition& composition = context->composition();
-    if (composition.empty() || !composition.back().menu) {
+    if (composition.empty() || !composition.back().menu || index > 999) {
         return false;
     }
     return composition.back().menu->Prepare(index + 1) > index;
+}
+
+// Menu::GetCandidateAt is not exported from a shared rime, so read the
+// candidate out of a one-page menu instead.
+an<Candidate> CandidateAt(Context* context, size_t index) {
+    const Composition& composition = context->composition();
+    if (composition.empty() || !composition.back().menu || index > 999) {
+        return nullptr;
+    }
+    an<Menu> menu = composition.back().menu;
+    if (menu->Prepare(index + 1) <= index) {
+        return nullptr;
+    }
+    std::unique_ptr<Page> page(menu->CreatePage(index + 1, 0));
+    if (!page || index >= page->candidates.size()) {
+        return nullptr;
+    }
+    return page->candidates[index];
 }
 
 // Composition::HasFinishedComposition is not exported by the shared library on
@@ -108,7 +128,23 @@ JSValue ReadCaretPos(JSContext* ctx,
                      int /*argc*/,
                      JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        return NewNumber(ctx, static_cast<double>(Self(ctx, self)->caret_pos()))
+        Context* context = Self(ctx, self);
+        return NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
+                                  context->input(), context->caret_pos())))
+            .release();
+    });
+}
+
+JSValue GetConfirmedPosition(JSContext* ctx,
+                             JSValueConst self,
+                             int /*argc*/,
+                             JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx, [&] {
+        Context* context = Self(ctx, self);
+        return NewNumber(ctx,
+                         static_cast<double>(Utf8ToJsIndex(
+                             context->input(),
+                             context->composition().GetConfirmedPosition())))
             .release();
     });
 }
@@ -120,10 +156,11 @@ JSValue ReadConfirmedPos(JSContext* ctx,
     return Guard(ctx, [&] {
         // Exported on Segmentation, so this is rime's own rule: the end of the
         // last segment the user has accepted, zero when there is none.
-        return NewNumber(
-                   ctx,
-                   static_cast<double>(
-                       Self(ctx, self)->composition().GetConfirmedPosition()))
+        Context* context = Self(ctx, self);
+        return NewNumber(ctx,
+                         static_cast<double>(Utf8ToJsIndex(
+                             context->input(),
+                             context->composition().GetConfirmedPosition())))
             .release();
     });
 }
@@ -136,7 +173,8 @@ JSValue ReadSegment(JSContext* ctx,
         Runtime* runtime = SelfState(ctx, self).runtime;
         if (const SegmentAnchor anchor = runtime->calls().CurrentSegment()) {
             return SegmentToView(ctx, Bindings(ctx).segment_view, anchor,
-                                 runtime->calls().FrameLease())
+                                 runtime->calls().FrameLease(),
+                                 Self(ctx, self)->input())
                 .release();
         }
         Segmentation& composition = Self(ctx, self)->composition();
@@ -146,7 +184,7 @@ JSValue ReadSegment(JSContext* ctx,
         const SegmentAnchor anchor{&composition, composition.size() - 1,
                                    nullptr};
         return SegmentToView(ctx, Bindings(ctx).segment_view, anchor,
-                             LeaseRef())
+                             LeaseRef(), composition.input())
             .release();
     });
 }
@@ -157,9 +195,9 @@ JSValue ReadSegments(JSContext* ctx,
                      JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
         Runtime* runtime = SelfState(ctx, self).runtime;
-        return SegmentsToArray(ctx, Bindings(ctx),
-                               Self(ctx, self)->composition(),
-                               runtime->calls().FrameLease())
+        return SegmentsToArray(
+                   ctx, Bindings(ctx), Self(ctx, self)->composition(),
+                   runtime->calls().FrameLease(), Self(ctx, self)->input())
             .release();
     });
 }
@@ -243,14 +281,18 @@ JSValue GetPreedit(JSContext* ctx,
         Value object = NewObject(ctx);
         SetProperty(ctx, object.get(), "text",
                     NewString(ctx, preedit.text).get());
-        SetProperty(
-            ctx, object.get(), "caretPos",
-            NewNumber(ctx, static_cast<double>(preedit.caret_pos)).get());
-        SetProperty(
-            ctx, object.get(), "selStart",
-            NewNumber(ctx, static_cast<double>(preedit.sel_start)).get());
+        SetProperty(ctx, object.get(), "caretPos",
+                    NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
+                                       preedit.text, preedit.caret_pos)))
+                        .get());
+        SetProperty(ctx, object.get(), "selStart",
+                    NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
+                                       preedit.text, preedit.sel_start)))
+                        .get());
         SetProperty(ctx, object.get(), "selEnd",
-                    NewNumber(ctx, static_cast<double>(preedit.sel_end)).get());
+                    NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
+                                       preedit.text, preedit.sel_end)))
+                        .get());
         return object.release();
     });
 }
@@ -308,7 +350,29 @@ JSValue GetSelectedCandidate(JSContext* ctx,
         if (!candidate) {
             return JS_NULL;
         }
-        return CandidateToValue(ctx, candidate).release();
+        return CandidateToValue(ctx, candidate, Self(ctx, self)->input())
+            .release();
+    });
+}
+
+JSValue GetCandidate(JSContext* ctx,
+                     JSValueConst self,
+                     int argc,
+                     JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "getCandidate requires an index");
+        }
+        Context* context = Self(ctx, self);
+        const an<Candidate> candidate =
+            CandidateAt(context, IndexArg(ctx, argv[0]));
+        if (!candidate) {
+            return JS_NULL;
+        }
+        Runtime* runtime = SelfState(ctx, self).runtime;
+        return CandidateToView(ctx, Bindings(ctx).candidate_view, candidate,
+                               runtime->calls().FrameLease(), context->input())
+            .release();
     });
 }
 
@@ -463,7 +527,9 @@ JSValue SetCaretPos(JSContext* ctx,
         if (argc < 1) {
             return JS_ThrowTypeError(ctx, "setCaretPos requires a position");
         }
-        Self(ctx, self)->set_caret_pos(IndexArg(ctx, argv[0]));
+        Context* context = Self(ctx, self);
+        context->set_caret_pos(
+            JsToUtf8Index(context->input(), IndexArg(ctx, argv[0])));
         return JS_UNDEFINED;
     });
 }
@@ -736,6 +802,8 @@ void RegisterContext(JSContext* ctx, JSClassID* class_id) {
         {"hasMenu", HasMenu, 0},
         {"hasFinishedComposition", HasFinishedComposition, 0},
         {"getSelectedCandidate", GetSelectedCandidate, 0},
+        {"getConfirmedPosition", GetConfirmedPosition, 0},
+        {"getCandidate", GetCandidate, 1},
         {"pushInput", PushInput, 1},
         {"popInput", PopInput, 0},
         {"deleteInput", DeleteInput, 0},

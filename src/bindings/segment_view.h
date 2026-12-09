@@ -2,6 +2,8 @@
 
 #include <quickjs.h>
 
+#include <string>
+
 #include "lib/js/call.h"
 #include "lib/js/value.h"
 
@@ -14,7 +16,8 @@ void RegisterSegmentView(JSContext* ctx, JSClassID* class_id);
 Value SegmentToView(JSContext* ctx,
                     JSClassID class_id,
                     const SegmentAnchor& anchor,
-                    LeaseRef lease);
+                    LeaseRef lease,
+                    const std::string& input);
 
 }  // namespace js
 }  // namespace rime

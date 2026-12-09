@@ -13,7 +13,8 @@ namespace rime {
 namespace js {
 
 JsTranslator::JsTranslator(const Ticket& ticket, an<Host> host)
-    : Translator(ticket), GearBase(ticket, std::move(host)) {}
+    : Translator(ticket),
+      GearBase(ticket, std::move(host), EntryKind::translator) {}
 
 an<Translation> JsTranslator::Query(const string& input,
                                     const Segment& segment) {
@@ -30,8 +31,9 @@ an<Translation> JsTranslator::Query(const string& input,
         const SharedLease round = std::make_shared<Lease>();
         Frame frame(*this, EntryKind::translator, anchor);
         Value input_value = NewString(ctx, input);
-        Value segment_value = SegmentToView(ctx, host_->classes().segment_view,
-                                            anchor, LeaseRef(round));
+        Value segment_value =
+            SegmentToView(ctx, host_->classes().segment_view, anchor,
+                          LeaseRef(round), engine_->context()->input());
         JSValueConst argv[] = {input_value.get(), segment_value.get()};
         Value iterable = CallHandler("translate", 2, argv);
         // An absent handler and a handler that declines both mean the same
@@ -44,7 +46,8 @@ an<Translation> JsTranslator::Query(const string& input,
                                          identity()};
         an<Translation> translation =
             New<JsTranslation>(host_, std::move(iterable), defaults, identity(),
-                               round, EntryKind::translator, anchor, Keeper());
+                               round, EntryKind::translator, anchor, Keeper(),
+                               engine_->context()->input());
         if (translation->exhausted()) {
             return nullptr;
         }

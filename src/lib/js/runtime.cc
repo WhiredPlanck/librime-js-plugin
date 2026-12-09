@@ -192,6 +192,12 @@ Runtime::Runtime() {
 Runtime::~Runtime() {
     shared_namespace_.Reset();
     modules_.clear();
+    if (context_) {
+        for (auto& entry : shared_objects_) {
+            JS_FreeValue(context_, entry.second);
+        }
+    }
+    shared_objects_.clear();
     if (runtime_) {
         // The libc handlers hold values of their own and go before the context
         // they were made in, the order quickjs-libc itself uses.
@@ -209,6 +215,19 @@ Runtime::~Runtime() {
     if (runtime_) {
         JS_FreeRuntime(runtime_);
     }
+}
+
+JSValue Runtime::SharedObject(Engine* engine) {
+    auto found = shared_objects_.find(engine);
+    if (found != shared_objects_.end()) {
+        return JS_DupValue(context_, found->second);
+    }
+    JSValue object = JS_NewObject(context_);
+    if (JS_IsException(object)) {
+        ThrowPending(context_);
+    }
+    shared_objects_.emplace(engine, object);
+    return JS_DupValue(context_, object);
 }
 
 Runtime* Runtime::From(JSContext* ctx) {

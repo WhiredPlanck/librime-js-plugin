@@ -2,6 +2,8 @@
 
 #include <quickjs.h>
 
+#include <string>
+
 #include <memory>
 #include <vector>
 
@@ -23,6 +25,8 @@ struct Tee {
     an<Translation> upstream;
     std::vector<an<Candidate>> seen;
     size_t position = 0;
+    // The composition input the candidates' byte offsets refer to.
+    std::string input;
 };
 
 // Returns the candidate at `position`, pulling from the upstream when the

@@ -3,8 +3,11 @@
 #include <rime/engine.h>
 #include <rime/key_event.h>
 
+#include "compat/rime.h"
+
 #include "bindings/handle.h"
 #include "lib/js/class.h"
+#include "lib/js/runtime.h"
 #include "lib/js/value.h"
 
 namespace rime {
@@ -29,6 +32,19 @@ JSValue CommitText(JSContext* ctx,
     });
 }
 
+JSValue ApplySchema(JSContext* ctx,
+                    JSValueConst self,
+                    int argc,
+                    JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "applySchema requires a schema id");
+        }
+        compat::ApplySchema(Self(ctx, self), ToString(ctx, argv[0]));
+        return JS_UNDEFINED;
+    });
+}
+
 JSValue ProcessKey(JSContext* ctx,
                    JSValueConst self,
                    int argc,
@@ -46,6 +62,7 @@ JSValue ProcessKey(JSContext* ctx,
 
 void RegisterEngine(JSContext* ctx, JSClassID* class_id) {
     static const Method kMethods[] = {
+        {"applySchema", ApplySchema, 1},
         {"commitText", CommitText, 1},
         {"processKey", ProcessKey, 1},
     };
@@ -66,6 +83,8 @@ JSValue MakeEngine(JSContext* ctx,
     SetProperty(ctx, object.get(), "context", context_value.get());
     Value schema_value(ctx, MakeSchema(ctx, classes, engine->schema(), lease));
     SetProperty(ctx, object.get(), "schema", schema_value.get());
+    Value shared(ctx, runtime->SharedObject(engine));
+    SetProperty(ctx, object.get(), "shared", shared.get());
     return object.release();
 }
 

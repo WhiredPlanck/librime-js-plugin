@@ -23,7 +23,7 @@ class Runtime;
 // gear's default no-op behaviour instead of breaking the engine.
 class GearBase {
 public:
-    GearBase(const Ticket& ticket, an<Host> host);
+    GearBase(const Ticket& ticket, an<Host> host, EntryKind kind);
     virtual ~GearBase();
 
     GearBase(const GearBase&) = delete;
@@ -34,7 +34,10 @@ protected:
     // call works on.
     class Frame {
     public:
-        Frame(GearBase& gear, EntryKind kind, SegmentAnchor anchor = {});
+        Frame(GearBase& gear,
+              EntryKind kind,
+              SegmentAnchor anchor = {},
+              SharedLease lease = nullptr);
 
         Frame(const Frame&) = delete;
         Frame& operator=(const Frame&) = delete;
@@ -65,6 +68,7 @@ protected:
     // Keeps a subscription alive until the component or the last translation
     // that still carries its registry is gone.
     CallStack::KeepFunction Keeper() const;
+    void ClearSubscriptions();
 
     an<Host> host_;
 
@@ -80,6 +84,8 @@ private:
 
     std::string name_;
     std::string identity_;
+    EntryKind entry_kind_ = EntryKind::setup;
+    std::string role_;
     // Handed to every wrapper the component sees, so a handle kept past the
     // component's life is refused instead of pointing at a dead engine.
     SharedLease component_lease_ = std::make_shared<Lease>();

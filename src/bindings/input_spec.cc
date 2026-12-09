@@ -3,6 +3,7 @@
 #include <rime/key_table.h>
 
 #include "bindings/rime_module.h"
+#include "bindings/offsets.h"
 #include "bindings/segment_view.h"
 
 namespace rime {
@@ -11,13 +12,15 @@ namespace js {
 Value SegmentsToArray(JSContext* ctx,
                       const Classes& classes,
                       Segmentation& segmentation,
-                      LeaseRef lease) {
+                      LeaseRef lease,
+                      const std::string& input) {
     Value segments = NewArray(ctx);
     for (size_t index = 0; index < segmentation.size(); ++index) {
         const SegmentAnchor anchor{&segmentation, index, nullptr};
         SetElement(
             ctx, segments.get(), static_cast<uint32_t>(index),
-            SegmentToView(ctx, classes.segment_view, anchor, lease).get());
+            SegmentToView(ctx, classes.segment_view, anchor, lease, input)
+                .get());
     }
     return segments;
 }
@@ -25,28 +28,33 @@ Value SegmentsToArray(JSContext* ctx,
 Value SegmentationToValue(JSContext* ctx,
                           const Classes& classes,
                           Segmentation& segmentation,
-                          LeaseRef lease) {
+                          LeaseRef lease,
+                          const std::string& input) {
     Value object = NewObject(ctx);
     SetProperty(ctx, object.get(), "input",
                 NewString(ctx, segmentation.input()).get());
-    SetProperty(ctx, object.get(), "segments",
-                SegmentsToArray(ctx, classes, segmentation, lease).get());
+    SetProperty(
+        ctx, object.get(), "segments",
+        SegmentsToArray(ctx, classes, segmentation, lease, input).get());
 
     if (!segmentation.empty()) {
         const SegmentAnchor anchor{&segmentation, segmentation.size() - 1,
                                    nullptr};
-        Value segment = SegmentToView(ctx, classes.segment_view, anchor, lease);
+        Value segment =
+            SegmentToView(ctx, classes.segment_view, anchor, lease, input);
         SetProperty(ctx, object.get(), "segment", segment.get());
     }
 
-    SetProperty(ctx, object.get(), "currentStart",
-                NewNumber(ctx, static_cast<double>(
-                                   segmentation.GetCurrentStartPosition()))
-                    .get());
-    SetProperty(ctx, object.get(), "currentEnd",
-                NewNumber(ctx, static_cast<double>(
-                                   segmentation.GetCurrentEndPosition()))
-                    .get());
+    SetProperty(
+        ctx, object.get(), "currentStart",
+        NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
+                           input, segmentation.GetCurrentStartPosition())))
+            .get());
+    SetProperty(
+        ctx, object.get(), "currentEnd",
+        NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
+                           input, segmentation.GetCurrentEndPosition())))
+            .get());
     return object;
 }
 

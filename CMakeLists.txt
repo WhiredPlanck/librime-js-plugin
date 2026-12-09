@@ -22,10 +22,11 @@ unset(BUILD_SHARED_LIBS)
 aux_source_directory(src js_src)
 aux_source_directory(src/lib/js js_lib_src)
 aux_source_directory(src/bindings js_bindings_src)
+aux_source_directory(src/compat js_compat_src)
 aux_source_directory(src/gear js_gear_src)
 
 add_library(rime-js-objs OBJECT
-  ${js_src} ${js_lib_src} ${js_bindings_src} ${js_gear_src})
+  ${js_src} ${js_lib_src} ${js_bindings_src} ${js_compat_src} ${js_gear_src})
 target_link_libraries(rime-js-objs PRIVATE qjs)
 target_include_directories(rime-js-objs PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
@@ -51,7 +52,7 @@ if(BUILD_TEST)
     # usual objects are reused instead of compiling everything twice.
     if(BUILD_SHARED_LIBS)
       add_library(rime-js-test-objs OBJECT
-        ${js_src} ${js_lib_src} ${js_bindings_src} ${js_gear_src})
+        ${js_src} ${js_lib_src} ${js_bindings_src} ${js_compat_src} ${js_gear_src})
       target_link_libraries(rime-js-test-objs PRIVATE qjs)
       target_include_directories(rime-js-test-objs PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>

@@ -20,14 +20,17 @@ struct CandidateDefaults {
 };
 
 // Plain object scripts see: text, comment, preedit, quality, type, start, end.
-Value CandidateToValue(JSContext* ctx, const an<Candidate>& candidate);
+Value CandidateToValue(JSContext* ctx,
+                       const an<Candidate>& candidate,
+                       const std::string& input);
 
 // Reads a candidate from a view, a spec object, or a bare string shorthand for
 // `{ text }`. Throws on a missing text.
 an<Candidate> CandidateFromValue(JSContext* ctx,
                                  JSValueConst value,
                                  const CandidateDefaults& defaults,
-                                 JSClassID view_class);
+                                 JSClassID view_class,
+                                 const std::string& input);
 
 }  // namespace js
 }  // namespace rime

@@ -2,7 +2,14 @@
 
 #include <rime/service.h>
 
+#include <chrono>
+
 #include "bindings/input_spec.h"
+#include "bindings/dictionary.h"
+#include "bindings/projection.h"
+#include "bindings/user_dictionary.h"
+#include "bindings/reverse.h"
+#include "bindings/store.h"
 #include "gear/js_translation_source.h"
 #include "lib/js/runtime.h"
 #include "lib/js/value.h"
@@ -103,14 +110,48 @@ bool ExportParseFunctions(JSContext* ctx, JSModuleDef* module) {
            ExportValue(ctx, module, "parseSequence", parse_sequence);
 }
 
+JSValue Now(JSContext* ctx,
+            JSValueConst /*this_value*/,
+            int /*argc*/,
+            JSValueConst* /*argv*/) noexcept {
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count();
+    return JS_NewFloat64(ctx, static_cast<double>(now));
+}
+
 bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
     const Deployer& deployer = Service::instance().deployer();
-    return ExportValue(ctx, module, "apiVersion", JS_NewInt32(ctx, 2)) &&
+    JSValue distribution = JS_NewObject(ctx);
+    if (JS_IsException(distribution)) {
+        return false;
+    }
+    const bool built =
+        JS_SetPropertyStr(
+            ctx, distribution, "name",
+            JS_NewString(ctx, deployer.distribution_name.c_str())) >= 0 &&
+        JS_SetPropertyStr(
+            ctx, distribution, "codeName",
+            JS_NewString(ctx, deployer.distribution_code_name.c_str())) >= 0 &&
+        JS_SetPropertyStr(
+            ctx, distribution, "version",
+            JS_NewString(ctx, deployer.distribution_version.c_str())) >= 0;
+    if (!built) {
+        JS_FreeValue(ctx, distribution);
+        return false;
+    }
+    JSValue time = JS_NewCFunction2(ctx, Now, "time", 0, JS_CFUNC_generic, 0);
+    return ExportValue(ctx, module, "apiVersion", JS_NewInt32(ctx, 1)) &&
            ExportString(ctx, module, "version", RIME_VERSION) &&
            ExportString(ctx, module, "userDataDir",
                         deployer.user_data_dir.string()) &&
            ExportString(ctx, module, "sharedDataDir",
-                        deployer.shared_data_dir.string());
+                        deployer.shared_data_dir.string()) &&
+           ExportString(ctx, module, "userId", deployer.user_id) &&
+           ExportString(ctx, module, "syncDir",
+                        deployer.user_data_sync_dir().string()) &&
+           ExportValue(ctx, module, "distribution", distribution) &&
+           ExportValue(ctx, module, "time", time);
 }
 
 // One row per exported class: the name a script sees, the key it has in the
@@ -134,6 +175,12 @@ const ClassExport kClassExports[] = {
     {"Segment", "segment_view", &Classes::segment_view, RegisterSegmentView},
     {"Subscription", "subscription", &Classes::subscription,
      RegisterSubscription},
+    {"Reverse", "reverse", &Classes::reverse, RegisterReverse},
+    {"Store", "store", &Classes::store, RegisterStore},
+    {"Dictionary", "dictionary", &Classes::dictionary, RegisterDictionary},
+    {"UserDictionary", "user_dictionary", &Classes::user_dictionary,
+     RegisterUserDictionary},
+    {"Projection", "projection", &Classes::projection, RegisterProjection},
 };
 
 int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
@@ -157,6 +204,35 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
         status = -1;
     }
     if (status == 0 && !ExportParseFunctions(ctx, module)) {
+        status = -1;
+    }
+    if (status == 0 &&
+        !ExportValue(ctx, module, "reverse",
+                     JS_NewCFunction2(ctx, ReverseFactory, "reverse", 1,
+                                      JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
+    if (status == 0 && !ExportValue(ctx, module, "store",
+                                    JS_NewCFunction2(ctx, StoreFactory, "store",
+                                                     1, JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
+    if (status == 0 &&
+        !ExportValue(ctx, module, "dictionary",
+                     JS_NewCFunction2(ctx, DictionaryFactory, "dictionary", 1,
+                                      JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
+    if (status == 0 && !ExportValue(ctx, module, "userDictionary",
+                                    JS_NewCFunction2(ctx, UserDictionaryFactory,
+                                                     "userDictionary", 1,
+                                                     JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
+    if (status == 0 &&
+        !ExportValue(ctx, module, "projection",
+                     JS_NewCFunction2(ctx, ProjectionFactory, "projection", 1,
+                                      JS_CFUNC_generic, 0))) {
         status = -1;
     }
     return status;
@@ -188,8 +264,10 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
             ThrowPending(ctx);
         }
     }
-    for (const char* name : {"apiVersion", "version", "userDataDir",
-                             "sharedDataDir", "parseKey", "parseSequence"}) {
+    for (const char* name :
+         {"apiVersion", "version", "userDataDir", "sharedDataDir", "userId",
+          "syncDir", "distribution", "time", "parseKey", "parseSequence",
+          "reverse", "store", "dictionary", "userDictionary", "projection"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }
