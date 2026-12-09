@@ -33,6 +33,18 @@ Each test process uses its own data and log directory
 (`rime-js-test-env-<pid>`), so several binaries can run at once. The log helper
 also filters by the current pid, because a log directory may still be shared.
 
+### Console smoke
+
+`test/console-smoke.sh <build-dir>` runs rime's own `rime_api_console` against
+the built plugin. It deploys a schema from a temporary working directory, loads
+`librime-js` from `rime-plugins/`, and checks a translator, a filter, a
+processor, a key binding and a segmentor through real sessions and commits.
+
+It needs a build with `ENABLE_EXTERNAL_PLUGINS=ON` and `rime_api_console`; with
+both present, `ctest -R rime-js` registers `rime-js-console-smoke` automatically.
+Console input is a key sequence, so named keys need braces: `{space}`, `{F4}`,
+not `space`.
+
 ### The learning probe
 
 `ProcessSegmentOnCommit` decides learnability with

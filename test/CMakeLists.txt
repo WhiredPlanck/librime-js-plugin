@@ -58,3 +58,13 @@ if(rime_js_test_objects AND rime_library)
   # so a timeout that stops working would hang the run instead of failing it.
   set_tests_properties(rime-js-gear-test PROPERTIES TIMEOUT 600)
 endif()
+
+# The C API console loads the plugin the way a package does. Only a build with
+# external plugins has something to load.
+if(UNIX AND BUILD_SHARED_LIBS AND ENABLE_EXTERNAL_PLUGINS
+    AND EXISTS "${CMAKE_SOURCE_DIR}/tools/rime_api_console.cc")
+  add_test(NAME rime-js-console-smoke
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/console-smoke.sh
+            ${CMAKE_BINARY_DIR})
+  set_tests_properties(rime-js-console-smoke PROPERTIES TIMEOUT 120)
+endif()

@@ -114,6 +114,11 @@ They cover the runtime, the four component types against a real engine, and
 every shipped sample, including components ported from existing schemas. This
 keeps the documentation, the samples and the code in step.
 
+A build with external plugins also registers `rime-js-console-smoke`, which
+loads the built plugin through rime's C API console and commits a few results.
+Run it directly with `test/console-smoke.sh <build-dir>`; see
+[`doc/contract-tests.md`](doc/contract-tests.md#console-smoke).
+
 ## What the runtime does not have
 
 The embedded engine has no `Intl`, no `Temporal` and no `structuredClone`, and
