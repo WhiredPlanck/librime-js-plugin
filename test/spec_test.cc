@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "commit_history_text.h"
 #include "gear/js_filter.h"
 #include "gear/js_processor.h"
 #include "gear_fixture.h"
@@ -91,7 +92,8 @@ TEST_F(SpecTest, CorrectsTheReadingOfANamedWord) {
                 },
             };
         })");
-    engine_->schema()->config()->SetBool("translator/keep_comments", true);
+    engine_->schema()->config()->SetItem("translator/keep_comments",
+                                         New<ConfigValue>(true));
     JsFilter filter(TicketFor("corrections"), host_);
 
     auto source = New<FifoTranslation>();
@@ -103,7 +105,8 @@ TEST_F(SpecTest, CorrectsTheReadingOfANamedWord) {
               (std::vector<std::string>{"jǐ yǔ", "［bi ji］", ""}));
 
     // Without keep_comments the reading shows only where it was corrected.
-    engine_->schema()->config()->SetBool("translator/keep_comments", false);
+    engine_->schema()->config()->SetItem("translator/keep_comments",
+                                         New<ConfigValue>(false));
     JsFilter quiet(TicketFor("corrections"), host_);
     auto again = New<FifoTranslation>();
     again->Append(New<SimpleCandidate>("phrase", 0, 6, "给予", "［gei yu］"));
@@ -343,9 +346,9 @@ TEST_F(SpecTest, RoutesASchemaBindingToAKeySequence) {
     // fire, because the key came from a binding rather than from the user.
     EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+p")));
     EXPECT_EQ(engine_->context()->commit_history().latest_text(), "b");
-    EXPECT_EQ(engine_->context()->commit_history().repr().find("[c]c"),
-              std::string::npos)
-        << engine_->context()->commit_history().repr();
+    const std::string history =
+        CommitHistoryText(engine_->context()->commit_history());
+    EXPECT_EQ(history.find("[c]c"), std::string::npos) << history;
 
     // The same key from the user does fire it.
     EXPECT_TRUE(engine_->ProcessKey(KeyEvent("b")));

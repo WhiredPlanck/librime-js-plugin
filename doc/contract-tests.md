@@ -17,6 +17,7 @@ gear driven over a hand-built translation.
 Reuse `test/gear_fixture.h` (`GearTest`). Helpers in the test tree:
 
 - `Texts()` and `Comments()`, walking a translation the way `Menu` does;
+- `CommitHistoryText()`, because `CommitHistory::repr()` is not exported;
 - `NewestInfoLog()`, `ReadFile()` and `LogHas()` in `test/log_file.h`, for
   assertions that need a log line.
 

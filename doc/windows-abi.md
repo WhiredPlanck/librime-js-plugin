@@ -172,6 +172,8 @@ builds are merged. The plugin avoids the gaps rather than depending on them:
 - writes config values through the exported `SetItem`, building a
   `ConfigValue`, instead of the unexported setters;
 - walks `ConfigList` by index instead of range-for;
+- builds commit-history text from the public list instead of calling the
+  unexported `CommitHistory::repr()`;
 - enumerates a `ConfigMap` through the exported `rime_api` iterator
   (`config_begin_map`/`config_next`/`config_end`), which walks the tree inside
   `rime.dll`, instead of `ConfigMap::begin`/`end`;

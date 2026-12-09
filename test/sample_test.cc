@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 
+#include "commit_history_text.h"
 #include "gear/js_filter.h"
 #include "gear/js_processor.h"
 #include "gear/js_segmentor.h"
@@ -424,8 +425,8 @@ TEST_F(SampleTest, KeyBinder) {
     // binding that would send "c"; the same key from the user does.
     EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+a")));
     EXPECT_EQ(context->commit_history().latest_text(), "b");
-    EXPECT_EQ(context->commit_history().repr().find("[c]c"), std::string::npos)
-        << context->commit_history().repr();
+    const std::string history = CommitHistoryText(context->commit_history());
+    EXPECT_EQ(history.find("[c]c"), std::string::npos) << history;
     EXPECT_TRUE(engine_->ProcessKey(KeyEvent("b")));
     EXPECT_EQ(context->commit_history().latest_text(), "c");
 
@@ -518,7 +519,8 @@ TEST_F(SampleTest, ConfirmedPrefix) {
     // Digits are commit keys only when the schema says so.
     EXPECT_FALSE(engine_->ProcessKey(KeyEvent("1")));
     EXPECT_EQ(context->composition()[0].status, Segment::kConfirmed);
-    ASSERT_TRUE(config->SetBool("confirmed_prefix/digits", true));
+    ASSERT_TRUE(
+        config->SetItem("confirmed_prefix/digits", New<ConfigValue>(true)));
     JsProcessor digits(TicketFor("confirmed_prefix"), host_);
     EXPECT_EQ(digits.ProcessKeyEvent(KeyEvent("1")), kNoop);
     EXPECT_EQ(context->composition()[0].status, Segment::kSelected);
