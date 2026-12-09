@@ -53,6 +53,9 @@ if(rime_js_test_objects AND rime_library)
         $<TARGET_FILE:${rime_library}>
         $<TARGET_FILE_DIR:rime-js-gear-test>)
   endif()
+  if(TARGET rime-js-windows-abi)
+    add_dependencies(rime-js-gear-test rime-js-windows-abi)
+  endif()
   add_test(NAME rime-js-gear-test COMMAND rime-js-gear-test)
   # One of the tests runs a script until the execution timeout interrupts it,
   # so a timeout that stops working would hang the run instead of failing it.

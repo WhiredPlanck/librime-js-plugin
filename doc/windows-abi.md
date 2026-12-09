@@ -43,7 +43,8 @@ open with changes requested when these notes were written. The Windows plugin
 loader is still a stub (`plugins/plugins_module.cc` returns an empty path under
 `_WIN32`), so external plugins cannot load on Windows today.
 
-The ABI guard is a manual check today: run
+On Unix the ABI guard is a build target: `rime-js-windows-abi` checks the test
+objects before `rime-js-gear-test` links. Elsewhere, run
 `tools/check-windows-abi.sh <librime>/build` when a C++ change touches librime
 calls. The pull request template lists it as a checklist item, but it is not a
 separate CI job. That is separate from the upstream loader stub blocking
@@ -173,6 +174,36 @@ The plugin also avoids the missing helpers directly:
   `rime.dll`;
 - sets up modules in tests through the `rime_api` C API instead of
   `ModuleManager`.
+
+## The local guard
+
+`tools/windows-abi-check.py` reads the undefined `rime::` references in the
+plugin's test objects and compares their class/method names with
+`tools/windows-exports.txt`, a manifest taken from a Windows `rime.dll`. The
+CMake target `rime-js-windows-abi` runs it before `rime-js-gear-test` links on
+Unix, so a call to an unexported member fails the local build instead of
+waiting for the Windows job:
+
+```console
+cmake --build build --target rime-js-windows-abi
+```
+
+The manifest is generated, not hand-written:
+
+```console
+tools/windows-abi-check.py --write-exports rime.dll
+```
+
+Regenerate it when the librime build used by CI changes. The script also has
+two explicit checks the name manifest cannot express: the `Ticket(Schema*, ...)`
+overload and `Config::SetString(path, std::string)`. `Schema::Schema` is the one
+intentional allowance: the Linux object contains the merged-build arm, while
+the separately linked Windows test compiles only the guarded error path.
+
+This is a guard, not a proof. It sees class/method names and the two overloads
+above; a new unexported overload with an already-exported name still needs the
+Windows job. Keep the Windows job required, and do not push feature work
+straight to the protected branch.
 
 ## Why a merged-mode test compiles twice
 

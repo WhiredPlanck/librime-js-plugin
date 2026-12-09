@@ -197,8 +197,16 @@ It is a test double, not a full engine; a release still needs a run inside
 librime. See [Testing components without librime](doc/testing.md).
 
 When Python 3 is available, ctest also registers `rime-js-api-coverage`, which
-compares `contrib/rime.d.ts` with the binding tables. A build with external
-plugins registers `rime-js-console-smoke`; you can also run it directly:
+compares `contrib/rime.d.ts` with the binding tables. A name that exists in only
+one of them fails the test; see [`doc/naming.md`](doc/naming.md).
+
+On Unix, the `rime-js-windows-abi` target checks the test objects against the
+Windows export manifest before `rime-js-gear-test` links. A failed check means a
+call would only fail in the Windows job; see
+[`doc/windows-abi.md`](doc/windows-abi.md#the-local-guard).
+
+A build with external plugins registers `rime-js-console-smoke`; you can also
+run it directly:
 
 ```bash
 test/console-smoke.sh <build-dir>
