@@ -215,6 +215,12 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
                                       JS_CFUNC_generic, 0))) {
         status = -1;
     }
+    if (status == 0 &&
+        !ExportValue(ctx, module, "reverseFile",
+                     JS_NewCFunction2(ctx, ReverseFileFactory, "reverseFile",
+                                      1, JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
     if (status == 0 && !ExportValue(ctx, module, "store",
                                     JS_NewCFunction2(ctx, StoreFactory, "store",
                                                      1, JS_CFUNC_generic, 0))) {
@@ -270,7 +276,8 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     for (const char* name :
          {"apiVersion", "version", "userDataDir", "sharedDataDir", "userId",
           "syncDir", "distribution", "time", "parseKey", "parseSequence",
-          "reverse", "store", "dictionary", "userDictionary", "projection"}) {
+          "reverse", "reverseFile", "store", "dictionary", "userDictionary",
+          "projection"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }

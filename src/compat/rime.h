@@ -21,6 +21,7 @@ namespace compat {
 // bindings only see the exported surface of rime, not its component classes.
 an<Dictionary> OpenDictionary(const std::string& name);
 an<ReverseDb> OpenReverse(const std::string& name);
+an<ReverseDb> OpenReverseFile(const std::string& file);
 an<UserDictionary> OpenUserDictionary(const std::string& name);
 std::unique_ptr<Projection> MakeProjection(an<ConfigList> rules);
 void ApplySchema(Engine* engine, const std::string& schema_id);

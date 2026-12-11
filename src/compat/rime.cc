@@ -3,6 +3,7 @@
 #include <rime/algo/algebra.h>
 
 #include <stdexcept>
+#include <vector>
 #include <rime/config.h>
 #include <rime/dict/dictionary.h>
 #include <rime/engine.h>
@@ -66,6 +67,30 @@ an<ReverseDb> OpenReverse(const std::string& name) {
     }
     throw std::runtime_error("cannot load the reverse dictionary '" + name +
                              "'");
+}
+
+an<ReverseDb> OpenReverseFile(const std::string& file) {
+    // The Lua plugin's ReverseDb(file) reads a file the schema ships, not a
+    // deployed dictionary. A relative name is looked up in the user data
+    // directory first and the shared one second; an absolute path is used as
+    // given.
+    const Deployer& deployer = Service::instance().deployer();
+    const path relative(file);
+    std::vector<path> candidates;
+    if (relative.is_absolute()) {
+        candidates.push_back(relative);
+    } else {
+        candidates.push_back(deployer.user_data_dir / relative);
+        candidates.push_back(deployer.shared_data_dir / relative);
+    }
+    for (const path& candidate : candidates) {
+        an<ReverseDb> reverse = New<ReverseDb>(candidate);
+        if (reverse->Load()) {
+            return reverse;
+        }
+    }
+    throw std::runtime_error("cannot load the reverse dictionary file '" +
+                             file + "'");
 }
 
 an<UserDictionary> OpenUserDictionary(const std::string& name) {

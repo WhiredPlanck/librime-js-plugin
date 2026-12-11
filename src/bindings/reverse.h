@@ -25,5 +25,11 @@ JSValue ReverseFactory(JSContext* ctx,
                        int argc,
                        JSValueConst* argv) noexcept;
 
+// The rime module's reverseFile(file) entry point.
+JSValue ReverseFileFactory(JSContext* ctx,
+                           JSValueConst this_value,
+                           int argc,
+                           JSValueConst* argv) noexcept;
+
 }  // namespace js
 }  // namespace rime

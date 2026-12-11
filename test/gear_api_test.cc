@@ -1,11 +1,17 @@
 #include <gtest/gtest.h>
 #include <rime/config.h>
 #include <rime/context.h>
+#include <rime/dict/compact_entries.h>
+#include <rime/dict/reverse_lookup_dictionary.h>
+#include <rime/dict/vocabulary.h>
 #include <rime/key_event.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/service.h>
 
+#include <filesystem>
+
+#include "compat/rime.h"
 #include "gear/js_processor.h"
 #include "gear/js_translator.h"
 #include "gear_fixture.h"
@@ -15,6 +21,20 @@ namespace js {
 namespace test {
 namespace {
 
+// A one-word reverse dictionary, so the file factory has a real file to read.
+void WriteReverseDb(const std::filesystem::path& file) {
+    const path location(file);
+    ReverseDb reverse(location);
+    Syllabary syllables{"ni"};
+    ReverseEntryList entries;
+    entries.text = "\xe4\xbd\xa0";
+    entries.entries.push_back(
+        {0, static_cast<uint32_t>(entries.text.size()), 0, 1.0});
+    ReverseLookupTable stems;
+    ASSERT_TRUE(reverse.Build(nullptr, syllables, entries, stems, 0));
+    ASSERT_TRUE(reverse.Save());
+}
+
 TEST_F(GearTest, RimeModuleExportsTypes) {
     WriteModule("typed_translator", R"(
         import {
@@ -22,7 +42,8 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             Subscription, Dictionary, Reverse, Store, UserDictionary, Projection,
             apiVersion,
             version, userDataDir, sharedDataDir, userId, syncDir, distribution,
-            time, reverse, store, dictionary, userDictionary, projection,
+            time, reverse, reverseFile, store, dictionary, userDictionary,
+            projection,
         } from "rime";
 
         function check(condition, message) {
@@ -67,6 +88,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(typeof Subscription === "function", "subscription type");
             check(typeof Reverse === "function", "reverse type");
             check(typeof reverse === "function", "reverse factory");
+            check(typeof reverseFile === "function", "reverse file factory");
             check(typeof Store === "function", "store type");
             check(typeof store === "function", "store factory");
             check(typeof Dictionary === "function", "dictionary type");
@@ -126,7 +148,7 @@ TEST_F(GearTest, FactoryReceivesThePrescriptionNamespace) {
 
 TEST_F(GearTest, DictionaryAndReverseFailCleanly) {
     WriteModule("lookup_failure", R"(
-        import { dictionary, reverse } from "rime";
+        import { dictionary, reverse, reverseFile } from "rime";
         function refused(open) {
             try { open(); } catch (error) { return String(error).length > 0; }
             return false;
@@ -134,7 +156,8 @@ TEST_F(GearTest, DictionaryAndReverseFailCleanly) {
         export function create() {
             const dict = refused(() => dictionary("missing_dictionary"));
             const rev = refused(() => reverse("missing_reverse"));
-            return { *translate() { yield { text: String(dict && rev) }; } };
+            const file = refused(() => reverseFile("missing.reverse.bin"));
+            return { *translate() { yield { text: String(dict && rev && file) }; } };
         })");
 
     JsTranslator translator(TicketFor("lookup_failure"), host_);
@@ -142,6 +165,40 @@ TEST_F(GearTest, DictionaryAndReverseFailCleanly) {
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "true");
+}
+
+TEST_F(GearTest, ReverseFileReadsAFileFromTheUserDataDirectory) {
+    const std::string name = "reverse_file_probe.db";
+    WriteReverseDb(Service::instance().deployer().user_data_dir / name);
+    WriteModule("reverse_file_probe",
+                "import { reverseFile } from \"rime\";\n"
+                "export function create() {\n"
+                "    const db = reverseFile(\"" +
+                    name +
+                    "\");\n"
+                    "    return {\n"
+                    "        *translate() {\n"
+                    "            const found = db.lookup(\"\xe4\xbd\xa0\");\n"
+                    "            const absent = db.lookup(\"absent\");\n"
+                    "            yield { text: `${found}:${absent === null}` };\n"
+                    "        },\n"
+                    "    };\n"
+                    "}\n");
+
+    JsTranslator translator(TicketFor("reverse_file_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "ni:true");
+}
+
+TEST_F(GearTest, ReverseFileAcceptsAnAbsolutePath) {
+    const std::filesystem::path file = directory_ / "absolute.db";
+    WriteReverseDb(file);
+    an<ReverseDb> db = compat::OpenReverseFile(file.string());
+    std::string code;
+    ASSERT_TRUE(db->Lookup("\xe4\xbd\xa0", &code));
+    EXPECT_EQ(code, "ni");
 }
 
 TEST_F(GearTest, UserDictionaryWritesReachAnotherHandle) {
@@ -543,7 +600,7 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
             "Segment", "Dictionary", "Projection", "Reverse", "Store",
             "Subscription",
             "UserDictionary", "apiVersion", "dictionary", "distribution",
-            "parseKey", "parseSequence", "projection", "reverse",
+            "parseKey", "parseSequence", "projection", "reverse", "reverseFile",
             "sharedDataDir", "store", "syncDir", "time", "userDataDir",
             "userDictionary", "userId", "version",
         ];

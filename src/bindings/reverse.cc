@@ -52,6 +52,19 @@ JSValue LookupStems(JSContext* ctx,
     });
 }
 
+// Opens a reverse handle and turns a failed open into a script error. The
+// opener runs inside the try because loading the file is what throws.
+template <typename Open>
+JSValue WrapReverse(JSContext* ctx, const Classes& classes, Open open) {
+    try {
+        return WrapHandle(ctx, classes.reverse, open(),
+                          Runtime::From(ctx)->calls().FrameLease(), "reverse")
+            .release();
+    } catch (const std::exception& error) {
+        throw Exception(error.what(), "");
+    }
+}
+
 }  // namespace
 
 void RegisterReverse(JSContext* ctx, JSClassID* class_id) {
@@ -66,13 +79,8 @@ void RegisterReverse(JSContext* ctx, JSClassID* class_id) {
 JSValue MakeReverse(JSContext* ctx,
                     const Classes& classes,
                     const std::string& name) {
-    try {
-        return WrapHandle(ctx, classes.reverse, compat::OpenReverse(name),
-                          Runtime::From(ctx)->calls().FrameLease(), "reverse")
-            .release();
-    } catch (const std::exception& error) {
-        throw Exception(error.what(), "");
-    }
+    return WrapReverse(ctx, classes,
+                       [&] { return compat::OpenReverse(name); });
 }
 
 JSValue ReverseFactory(JSContext* ctx,
@@ -84,6 +92,26 @@ JSValue ReverseFactory(JSContext* ctx,
             return JS_ThrowTypeError(ctx, "reverse requires a dictionary name");
         }
         return MakeReverse(ctx, Bindings(ctx), ToString(ctx, argv[0]));
+    });
+}
+
+JSValue MakeReverseFile(JSContext* ctx,
+                        const Classes& classes,
+                        const std::string& file) {
+    return WrapReverse(ctx, classes,
+                       [&] { return compat::OpenReverseFile(file); });
+}
+
+JSValue ReverseFileFactory(JSContext* ctx,
+                           JSValueConst /*this_value*/,
+                           int argc,
+                           JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx,
+                                     "reverseFile requires a file name");
+        }
+        return MakeReverseFile(ctx, Bindings(ctx), ToString(ctx, argv[0]));
     });
 }
 
