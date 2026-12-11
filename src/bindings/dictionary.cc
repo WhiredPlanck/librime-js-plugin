@@ -87,6 +87,21 @@ JSValue MakeDictionary(JSContext* ctx,
     }
 }
 
+JSValue MakeDictionary(JSContext* ctx,
+                       const Classes& classes,
+                       Engine* engine,
+                       const std::string& name_space) {
+    try {
+        return WrapHandle(ctx, classes.dictionary,
+                          compat::OpenDictionary(engine, name_space),
+                          Runtime::From(ctx)->calls().FrameLease(),
+                          "dictionary")
+            .release();
+    } catch (const std::exception& error) {
+        throw Exception(error.what(), "");
+    }
+}
+
 JSValue DictionaryFactory(JSContext* ctx,
                           JSValueConst /*this_value*/,
                           int argc,
@@ -94,7 +109,27 @@ JSValue DictionaryFactory(JSContext* ctx,
     return Guard(ctx, [&] {
         if (argc < 1) {
             return JS_ThrowTypeError(ctx,
-                                     "dictionary requires a dictionary name");
+                                     "dictionary requires a name or an engine");
+        }
+        if (JS_IsObject(argv[0])) {
+            Engine* engine = UnwrapHandle<Engine*>(
+                ctx, argv[0], Bindings(ctx).engine, "engine");
+            std::string name_space = "translator";
+            if (argc > 1) {
+                if (!JS_IsObject(argv[1])) {
+                    return JS_ThrowTypeError(
+                        ctx, "dictionary options must be an object");
+                }
+                const Value option = GetProperty(ctx, argv[1], "namespace");
+                if (!JS_IsUndefined(option.get()) && !JS_IsNull(option.get())) {
+                    name_space = ToString(ctx, option.get());
+                }
+            }
+            return MakeDictionary(ctx, Bindings(ctx), engine, name_space);
+        }
+        if (!JS_IsString(argv[0])) {
+            return JS_ThrowTypeError(ctx,
+                                     "dictionary requires a name or an engine");
         }
         return MakeDictionary(ctx, Bindings(ctx), ToString(ctx, argv[0]));
     });

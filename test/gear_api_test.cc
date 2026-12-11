@@ -2,7 +2,9 @@
 #include <rime/config.h>
 #include <rime/context.h>
 #include <rime/dict/compact_entries.h>
+#include <rime/dict/prism.h>
 #include <rime/dict/reverse_lookup_dictionary.h>
+#include <rime/dict/table.h>
 #include <rime/dict/vocabulary.h>
 #include <rime/key_event.h>
 #include <rime/schema.h>
@@ -10,6 +12,7 @@
 #include <rime/service.h>
 
 #include <filesystem>
+#include <iterator>
 
 #include "compat/rime.h"
 #include "gear/js_processor.h"
@@ -33,6 +36,34 @@ void WriteReverseDb(const std::filesystem::path& file) {
     ReverseLookupTable stems;
     ASSERT_TRUE(reverse.Build(nullptr, syllables, entries, stems, 0));
     ASSERT_TRUE(reverse.Save());
+}
+
+// Builds a one-syllable table and the prism it shares with its packs, so the
+// namespace factories read real compiled files rather than a stub.
+void WritePrism(const std::filesystem::path& directory,
+                const std::string& name,
+                const Syllabary& syllabary) {
+    Prism prism(directory / (name + ".prism.bin"));
+    ASSERT_TRUE(prism.Build(syllabary));
+    ASSERT_TRUE(prism.Save());
+}
+
+void WriteTable(const std::filesystem::path& directory,
+                const std::string& name,
+                const Syllabary& syllabary,
+                const std::string& syllable,
+                const std::string& text) {
+    const auto found = syllabary.find(syllable);
+    ASSERT_NE(found, syllabary.end());
+    const auto id =
+        static_cast<SyllableId>(std::distance(syllabary.begin(), found));
+    Vocabulary vocabulary;
+    Code code;
+    code.push_back(id);
+    vocabulary[id].entries.push_back({text, code, 1.0});
+    Table table(directory / (name + ".table.bin"));
+    ASSERT_TRUE(table.Build(syllabary, vocabulary, 1));
+    ASSERT_TRUE(table.Save());
 }
 
 TEST_F(GearTest, RimeModuleExportsTypes) {
@@ -163,6 +194,180 @@ TEST_F(GearTest, DictionaryAndReverseFailCleanly) {
     JsTranslator translator(TicketFor("lookup_failure"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true");
+}
+
+TEST_F(GearTest, DictionaryNamespaceReadsItsPrismAndPacks) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary phrase_syllabary{"ni"};
+    WritePrism(deployer.staging_dir, "wanxiang_phrase", phrase_syllabary);
+    WriteTable(deployer.staging_dir, "custom_phrase", phrase_syllabary, "ni",
+               "你");
+
+    const Syllabary syllabary{"ni", "hao"};
+    WritePrism(deployer.staging_dir, "sbyp", syllabary);
+    WriteTable(deployer.staging_dir, "sbpy", syllabary, "ni", "你");
+    WriteTable(deployer.staging_dir, "sbpy.base", syllabary, "hao", "好");
+
+    Config* config = engine_->schema()->config();
+    // Wanxiang's custom_phrase section names a different prism.
+    ASSERT_TRUE(config->SetString("custom_phrase/dictionary", "custom_phrase"));
+    ASSERT_TRUE(config->SetString("custom_phrase/prism", "wanxiang_phrase"));
+    // sbsrf's sbpy section shares its prism and loads packs.
+    ASSERT_TRUE(config->SetString("translator/dictionary", "sbpy"));
+    ASSERT_TRUE(config->SetString("translator/prism", "sbyp"));
+    auto packs = New<ConfigList>();
+    packs->Append(New<ConfigValue>("sbpy.base"));
+    ASSERT_TRUE(config->SetItem("translator/packs", packs));
+
+    WriteModule("namespace_dictionary", R"(
+        import { dictionary } from "rime";
+        export function create({ engine }) {
+            const phrase = dictionary(
+                engine, { namespace: "custom_phrase" });
+            const translator = dictionary(engine);
+            let nameFails = false;
+            try { dictionary("sbpy"); } catch { nameFails = true; }
+            return {
+                *translate() {
+                    const custom = phrase.lookup("ni");
+                    const main = translator.lookup("ni");
+                    const pack = translator.lookup("hao");
+                    yield {
+                        text: `${custom[0].text}:${main[0].text}:` +
+                            `${pack[0].text}:${nameFails}`,
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("namespace_dictionary"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "你:你:好:true");
+}
+
+TEST_F(GearTest, UserDictionaryNamespaceReadsItsName) {
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetItem("wanxiang_english/enable_user_dict",
+                                New<ConfigValue>(true)));
+    ASSERT_TRUE(
+        config->SetString("wanxiang_english/dictionary", "wanxiang_english"));
+    ASSERT_TRUE(config->SetString("wanxiang_english/user_dict", "en"));
+
+    WriteModule("namespace_user_dictionary", R"(
+        import { userDictionary } from "rime";
+        export function create({ engine }) {
+            const user = userDictionary(
+                engine, { namespace: "wanxiang_english" });
+            const learned = user.learn({ text: "你好", customCode: "ni hao" });
+            return {
+                *translate() {
+                    const found = user.lookup("ni hao");
+                    const forgot = user.forget(
+                        { text: "你好", customCode: "ni hao" });
+                    yield {
+                        text: `${learned}:${found.length}:` +
+                            `${found[0] && found[0].text}:${forgot}`,
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("namespace_user_dictionary"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true:1:你好:true");
+
+    const std::filesystem::path user_data =
+        Service::instance().deployer().user_data_dir;
+    EXPECT_TRUE(std::filesystem::exists(user_data / "en.userdb"));
+    EXPECT_FALSE(
+        std::filesystem::exists(user_data / "wanxiang_english.userdb"));
+}
+
+TEST_F(GearTest, UserDictionaryNamespaceFallsBackToTheLanguageComponent) {
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(
+        config->SetItem("extended/enable_user_dict", New<ConfigValue>(true)));
+    ASSERT_TRUE(config->SetString("extended/dictionary", "sbzr.extended"));
+
+    WriteModule("fallback_user_dictionary", R"(
+        import { userDictionary } from "rime";
+        export function create({ engine }) {
+            const user = userDictionary(engine, { namespace: "extended" });
+            const learned = user.learn({ text: "你好", customCode: "ni hao" });
+            return {
+                *translate() {
+                    yield { text: `${learned}:${user.lookup("ni hao").length}` };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("fallback_user_dictionary"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true:1");
+
+    const std::filesystem::path user_data =
+        Service::instance().deployer().user_data_dir;
+    EXPECT_TRUE(std::filesystem::exists(user_data / "sbzr.userdb"));
+    EXPECT_FALSE(std::filesystem::exists(user_data / "sbzr.extended.userdb"));
+}
+
+TEST_F(GearTest, UserDictionaryNamespaceReadsItsDbClass) {
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetItem("probe_class/enable_user_dict",
+                                New<ConfigValue>(true)));
+    ASSERT_TRUE(config->SetString("probe_class/dictionary", "main_dict"));
+    ASSERT_TRUE(config->SetString("probe_class/user_dict", "probe_class"));
+    ASSERT_TRUE(config->SetString("probe_class/db_class", "plain_userdb"));
+
+    WriteModule("class_user_dictionary", R"(
+        import { userDictionary } from "rime";
+        export function create({ engine }) {
+            const user = userDictionary(engine, { namespace: "probe_class" });
+            const learned = user.learn({ text: "你好", customCode: "ni hao" });
+            return {
+                *translate() {
+                    const found = user.lookup("ni hao");
+                    yield { text: `${learned}:${found.length}` };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("class_user_dictionary"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true:1");
+    // plain_userdb is a text database, so the LevelDB directory must not exist.
+    EXPECT_FALSE(std::filesystem::exists(
+        Service::instance().deployer().user_data_dir / "probe_class.userdb"));
+}
+
+TEST_F(GearTest, UserDictionaryNamespaceHonoursTheEnableFlag) {
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(
+        config->SetItem("disabled/enable_user_dict", New<ConfigValue>(false)));
+    ASSERT_TRUE(config->SetString("disabled/dictionary", "main_dict"));
+
+    WriteModule("disabled_user_dictionary", R"(
+        import { userDictionary } from "rime";
+        export function create({ engine }) {
+            let disabled = false;
+            try { userDictionary(engine, { namespace: "disabled" }); }
+            catch { disabled = true; }
+            return { *translate() { yield { text: String(disabled) }; } };
+        })");
+
+    JsTranslator translator(TicketFor("disabled_user_dictionary"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "true");
 }

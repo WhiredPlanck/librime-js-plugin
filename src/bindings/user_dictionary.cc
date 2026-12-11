@@ -154,6 +154,21 @@ JSValue MakeUserDictionary(JSContext* ctx,
     }
 }
 
+JSValue MakeUserDictionary(JSContext* ctx,
+                           const Classes& classes,
+                           Engine* engine,
+                           const std::string& name_space) {
+    try {
+        return WrapHandle(ctx, classes.user_dictionary,
+                          compat::OpenUserDictionary(engine, name_space),
+                          Runtime::From(ctx)->calls().FrameLease(),
+                          "userDictionary")
+            .release();
+    } catch (const std::exception& error) {
+        throw Exception(error.what(), "");
+    }
+}
+
 JSValue UserDictionaryFactory(JSContext* ctx,
                               JSValueConst /*this_value*/,
                               int argc,
@@ -161,7 +176,27 @@ JSValue UserDictionaryFactory(JSContext* ctx,
     return Guard(ctx, [&] {
         if (argc < 1) {
             return JS_ThrowTypeError(
-                ctx, "userDictionary requires a dictionary name");
+                ctx, "userDictionary requires a name or an engine");
+        }
+        if (JS_IsObject(argv[0])) {
+            Engine* engine = UnwrapHandle<Engine*>(
+                ctx, argv[0], Bindings(ctx).engine, "engine");
+            std::string name_space = "translator";
+            if (argc > 1) {
+                if (!JS_IsObject(argv[1])) {
+                    return JS_ThrowTypeError(
+                        ctx, "userDictionary options must be an object");
+                }
+                const Value option = GetProperty(ctx, argv[1], "namespace");
+                if (!JS_IsUndefined(option.get()) && !JS_IsNull(option.get())) {
+                    name_space = ToString(ctx, option.get());
+                }
+            }
+            return MakeUserDictionary(ctx, Bindings(ctx), engine, name_space);
+        }
+        if (!JS_IsString(argv[0])) {
+            return JS_ThrowTypeError(
+                ctx, "userDictionary requires a name or an engine");
         }
         return MakeUserDictionary(ctx, Bindings(ctx), ToString(ctx, argv[0]));
     });

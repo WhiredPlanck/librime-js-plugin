@@ -20,9 +20,12 @@ namespace compat {
 // Factories for the librime objects a script may open. They live here so the
 // bindings only see the exported surface of rime, not its component classes.
 an<Dictionary> OpenDictionary(const std::string& name);
+an<Dictionary> OpenDictionary(Engine* engine, const std::string& name_space);
 an<ReverseDb> OpenReverse(const std::string& name);
 an<ReverseDb> OpenReverseFile(const std::string& file);
 an<UserDictionary> OpenUserDictionary(const std::string& name);
+an<UserDictionary> OpenUserDictionary(Engine* engine,
+                                      const std::string& name_space);
 std::unique_ptr<Projection> MakeProjection(an<ConfigList> rules);
 void ApplySchema(Engine* engine, const std::string& schema_id);
 

@@ -32,6 +32,25 @@ Schema MakeSchema(const std::string& name,
     return Schema(name, config);
 }
 
+// A namespace ticket reads every dictionary fact from the schema, the way a
+// built-in gear does: dictionary, prism, packs, user_dict, db_class and
+// enable_user_dict.
+Ticket MakeTicket(Engine* engine, const std::string& name_space) {
+    if (!engine) {
+        throw std::runtime_error("opening a dictionary needs an engine");
+    }
+    Schema* schema = engine->schema();
+    if (!schema) {
+        throw std::runtime_error("the engine has no schema");
+    }
+    Ticket ticket;
+    ticket.engine = engine;
+    ticket.schema = schema;
+    ticket.name_space = name_space;
+    ticket.klass = "translator";
+    return ticket;
+}
+
 }  // namespace
 
 an<Dictionary> OpenDictionary(const std::string& name) {
@@ -50,6 +69,24 @@ an<Dictionary> OpenDictionary(const std::string& name) {
     }
     if (!dictionary->Load()) {
         throw std::runtime_error("cannot load the dictionary '" + name + "'");
+    }
+    return dictionary;
+}
+
+an<Dictionary> OpenDictionary(Engine* engine, const std::string& name_space) {
+    auto* component = Dictionary::Require("dictionary");
+    if (!component) {
+        throw std::runtime_error("dictionary lookup is not available");
+    }
+    an<Dictionary> dictionary(
+        component->Create(MakeTicket(engine, name_space)));
+    if (!dictionary) {
+        throw std::runtime_error("cannot open the dictionary in namespace '" +
+                                 name_space + "'");
+    }
+    if (!dictionary->Load()) {
+        throw std::runtime_error("cannot load the dictionary in namespace '" +
+                                 name_space + "'");
     }
     return dictionary;
 }
@@ -111,6 +148,26 @@ an<UserDictionary> OpenUserDictionary(const std::string& name) {
     if (!user->Load()) {
         throw std::runtime_error("cannot load the user dictionary '" + name +
                                  "'");
+    }
+    return user;
+}
+
+an<UserDictionary> OpenUserDictionary(Engine* engine,
+                                      const std::string& name_space) {
+    auto* component = UserDictionary::Require("user_dictionary");
+    if (!component) {
+        throw std::runtime_error("user dictionary is not available");
+    }
+    an<UserDictionary> user(component->Create(MakeTicket(engine, name_space)));
+    if (!user) {
+        throw std::runtime_error(
+            "cannot open the user dictionary in namespace '" + name_space +
+            "'");
+    }
+    if (!user->Load()) {
+        throw std::runtime_error(
+            "cannot load the user dictionary in namespace '" + name_space +
+            "'");
     }
     return user;
 }

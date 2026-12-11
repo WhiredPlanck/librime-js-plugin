@@ -228,13 +228,13 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     }
     if (status == 0 &&
         !ExportValue(ctx, module, "dictionary",
-                     JS_NewCFunction2(ctx, DictionaryFactory, "dictionary", 1,
+                     JS_NewCFunction2(ctx, DictionaryFactory, "dictionary", 2,
                                       JS_CFUNC_generic, 0))) {
         status = -1;
     }
     if (status == 0 && !ExportValue(ctx, module, "userDictionary",
                                     JS_NewCFunction2(ctx, UserDictionaryFactory,
-                                                     "userDictionary", 1,
+                                                     "userDictionary", 2,
                                                      JS_CFUNC_generic, 0))) {
         status = -1;
     }
