@@ -1,54 +1,144 @@
 # Porting existing components
 
-The API was built by porting Lua scripts from rime-ice, sbsrf and Wanxiang and
-adding what they needed. That proves the API is **sufficient** — the scripts
-run — but not that it is **necessary**. A script that reaches for an escape
-hatch may be working around a host limitation, or around a flaw in its own
-design; copying it into the API would make the flaw part of the contract.
+The v2 API was built by porting Lua scripts from rime-ice, sbsrf and Wanxiang,
+and adding what they needed. That proves the API is **sufficient** — the scripts
+run — but not that it is **necessary**: a script may be working around a host
+limitation, or around a flaw in its own design, and copying it would make the
+flaw part of the contract.
 
-This document checks the other direction. It describes each component as a
-specification and asks what the specification needs, not what a script happened
-to use. The API decisions that follow are in [`doc/design.md`](design.md).
+This page checks both directions. It records what the ports needed, which
+additions passed the design rules, and why the rest stay out. The complete ports
+and their tests live in `lua-ports/` beside the corpora; this repository keeps
+one representative sample per capability. The rules that decide an addition are
+in [`design.md`](design.md).
 
 ## Method
 
 1. **Write the specification, not the implementation.** For each component:
-   what it observes, what it decides, what it emits, what it keeps between
-   rounds, and what happens when it fails. `postpone`'s specification is "a word
-   already offered first at a shorter code does not come before the new first
-   candidate", not "a map from code length to word".
+   what it observes, decides, emits, keeps between rounds, and what happens when
+   it fails. `postpone`'s specification is "a word already offered first at a
+   shorter code does not come before the new first candidate", not "a map from
+   code length to word".
 2. **Classify the component.** Only one class can justify new API.
 3. **Write a minimal implementation from the specification, without reading the
-   Lua.** The two differences are then measurable: what the minimal version
-   needs and the port needed is over-fitting; what the minimal version needs and
-   the API lacks is a real gap.
+   Lua.** The differences then measure over-fitting: what the port needed beyond
+   the specification, and what the specification needed beyond the API.
 4. **Add the censored cases.** A corpus contains what its authors could express
-   under their runtime's limits. Needs that were impossible are absent and have
-   to be listed by hand.
+   under their runtime's limits; impossible needs are absent and must be listed
+   by hand.
 5. **Price every addition.** A surface costs lifetime handling, a Windows
    export, a misuse mode and maintenance. It earns its place only by removing a
    class of workaround.
 
-## Status today
+## Status
 
-The portable parts are tested; the rest are recorded with the reason they are
-not, rather than guessed at.
+The three corpora register 57 components: 47 product components, 7 that work
+around a host gap, and 3 that are packaging or logging. Ports are per registered
+component, not per file — one file can register as several gears.
 
-The representative scripts stay in `sample/js`, one per capability, with the
-source scheme named in the file header. The complete ports, and the tests that
-drive them, are kept in `lua-ports/` beside the corpora rather than in this
-repository.
-
-| Corpus | Representative scripts here | Full ports in `lua-ports/` | Still out |
+| Corpus | Representative sample here | Full ports in `lua-ports/` | Left out |
 | --- | --- | --- | --- |
-| rime-ice | the sample translators and filters, plus the pure-JS lunar and cold-word components | autocap, spacers, corrector, reducer, t9, uuid, v-filter and selection keys | `search` (`Memory`, `UserDb`) |
-| sbsrf | `sample/js` number and datetime helpers and select-key comments | postpone, stroke, radical, emoji, fixed-phrase and stroke-lookup filters, the two back-fill processors and the table-driven key binder | `selector`, `ascii_composer`, `popping`, `auto_length` and `hint` |
-| Wanxiang | the English case helper in `sample/js` | number conversion, random tools and Unicode | the dictionary, user-database and `spans` components |
+| rime-ice | date, number and calculator translators; autocap, spacer, corrector, reducer, t9, uuid and selection filters; lunar | the same components against real dictionaries and reverse databases | `force_gc` (packaging) |
+| sbsrf | number and datetime helpers, select-key comments | datetime, number and select-key; postpone, stroke, radical, emoji, fixed-phrase and stroke-lookup filters; the two back-fill processors; key binder; hint; auto_length; selector, ascii_composer and popping | `utils/calculator` (`eval`) |
+| Wanxiang | number, random, Unicode and English-case samples | number conversion, random tools, Unicode, key binder, scheme switcher, candidate and charset filters, symbol tables, super_english, custom_phrase, super_comment_preedit, auto_phrase, context_reorder, input_statistics, super_sequence, unicode_conversion | four syllable-bound, two build-time tables, three port decisions (below) |
 
-A component that needs `UserDb`, `Memory`, a built-in component's
-internals or `composition:spans()` stays out of the contract. A component that
-needs only the four gears, the context, config, a lookup or a small persistent
-map can be ported.
+Porting is closed at this point. What remains is not an unfinished backlog: each
+entry below has a reason that will not change by writing more JavaScript.
+
+## Shared capabilities
+
+This is the capability view of the ports. A new port can be checked against a
+row instead of re-reading a corpus.
+
+| Capability | rime-ice | sbsrf | Wanxiang | v2 surface |
+| --- | --- | --- | --- | --- |
+| Read the input, caret, preedit, selected candidate, commit text | yes | yes | yes | `context` reads, `getPreedit`, `getCandidatePreview` |
+| Walk segments and read the composition | occasional | yes | yes | `context.segment`, `context.segments`, `context.composition` |
+| Rewrite a candidate's text, comment or preedit | yes | yes | yes | `candidate.with({ text, comment, preedit })` |
+| Reorder or suppress candidates while reading ahead | yes | yes | yes | the filter's forward-only translation argument |
+| Read nested schema config | yes | yes | yes | `config.get(path)` and typed getters |
+| Keep state between rounds | yes | yes | yes | the `create()` closure |
+| Share state between components of one engine | pilot | no | yes | `engine.shared` |
+| Persist small records across processes | cold-word list | file-backed tables | learned records | `store`, `std` |
+| Static dictionary and reverse lookup | search | lookup filters | many | `dictionary(name)`, `dictionary(engine, { namespace })`, `reverse`, `reverseFile` |
+| User-dictionary lookup and learning | search | no | yes | `userDictionary(name)`, `userDictionary(engine, { namespace })` |
+| Read every segment's selected candidate | no | no | yes | `segment.selectedCandidate` |
+| Parse a schema key or `send_sequence` | key binder | key binder | key binder | `parseKey`, `parseSequence` |
+| Observe rime events, switch schema, feed a key | yes | no | yes | `context.on`, `engine.applySchema`, `engine.processKey` |
+| Wrap a built-in gear | no | ascii_composer, selector, popping | custom_phrase, super_english, super_lookup | `engine.processor(name, { namespace })`, `engine.translator(name, { namespace })` |
+| Read syllable boundaries | no | no | four components | **out**: needs an upstream accessor |
+| Build a candidate from a dictionary entry | no | no | no | **out**: no dictionary-entry type |
+
+## What remains
+
+| Component | Needs | Why it stays out |
+| --- | --- | --- |
+| Wanxiang `partial_commit` | cut the input at the Nth syllable | syllable ranges |
+| Wanxiang `force_upper_aux` | split the input before transforming the aux code | syllable ranges |
+| Wanxiang `super_lookup` | align a candidate with syllable offsets | syllable ranges; the translator proxy already landed |
+| Wanxiang `super_processor` | compare a candidate's character count with its syllable count | syllable ranges |
+| Wanxiang `super_tips` | compile text files into a tips table, then follow the selection | build-time data; `store` is for small records |
+| Wanxiang `super_replacer` | compile 1730 lines of replacement tables | same, at a larger size |
+| Wanxiang `super_calculator` | evaluate a Lua-like expression | would be a parser, not a host capability |
+| Wanxiang `shijian` | emit festival data from context and config | deferred data; port when a schema needs it |
+| Wanxiang `version_display` | print the project version | packaging, not a component |
+| sbsrf `utils/calculator` | evaluate a Lua expression with a function library | `eval`; the rime-ice calculator parses instead |
+| rime-ice `force_gc` | collect garbage explicitly | JavaScript owns its heap |
+
+## Upstream request: syllable boundaries
+
+A phrase knows where its syllables split in the input. Rime keeps that in
+`Spans` vertices produced by a `PhraseSyllabifier`; the script translator
+reconstructs them from the syllable graph, the table translator from word
+lengths. The Lua plugin exposes the result through `Segment:spans()` and
+`Composition:spans()`, which live on its own C++ side and are not in core
+librime.
+
+Four Wanxiang components need the data: `partial_commit` cuts the input at a
+syllable, `force_upper_aux` splits the aux code, `super_lookup` aligns a
+candidate with tone offsets, and `super_processor` checks a candidate's syllable
+count. Every one of them would otherwise re-derive the pairing, including the
+byte-to-character and segment-boundary conversions.
+
+The smallest additive request keeps the type private:
+
+```cpp
+// candidate.h: no new type, no vtable change
+RIME_DLL vector<size_t> GetCandidateSyllableVertices(const an<Candidate>& c);
+```
+
+Implemented in `translator_commons.cc`, it unwraps the candidate, asks its
+`Phrase` for the syllabifier vertices, and returns sorted byte offsets; a
+candidate that is not a `Phrase` returns `{start, end}`. The plugin converts the
+offsets to JavaScript indices with the same helper it already uses for candidate
+and segment ranges, and exposes:
+
+```
+candidate.syllables      -> Array<{ start, end }> | null
+composition.syllables    -> Array<{ start, end }>
+```
+
+Ranges are half-open, in order, and cover the candidate. `composition.syllables`
+is the union of the selected candidates' ranges plus the segment bounds. Both
+are copies; a script never holds a `Spans` or a `Phrase`.
+
+Rejected alternatives: expose `Spans` or `Phrase`; rebuild `ScriptSyllabifier`
+from the exported `Prism` and `Syllabifier`, which duplicates rime's DFS and
+correction rules; ship a merged-build-only member, which would make the contract
+depend on the build mode. Until the accessor exists the name does not ship, and
+`partial_commit` is recorded as a limitation rather than worked around.
+
+## Port decisions
+
+These are decisions, not gaps. No host API can remove them.
+
+| Decision | Components | Position |
+| --- | --- | --- |
+| `eval` is a language feature, not a host capability | `utils/calculator`, `super_calculator` | write a parser, port a restricted grammar, or leave out; do not add `load()` |
+| A raw persistent database is not a capability | LevelDb consumers | use `store` for small maps; build a large deployed table at build time and keep it in memory, or leave out |
+| A raw dictionary object is not a capability | `Memory` consumers | use the namespace lexicon (`dictionary`/`userDictionary` with the schema's `prism`, `packs`, `user_dict`, `db_class`), not `Memory` |
+| Large static data is a port | `shijian` | defer until a schema needs it |
+| Packaging is not a component | `force_gc`, `version_display` | no API |
 
 ## Three kinds of component
 
@@ -58,22 +148,17 @@ map can be ported.
 | Works around a host gap | Does the component exist only because the host lacks something? | Fix the host, or record the limitation; do not turn the workaround into a contract. |
 | Packaging or logging | Is it about paths, packaging, logging or the Lua GC rather than input? | Not a component; needs nothing. |
 
-57 registered components across the three corpora: 23 in rime-ice, 15 in sbsrf
-and 19 in Wanxiang. Of those, 47 are product components, 7 work around a host
-gap, and 3 are packaging or logging. The counts are per registered component,
-not per file.
-
 Host gaps found in the corpus, and the components that work around them:
 
 | Component | What the host is missing | Verdict |
 | --- | --- | --- |
 | `cold_word_drop` filter and processor | no way to delete or suppress a dictionary entry, so it hides candidates and keeps its own list in a file | **Portable.** Yielding nothing suppresses; `std` is the store. Tested in `test/spec_test.cc`. |
 | `is_in_user_dict` | no "learned" flag on a candidate, so it reads `type` (`user_table`, `user_phrase`) | **Portable.** `type` carries the answer. Fragile only if a dictionary renames its types. |
-| sbsrf `ascii_composer` | no way to observe or override the composition mode, so it constructs the built-in processor and delegates to it | **Out of scope.** Constructing a component means handing the script the engine. |
-| sbsrf `selector` | stock `selector` cannot condition on the input, so it constructs one and swaps the select keys around each call | **Out of scope**, same reason. |
-| sbsrf `popping` | stock `speller` cannot be told to pop the segment, so it constructs one | **Out of scope**, same reason. |
+| sbsrf `ascii_composer` | no way to observe or override the composition mode, so it constructs the built-in processor and delegates to it | **Ported through a proxy.** `engine.processor("ascii_composer", …)` constructs the gear without handing the script the engine. |
+| sbsrf `selector` | stock `selector` cannot condition on the input, so it constructs one and swaps the select keys around each call | **Ported through a proxy**, same shape; `schema.selectKeys` is writable. |
+| sbsrf `popping` | stock `speller` cannot be told to pop the segment, so it constructs one | **Ported through a proxy**, same shape. |
 | sbsrf `key_binder`, Wanxiang `key_binder` | stock `key_binder` matches literal key codes, not a regular expression over the input; both reimplement it | **Portable.** The condition belongs to a processor; the actions are `processKey` and `setOption`. The pilot in `test/spec_test.cc` runs one. |
-| Wanxiang `custom_phrase` | no way to build a translator over a dictionary from a script, so it constructs a `script_translator` | **Out of scope.** Same rule as the processors. |
+| Wanxiang `custom_phrase` | no way to build a translator over a dictionary from a script, so it constructs a `script_translator` | **Ported through a proxy.** `engine.translator("script_translator", { namespace })` returns native candidates. |
 
 Some components changed class on review. `is_in_user_dict` first looked like a
 workaround for a missing flag, but `type` already answers the question. Both
@@ -86,10 +171,6 @@ An earlier pass counted nine workarounds in total by counting *files* that
 touched a missing capability. Measured per registered component the figure is
 seven. That correction is the reason for working from specifications rather
 than search hits.
-
-rime-ice's `cold_word_drop_logger`, `debuger` and `force_gc` are packaging or
-logging. None is in the input pipeline; `force_gc` cannot exist in JavaScript
-and is not needed, because collection is not the script's business.
 
 ## Thirteen specifications
 
@@ -207,20 +288,18 @@ Observes each candidate's type and comment, and its "genuine" values. Decides
 which symbol prefixes the comment, and rewrites the comment. Emits a comment.
 *Needs:* the type behind a relabel, which `source` gives, and the comment as a
 previous filter left it. It reads the genuine type to tell a learned word from
-a completion once `simplifier` has run, and that part ports. Its other use,
-rewriting the dictionary's own comment past an earlier filter, does not: the
-schema's filter order decides that, and the component was written against one
-particular order.
+a completion once `simplifier` has run. The port writes the visible comment
+with `candidate.with({ comment })`; the original mutated the genuine candidate,
+which only works while the filter order leaves that object visible.
 
 **`partial_commit` (Wanxiang, product).**
 Observes the composition's spans, the caret and the selection. Decides which
 part of the composition to commit and which to keep. Emits a commit and input
 edits.
-*Blocked:* `composition:spans()` is not in core librime. It is an addition of
-the Lua plugin's own C++ side and does not exist in the library this plugin
-links against. At segment boundaries the same cut is expressible with
-`segments` and `input.slice`; inside a segment it is not. Recorded as a
-limitation rather than worked around.
+*Blocked:* core librime has no syllable accessor; see the upstream request
+above. At segment boundaries the same cut is expressible with `segments` and
+`input.slice`; inside a segment it is not. Recorded as a limitation rather than
+worked around.
 
 ## Pilots
 
@@ -254,7 +333,7 @@ them. Each was judged explicitly.
 
 | Case | Verdict |
 | --- | --- |
-| Say what a candidate *is* beyond `type` (dictionary entry, syllables) | **No.** It means exposing dictionary entries; `corrector` will keep scraping the comment. |
+| Say what a candidate *is* beyond `type` (dictionary entry, syllables) | **No** for dictionary entries: it means exposing them, so `corrector` keeps scraping the comment. Syllables are the separate upstream request above. |
 | See past an earlier filter's rewrite | **No.** The one fact core itself asks for is the type, and `source` gives it. Text and comment of the shadowed candidate are ordering fragility; composing is the better rule. |
 | Suppress or delete a dictionary entry | **No.** Hiding at the filter is enough for the product; real deletion is a dictionary operation, not a display one. |
 | Per-candidate cancellation of learning | **No.** Needs the dictionary layer. |
@@ -264,24 +343,18 @@ them. Each was judged explicitly.
 
 ## What this leaves
 
-One addition came out of the review: a read-only `source` on the candidate
-view, holding the type it was produced with. `type` stays overridable because
-the host relabels it itself, and `source` is what lets a filter placed after
-`simplifier` still recognise a learned word. Only the type is exposed this
-way; core never asks a shadow for text or comment.
+The review itself added one read: `source`, the type a candidate was produced
+with, which lets a filter placed after `simplifier` still recognise a learned
+word. The ports added the namespace lexicon, `segment.selectedCandidate`, the
+shared `store` and the two gear proxies; each is covered by a real component
+and its tests.
 
-Everything else resolved into "out of scope" (constructing a component,
-dictionary learning, LevelDB, reverse databases, `spans()`) or "already
-portable" (suppression, persistence, `type`, key parsing, map reads). The
-recorded limitations and their recipes are in [`doc/design.md`](design.md).
-
-Per corpus, 39 of 57 components are expressible:
-
-| Corpus | Expressible | Not expressible | Why |
-| --- | --- | --- | --- |
-| rime-ice | 21 / 23 | `lunar`, `search` | a reverse-lookup database file; dictionary learning |
-| sbsrf | 11 / 15 | `ascii_composer`, `selector`, `popping`, `auto_length` | constructing a built-in processor; `Memory` |
-| Wanxiang | 7 / 19 | `auto_phrase`, `charset_filter`, `context_reorder`, `custom_phrase`, `force_upper_aux`, `partial_commit`, `super_english`, `super_lookup`, `super_processor`, `super_replacer`, `super_sequence`, `super_tips` | `Memory`, `LevelDb`, a reverse database, component construction, `composition:spans()` |
+Everything else resolved into "out of scope" (a raw database or dictionary,
+`eval`, `spans`) or "already portable" (suppression, persistence, `type`, key
+parsing, map reads, explicit user dictionary writes). Framework composition is
+now a supported addition, shaped as two typed proxies rather than a generic
+`component(kind, name)`; the processor and translator forms are pinned in
+`test/gear_api_test.cc`, and the Windows DLL check is still pending.
 
 Two observations are worth keeping in mind but are not API work: a built-in
 `key_binder` binding cannot be conditioned on the input, so that needs a
