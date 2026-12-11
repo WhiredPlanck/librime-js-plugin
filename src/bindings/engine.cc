@@ -4,6 +4,7 @@
 #include <rime/key_event.h>
 
 #include "bindings/native_processor.h"
+#include "bindings/native_translator.h"
 #include "compat/rime.h"
 
 #include "bindings/handle.h"
@@ -30,6 +31,26 @@ JSValue CommitText(JSContext* ctx,
         }
         Self(ctx, self)->CommitText(ToString(ctx, argv[0]));
         return JS_UNDEFINED;
+    });
+}
+
+JSValue TranslatorFactory(JSContext* ctx,
+                          JSValueConst self,
+                          int argc,
+                          JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1 || !JS_IsString(argv[0])) {
+            return JS_ThrowTypeError(ctx, "translator requires a name");
+        }
+        std::string name_space;
+        if (argc > 1 && JS_IsObject(argv[1])) {
+            const Value option = GetProperty(ctx, argv[1], "namespace");
+            if (!JS_IsUndefined(option.get()) && !JS_IsNull(option.get())) {
+                name_space = ToString(ctx, option.get());
+            }
+        }
+        return MakeNativeTranslator(ctx, Bindings(ctx), Self(ctx, self),
+                                    ToString(ctx, argv[0]), name_space);
     });
 }
 
@@ -87,6 +108,7 @@ void RegisterEngine(JSContext* ctx, JSClassID* class_id) {
         {"commitText", CommitText, 1},
         {"processKey", ProcessKey, 1},
         {"processor", ProcessorFactory, 2},
+        {"translator", TranslatorFactory, 2},
     };
     DefineClass(ctx, "Engine", class_id, kMethods,
                 sizeof(kMethods) / sizeof(kMethods[0]), DestroyHandle<Engine*>);

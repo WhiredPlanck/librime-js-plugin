@@ -269,6 +269,10 @@ JSValue SetStatus(JSContext* ctx,
 
 }  // namespace
 
+Segment* LiveSegment(JSContext* ctx, JSValueConst value) {
+    return Live(ctx, value);
+}
+
 void RegisterSegmentView(JSContext* ctx, JSClassID* class_id) {
     static const Method kMethods[] = {
         {"hasTag", HasTag, 1},       {"addTag", AddTag, 1},

@@ -847,7 +847,7 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
         const exported = [
             "Candidate", "Composition", "Config", "Context", "Engine", "Schema",
             "Segment", "Dictionary", "Projection", "Reverse", "Store",
-            "Processor", "Subscription",
+            "Processor", "Translator", "Subscription",
             "UserDictionary", "apiVersion", "dictionary", "distribution",
             "parseKey", "parseSequence", "projection", "reverse", "reverseFile",
             "sharedDataDir", "store", "syncDir", "time", "userDataDir",
