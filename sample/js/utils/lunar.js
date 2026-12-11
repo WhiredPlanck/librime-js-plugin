@@ -139,6 +139,10 @@ export function solarTerm(year, month, day) {
 
 // Converts a Gregorian date to the lunar fields the components format. The
 // result is null outside the table's range.
+function floorMod(value, modulus) {
+    return ((value % modulus) + modulus) % modulus;
+}
+
 export function solarToLunar(solarYear, solarMonth, solarDay) {
     let year = solarYear;
     let info = yearInfo(year);
@@ -180,8 +184,8 @@ export function solarToLunar(solarYear, solarMonth, solarDay) {
     const monthName = MONTHS[month - 1];
     const dayName = DAYS[lunarDays - 1];
     const daysToBase = absoluteDay(solarYear, solarMonth, solarDay) - BASE_DAY;
-    const dayStem = STEMS[(daysToBase % 60) % 10];
-    const dayBranch = BRANCHES[(daysToBase % 60) % 12];
+    const dayStem = STEMS[floorMod(daysToBase, 60) % 10];
+    const dayBranch = BRANCHES[floorMod(daysToBase, 60) % 12];
     const weekday = WEEKDAYS[new Date(solarYear, solarMonth - 1, solarDay).getDay()];
     const term = solarTerm(solarYear, solarMonth, solarDay);
 
@@ -203,7 +207,7 @@ export function solarToLunar(solarYear, solarMonth, solarDay) {
         lunarDate_1: `${stem}${branch}年${leap ? "闰" : ""}${monthName}月${dayName}`,
         lunarDate_2: `${zodiac}年${leap ? "闰" : ""}${monthName}月${dayName}`,
         lunarDate_3: `${stem}${branch}年${leap ? "闰" : ""}${monthName}月${dayStem}${dayBranch}日`,
-        lunarDate_4: `${stem}（${zodiac}）年${leap ? "闰" : ""}${monthName}月${dayName}`,
+        lunarDate_4: `${stem}${branch}（${zodiac}）年${leap ? "闰" : ""}${monthName}月${dayName}`,
     };
 }
 

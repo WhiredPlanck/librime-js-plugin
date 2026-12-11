@@ -231,6 +231,11 @@ TEST_F(SampleTest, DatetimeTranslator) {
         Texts(translator.Query("onl", Segment(0, 3)));
     ASSERT_EQ(lunar.size(), 3U);
     EXPECT_NE(lunar[0].find("年"), std::string::npos);
+    // The zodiac year carries both the stem and the branch: 6 bytes before "（".
+    const auto zodiac = lunar[1].find("（");
+    ASSERT_NE(zodiac, std::string::npos) << lunar[1];
+    EXPECT_EQ(zodiac, 6U) << lunar[1];
+    EXPECT_NE(lunar[1].find("）年", zodiac), std::string::npos) << lunar[1];
 }
 
 TEST_F(SampleTest, RandomTools) {
