@@ -1003,6 +1003,59 @@ export function create({ engine }) {
               (std::vector<std::string>{"a/b/null"}));
 }
 
+TEST_F(GearTest, SegmentSelectedCandidateReadsTheCompositionMenu) {
+    WriteModule("selected_reader", R"(
+export function create({ engine }) {
+    const { context } = engine;
+    return {
+        *translate() {
+            const segments = context.composition.segments;
+            const picked = segments[0].selectedCandidate;
+            const empty = segments[1].selectedCandidate;
+            const beyond = segments[2].selectedCandidate;
+            yield {
+                text: `${picked.text}/${picked.preedit}/` +
+                    `${picked.start}-${picked.end}/` +
+                    `${empty}/${beyond}`,
+            };
+        },
+    };
+}
+)");
+    Context* context = engine_->context();
+    context->set_input("abc");
+
+    Segment first(0, 1);
+    first.status = Segment::kGuess;
+    first.menu = New<Menu>();
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 1, "a"));
+    source->Append(New<SimpleCandidate>("abc", 0, 1, "b", "", "bi"));
+    first.menu->AddTranslation(source);
+    first.selected_index = 1;
+
+    Segment empty(1, 2);
+    empty.status = Segment::kGuess;
+
+    Segment beyond(2, 3);
+    beyond.status = Segment::kGuess;
+    beyond.menu = New<Menu>();
+    auto only = New<FifoTranslation>();
+    only->Append(New<SimpleCandidate>("abc", 2, 3, "c"));
+    beyond.menu->AddTranslation(only);
+    beyond.selected_index = 5;
+
+    ASSERT_TRUE(context->composition().AddSegment(first));
+    ASSERT_TRUE(context->composition().Forward());
+    ASSERT_TRUE(context->composition().AddSegment(empty));
+    ASSERT_TRUE(context->composition().Forward());
+    ASSERT_TRUE(context->composition().AddSegment(beyond));
+
+    JsTranslator translator(TicketFor("selected_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("a", Segment(0, 1))),
+              (std::vector<std::string>{"b/bi/0-1/null/null"}));
+}
+
 TEST_F(GearTest, StoreKeepsStringsAcrossComponents) {
     WriteModule("store_writer", R"(
 import { store } from "rime";

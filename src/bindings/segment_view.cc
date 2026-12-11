@@ -1,9 +1,13 @@
 #include "bindings/segment_view.h"
 
+#include <memory>
 #include <string>
 
+#include <rime/candidate.h>
+#include <rime/menu.h>
 #include <rime/segmentation.h>
 
+#include "bindings/candidate_view.h"
 #include "bindings/offsets.h"
 #include "bindings/rime_module.h"
 #include "lib/js/class.h"
@@ -141,6 +145,39 @@ JSValue ReadSelectedIndex(JSContext* ctx,
     });
 }
 
+JSValue ReadSelectedCandidate(JSContext* ctx,
+                              JSValueConst this_value,
+                              int /*argc*/,
+                              JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const View* view = static_cast<View*>(
+            ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
+        const Segment* segment = Live(ctx, this_value);
+        if (!segment->menu || segment->status == Segment::kVoid) {
+            return JS_NULL;
+        }
+        // Menu::GetCandidateAt is not exported by a shared rime, so prepare
+        // the menu and read the one-candidate page, as context.getCandidate
+        // does for the back segment.
+        const size_t index = segment->selected_index;
+        if (index > 999) {
+            return JS_NULL;
+        }
+        const an<Menu> menu = segment->menu;
+        if (menu->Prepare(index + 1) <= index) {
+            return JS_NULL;
+        }
+        std::unique_ptr<Page> page(menu->CreatePage(index + 1, 0));
+        if (!page || index >= page->candidates.size()) {
+            return JS_NULL;
+        }
+        return CandidateToView(ctx, Bindings(ctx).candidate_view,
+                               page->candidates[index], view->lease,
+                               view->input)
+            .release();
+    });
+}
+
 JSValue ReadPrompt(JSContext* ctx,
                    JSValueConst this_value,
                    int /*argc*/,
@@ -247,6 +284,7 @@ void RegisterSegmentView(JSContext* ctx, JSClassID* class_id) {
         {"length", ReadLength},
         {"status", ReadStatus},
         {"selectedIndex", ReadSelectedIndex},
+        {"selectedCandidate", ReadSelectedCandidate},
         {"prompt", ReadPrompt},
         {"tags", ReadTags},
     };
