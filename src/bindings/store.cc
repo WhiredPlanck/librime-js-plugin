@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -22,6 +23,17 @@ struct StoreState {
     std::filesystem::path path;
     std::map<std::string, std::string> values;
 };
+
+using Store = std::shared_ptr<StoreState>;
+
+// One store per file, process-wide: the components that share a name read and
+// write the same map. The registry holds a weak reference, so the state (and
+// its registry entry) goes away when the last handle does; the next open then
+// reads the file the last handle wrote.
+std::map<std::string, std::weak_ptr<StoreState>>& Registry() {
+    static std::map<std::string, std::weak_ptr<StoreState>> registry;
+    return registry;
+}
 
 std::string Escape(const std::string& text) {
     std::string result;
@@ -104,9 +116,8 @@ void Save(const StoreState* store) {
     }
 }
 
-StoreState* Self(JSContext* ctx, JSValueConst this_value) {
-    return UnwrapHandle<StoreState*>(ctx, this_value, Bindings(ctx).store,
-                                     "store");
+Store Self(JSContext* ctx, JSValueConst this_value) {
+    return UnwrapHandle<Store>(ctx, this_value, Bindings(ctx).store, "store");
 }
 
 JSValue Get(JSContext* ctx,
@@ -117,7 +128,7 @@ JSValue Get(JSContext* ctx,
         if (argc < 1) {
             return JS_ThrowTypeError(ctx, "get requires a key");
         }
-        StoreState* store = Self(ctx, self);
+        const Store store = Self(ctx, self);
         const auto found = store->values.find(ToString(ctx, argv[0]));
         if (found == store->values.end()) {
             return JS_UNDEFINED;
@@ -134,9 +145,9 @@ JSValue Set(JSContext* ctx,
         if (argc < 2) {
             return JS_ThrowTypeError(ctx, "set requires a key and a value");
         }
-        StoreState* store = Self(ctx, self);
+        const Store store = Self(ctx, self);
         store->values[ToString(ctx, argv[0])] = ToString(ctx, argv[1]);
-        Save(store);
+        Save(store.get());
         return JS_UNDEFINED;
     });
 }
@@ -149,10 +160,10 @@ JSValue Delete(JSContext* ctx,
         if (argc < 1) {
             return JS_ThrowTypeError(ctx, "delete requires a key");
         }
-        StoreState* store = Self(ctx, self);
+        const Store store = Self(ctx, self);
         const bool erased = store->values.erase(ToString(ctx, argv[0])) != 0;
         if (erased) {
-            Save(store);
+            Save(store.get());
         }
         return JS_NewBool(ctx, erased);
     });
@@ -177,9 +188,9 @@ JSValue Clear(JSContext* ctx,
               int /*argc*/,
               JSValueConst* /*argv*/) noexcept {
     return Guard(ctx, [&] {
-        StoreState* store = Self(ctx, self);
+        const Store store = Self(ctx, self);
         store->values.clear();
-        Save(store);
+        Save(store.get());
         return JS_UNDEFINED;
     });
 }
@@ -187,12 +198,8 @@ JSValue Clear(JSContext* ctx,
 }  // namespace
 
 void DestroyStore(JSRuntime* runtime, JSValue value) {
-    auto* handle = static_cast<Handle<StoreState*>*>(
+    delete static_cast<Handle<Store>*>(
         JS_GetOpaque(value, Bindings(runtime).store));
-    if (handle) {
-        delete handle->value;
-        delete handle;
-    }
 }
 
 void RegisterStore(JSContext* ctx, JSClassID* class_id) {
@@ -211,18 +218,23 @@ JSValue MakeStore(JSContext* ctx,
     if (name.empty() || file.filename() != file) {
         throw Exception("store name must be a plain file name", "");
     }
-    auto* store = new StoreState;
-    store->path = Service::instance().deployer().user_data_dir / "js-store" /
-                  (name + ".txt");
-    Load(store);
-    try {
-        return WrapHandle(ctx, classes.store, store,
-                          Runtime::From(ctx)->calls().FrameLease(), "store")
-            .release();
-    } catch (...) {
-        delete store;
-        throw;
+    const std::filesystem::path path =
+        Service::instance().deployer().user_data_dir / "js-store" /
+        (name + ".txt");
+
+    Store store;
+    auto& registry = Registry();
+    const auto found = registry.find(path.string());
+    if (found != registry.end()) store = found->second.lock();
+    if (!store) {
+        store = std::make_shared<StoreState>();
+        store->path = path;
+        Load(store.get());
+        registry[path.string()] = store;
     }
+    return WrapHandle(ctx, classes.store, store,
+                      Runtime::From(ctx)->calls().FrameLease(), "store")
+        .release();
 }
 
 JSValue StoreFactory(JSContext* ctx,

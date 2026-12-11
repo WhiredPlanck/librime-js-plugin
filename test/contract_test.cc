@@ -1091,6 +1091,29 @@ export function create() {
               (std::vector<std::string>{"remembered/word"}));
 }
 
+TEST_F(GearTest, StoreHandlesOpenedTogetherShareTheData) {
+    WriteModule("store_live_writer", R"(
+import { store } from "rime";
+export function create() {
+    const values = store("shared_store");
+    return { *translate() { values.set("word", "shared"); yield "written"; } };
+}
+)");
+    WriteModule("store_live_reader", R"(
+import { store } from "rime";
+export function create() {
+    const values = store("shared_store");
+    return { *translate() { yield values.get("word") ?? "missing"; } };
+}
+)");
+    JsTranslator writer(TicketFor("store_live_writer"), host_);
+    JsTranslator reader(TicketFor("store_live_reader"), host_);
+    EXPECT_EQ(Texts(writer.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"written"}));
+    EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"shared"}));
+}
+
 TEST_F(GearTest, ComponentsOfOneEngineShareState) {
     WriteModule("sharing_writer", R"(
 export function create({ engine }) {
