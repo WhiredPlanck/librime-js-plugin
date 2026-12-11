@@ -40,6 +40,8 @@ struct Classes {
     JSClassID user_dictionary = 0;
     // A compiled text projection.
     JSClassID projection = 0;
+    // A built-in processor a script runs itself.
+    JSClassID native_processor = 0;
 };
 
 // Registers the native classes and the "rime" module that exports them.

@@ -103,6 +103,41 @@ void DefineGetters(JSContext* ctx,
     JS_FreeValue(ctx, prototype);
 }
 
+void DefineAccessors(JSContext* ctx,
+                     JSClassID class_id,
+                     const Accessor* accessors,
+                     size_t accessor_count) {
+    JSValue prototype = JS_GetClassProto(ctx, class_id);
+    if (JS_IsException(prototype)) {
+        ThrowPending(ctx);
+    }
+    for (size_t i = 0; i < accessor_count; ++i) {
+        const Accessor& accessor = accessors[i];
+        JSValue getter =
+            JS_NewCFunction(ctx, accessor.getter, accessor.name, 0);
+        if (JS_IsException(getter)) {
+            JS_FreeValue(ctx, prototype);
+            ThrowPending(ctx);
+        }
+        JSValue setter = JS_UNDEFINED;
+        if (accessor.setter) {
+            setter = JS_NewCFunction(ctx, accessor.setter, accessor.name, 1);
+            if (JS_IsException(setter)) {
+                JS_FreeValue(ctx, getter);
+                JS_FreeValue(ctx, prototype);
+                ThrowPending(ctx);
+            }
+        }
+        if (JS_DefinePropertyGetSet(ctx, prototype,
+                                    JS_NewAtom(ctx, accessor.name), getter,
+                                    setter, 0) < 0) {
+            JS_FreeValue(ctx, prototype);
+            ThrowPending(ctx);
+        }
+    }
+    JS_FreeValue(ctx, prototype);
+}
+
 void Freeze(JSContext* ctx, JSValueConst object) {
     if (JS_FreezeObject(ctx, object) < 0) {
         ThrowPending(ctx);

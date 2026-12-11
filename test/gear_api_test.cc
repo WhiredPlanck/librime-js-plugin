@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <rime/candidate.h>
 #include <rime/config.h>
 #include <rime/context.h>
 #include <rime/dict/compact_entries.h>
@@ -7,9 +8,11 @@
 #include <rime/dict/table.h>
 #include <rime/dict/vocabulary.h>
 #include <rime/key_event.h>
+#include <rime/menu.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/service.h>
+#include <rime/translation.h>
 
 #include <filesystem>
 #include <iterator>
@@ -719,6 +722,47 @@ TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
     EXPECT_EQ(engine_->context()->get_property("gated"), "ok");
 }
 
+TEST_F(GearTest, NativeProcessorRunsWithTheSchemasSelectKeys) {
+    // The proxied processor reads select keys when it runs, so assigning them
+    // just before the call is enough.
+    WriteModule("native_processor_user", R"(
+        import { parseKey } from "rime";
+
+        export function create({ engine }) {
+            return {
+                process() {
+                    const selector = engine.processor("selector");
+                    engine.schema.selectKeys = "12";
+                    const result = selector.process(parseKey("2"));
+                    engine.context.setProperty("native.result", result);
+                    engine.context.setProperty("native.keys", engine.schema.selectKeys);
+                    return "noop";
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->Clear();
+    context->set_input("a");
+    Segment segment(0, 1);
+    segment.status = Segment::kGuess;
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+    Segment& live = context->composition().back();
+    live.menu = New<Menu>();
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("table", 0, 1, "A"));
+    source->Append(New<SimpleCandidate>("table", 0, 1, "B"));
+    live.menu->AddTranslation(source);
+    live.menu->Prepare(2);
+
+    JsProcessor processor(TicketFor("native_processor_user"), host_);
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("x")), kNoop);
+    EXPECT_EQ(context->get_property("native.result"), "accepted");
+    EXPECT_EQ(context->get_property("native.keys"), "12");
+    ASSERT_FALSE(context->composition().empty());
+    EXPECT_EQ(context->composition().front().selected_index, 1u);
+}
+
 TEST_F(GearTest, EventCallbackCanRefreshComposition) {
     WriteModule("refreshing_observer", R"(
         export function create({ engine }) {
@@ -803,7 +847,7 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
         const exported = [
             "Candidate", "Composition", "Config", "Context", "Engine", "Schema",
             "Segment", "Dictionary", "Projection", "Reverse", "Store",
-            "Subscription",
+            "Processor", "Subscription",
             "UserDictionary", "apiVersion", "dictionary", "distribution",
             "parseKey", "parseSequence", "projection", "reverse", "reverseFile",
             "sharedDataDir", "store", "syncDir", "time", "userDataDir",

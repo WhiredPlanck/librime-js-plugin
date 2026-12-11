@@ -3,6 +3,7 @@
 #include <rime/engine.h>
 #include <rime/key_event.h>
 
+#include "bindings/native_processor.h"
 #include "compat/rime.h"
 
 #include "bindings/handle.h"
@@ -58,6 +59,26 @@ JSValue ProcessKey(JSContext* ctx,
     });
 }
 
+JSValue ProcessorFactory(JSContext* ctx,
+                         JSValueConst self,
+                         int argc,
+                         JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1 || !JS_IsString(argv[0])) {
+            return JS_ThrowTypeError(ctx, "processor requires a name");
+        }
+        std::string name_space;
+        if (argc > 1 && JS_IsObject(argv[1])) {
+            const Value option = GetProperty(ctx, argv[1], "namespace");
+            if (!JS_IsUndefined(option.get()) && !JS_IsNull(option.get())) {
+                name_space = ToString(ctx, option.get());
+            }
+        }
+        return MakeNativeProcessor(ctx, Bindings(ctx), Self(ctx, self),
+                                   ToString(ctx, argv[0]), name_space);
+    });
+}
+
 }  // namespace
 
 void RegisterEngine(JSContext* ctx, JSClassID* class_id) {
@@ -65,6 +86,7 @@ void RegisterEngine(JSContext* ctx, JSClassID* class_id) {
         {"applySchema", ApplySchema, 1},
         {"commitText", CommitText, 1},
         {"processKey", ProcessKey, 1},
+        {"processor", ProcessorFactory, 2},
     };
     DefineClass(ctx, "Engine", class_id, kMethods,
                 sizeof(kMethods) / sizeof(kMethods[0]), DestroyHandle<Engine*>);

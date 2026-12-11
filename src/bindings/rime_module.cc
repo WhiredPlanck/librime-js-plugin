@@ -7,6 +7,7 @@
 #include "bindings/input_spec.h"
 #include "bindings/composition_view.h"
 #include "bindings/dictionary.h"
+#include "bindings/native_processor.h"
 #include "bindings/projection.h"
 #include "bindings/user_dictionary.h"
 #include "bindings/reverse.h"
@@ -184,6 +185,8 @@ const ClassExport kClassExports[] = {
     {"UserDictionary", "user_dictionary", &Classes::user_dictionary,
      RegisterUserDictionary},
     {"Projection", "projection", &Classes::projection, RegisterProjection},
+    {"Processor", "native_processor", &Classes::native_processor,
+     RegisterNativeProcessor},
 };
 
 int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
