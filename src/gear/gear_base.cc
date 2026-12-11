@@ -133,7 +133,9 @@ GearBase::Frame::Frame(GearBase& gear,
 
 GearBase::GearBase(const Ticket& ticket, an<Host> host, EntryKind kind)
     : host_(std::move(host)),
-      name_(StripStar(ticket.name_space)),
+      name_(StripStar(ticket.klass.empty() ? ticket.name_space : ticket.klass)),
+      namespace_(ticket.name_space.empty() ? StripStar(ticket.klass)
+                                           : ticket.name_space),
       entry_kind_(kind) {
     SplitRole(&name_, &role_);
     identity_ = DeriveIdentity(name_);
@@ -176,6 +178,8 @@ void GearBase::Load(const Ticket& ticket) {
                                  LeaseRef(component_lease_)));
     SetProperty(ctx, info.get(), "engine", engine.get());
     SetProperty(ctx, info.get(), "name", NewString(ctx, identity_).get());
+    SetProperty(ctx, info.get(), "namespace",
+                NewString(ctx, namespace_).get());
     SetProperty(ctx, info.get(), "kind",
                 NewString(ctx, KindName(entry_kind_)).get());
     SetProperty(ctx, info.get(), "role",

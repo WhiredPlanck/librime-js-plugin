@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
+#include <rime/config.h>
 #include <rime/context.h>
 #include <rime/key_event.h>
+#include <rime/schema.h>
 #include <rime/segmentation.h>
+#include <rime/service.h>
 
 #include "gear/js_processor.h"
 #include "gear/js_translator.h"
@@ -27,7 +30,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
         }
 
         export function create(info) {
-            const { engine, name } = info;
+            const { engine, name, namespace } = info;
             check(engine instanceof Engine, "engine type");
             check(engine.context instanceof Context, "context type");
             check(engine.schema instanceof Schema, "schema type");
@@ -37,6 +40,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
                   "composition instance");
             check(typeof engine.applySchema === "function", "schema switch");
             check(name === "typed_translator", "name comes from the schema");
+            check(namespace === name, "namespace defaults to the name");
 
             // The argument carries no aliases: the context and schema are
             // reachable only through the engine.
@@ -91,6 +95,35 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
     EXPECT_EQ(translation->Peek()->text(), "types ok");
 }
 
+TEST_F(GearTest, FactoryReceivesThePrescriptionNamespace) {
+    // The engine's host is process-wide and searches the deployed user
+    // directory, not this fixture's scratch directory.
+    WriteFile(Service::instance().deployer().user_data_dir / "js" /
+                  "namespace_probe.js",
+              R"(
+        export function create({ name, namespace }) {
+            return {
+                process(key) {
+                    const matched = name === "namespace_probe" &&
+                        namespace === "alias";
+                    return matched ? "accepted" : "noop";
+                },
+            };
+        })");
+
+    // 'js_processor@*module@alias': the star is a Lua convention on the
+    // module, and the alias becomes the namespace. The engine splits the
+    // prescription once and the component factory splits it again.
+    Config* config = engine_->schema()->config();
+    auto processors = New<ConfigList>();
+    processors->Append(
+        New<ConfigValue>("js_processor@*namespace_probe@alias"));
+    ASSERT_TRUE(config->SetItem("engine/processors", processors));
+    engine_->ApplySchema(engine_->schema());
+
+    EXPECT_TRUE(engine_->ProcessKey(KeyEvent("Control+Alt+p")));
+}
+
 TEST_F(GearTest, DictionaryAndReverseFailCleanly) {
     WriteModule("lookup_failure", R"(
         import { dictionary, reverse } from "rime";
@@ -109,6 +142,39 @@ TEST_F(GearTest, DictionaryAndReverseFailCleanly) {
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "true");
+}
+
+TEST_F(GearTest, UserDictionaryWritesReachAnotherHandle) {
+    WriteModule("user_dictionary_shared", R"(
+        import { userDictionary } from "rime";
+        export function create() {
+            const first = userDictionary("user_dictionary_shared");
+            const second = userDictionary("user_dictionary_shared");
+            const learned = first.learn(
+                { text: "你好", customCode: "ni hao" });
+            const seenByFirst = first.lookup("ni hao").length;
+            const seenBySecond = second.lookup("ni hao").length;
+            const reloaded = second.reload();
+            const afterReload = second.lookup("ni hao").length;
+            const forgot = second.forget(
+                { text: "你好", customCode: "ni hao" });
+            const afterForget = first.lookup("ni hao").length;
+            return {
+                *translate() {
+                    yield {
+                        text: `${learned}:${seenByFirst}:${seenBySecond}:` +
+                            `${reloaded}:${afterReload}:${forgot}:` +
+                            `${afterForget}`,
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("user_dictionary_shared"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true:1:1:true:1:true:0");
 }
 
 TEST_F(GearTest, ProjectionAppliesRules) {

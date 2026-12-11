@@ -24,7 +24,14 @@ class JsComponent : public T::Component {
 public:
     explicit JsComponent(an<js::Host> host) : host_(std::move(host)) {}
 
-    T* Create(const Ticket& ticket) override { return new T(ticket, host_); }
+    T* Create(const Ticket& ticket) override {
+        // Rime hands the component the rest of the prescription as the name
+        // space, so "module@alias" still has to be split. Do it the way the
+        // Lua plugin does: the first part names the module and the second
+        // becomes the namespace the script reads.
+        Ticket namespaced(ticket.engine, ticket.name_space, ticket.name_space);
+        return new T(namespaced, host_);
+    }
 
 private:
     an<js::Host> host_;

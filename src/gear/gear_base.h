@@ -83,6 +83,7 @@ private:
     };
 
     std::string name_;
+    std::string namespace_;
     std::string identity_;
     EntryKind entry_kind_ = EntryKind::setup;
     std::string role_;
