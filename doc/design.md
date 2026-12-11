@@ -23,7 +23,8 @@ shape version 1 already had:
 - config is read through string paths, not `ConfigItem` handles;
 - `Menu`, `Translation`, candidate subclasses, `Memory`, `UserDb`, `LevelDb` and
   the `Service`/`Session`/`Deployer` group are absent; `dictionary(name)`,
-  `reverse(name)`, `userDictionary(name)`, `projection(rules)` and `store(name)`
+  `dictionary(engine, { namespace })`, `reverse(name)`, `userDictionary(name)`,
+  `userDictionary(engine, { namespace })`, `projection(rules)` and `store(name)`
   are narrow facades for lookups, learning and text transforms, not handles on
   those classes;
 - a candidate is an output specification, so a script never constructs one.
@@ -341,9 +342,9 @@ exactly those of a schema.
 | Request | Asked by | Why not |
 | --- | --- | --- |
 | A write-through `candidate.genuine` | Wanxiang `super_filter`, `super_comment_preedit`, `auto_phrase`, `custom_phrase`; sbsrf `hint`; rime-ice `corrector` | The view already exposes a read-only `genuine` and `source` for the two facts a filter may use. Writing back into the earlier candidate would alias another filter's output; a filter returns `candidate.with(...)` instead. |
-| `Memory`, `UserDb`, `LevelDb` | rime-ice `search`; sbsrf `auto_length`, `hint`; Wanxiang `auto_phrase`, `super_lookup`, `charset_filter`, `context_reorder`, `super_replacer`, `super_sequence`, `super_tips` | Dictionary-layer implementation. `Memory` also has no `RIME_DLL` upstream and would not link on Windows. `dictionary`, `reverse` and `userDictionary` cover static lookup, reverse lookup and explicit user-dictionary writes; a candidate that must participate in native learning still needs a plugin-side adapter. |
-| Constructing a component: `Component.Translator`, `rime.Processor(...)` | sbsrf `ascii_composer`, `selector`, `popping`; Wanxiang `custom_phrase` | The script would be assembling the engine. |
-| `composition:spans()` | Wanxiang `partial_commit`, `force_upper_aux`, `super_processor` | Not in core librime; it is an addition on the Lua plugin's C++ side. No unexported symbol. |
+| `Memory`, `UserDb`, `LevelDb` | sbsrf `auto_length`, `hint`; Wanxiang `auto_phrase`, `super_lookup`, `charset_filter`, `context_reorder`, `super_replacer`, `super_sequence`, `super_tips` | Dictionary-layer implementation. `Memory` also has no `RIME_DLL` upstream and would not link on Windows. `dictionary` and `userDictionary` cover explicit names and the schema's namespace, `reverse` and `reverseFile` cover reverse lookup; a candidate that must participate in native learning still needs a plugin-side adapter. |
+| A generic component factory: `Component.Translator`, `rime.Processor(...)`, `component(kind, name)` | sbsrf `ascii_composer`, `selector`, `popping`; Wanxiang `custom_phrase` | The script would be assembling the engine. Composing a named gear is supported only through the typed `engine.processor(name, { namespace })` and `engine.translator(name, { namespace })` proxies. |
+| `composition:spans()` | Wanxiang `partial_commit`, `force_upper_aux`, `super_processor`, `super_lookup` | Not in core librime; it is an addition on the Lua plugin's C++ side, built from the internal `Spans` and `Phrase`. The request is the additive `GetCandidateSyllableVertices` accessor in [`porting.md`](porting.md). |
 | `eval` / `load` | rime-ice `calc_translator`, `super_calculator` | Input as code. `sample/js/calculator_translator.js` parses instead. |
 | `collectgarbage` | rime-ice `force_gc`, Wanxiang `random_tools` | The script does not own the heap; collection is automatic. |
 | Rewriting what the user already committed, or a confirm-history API | sbsrf `editor`, `sp_editor` | Would let a component rewrite committed text. `setStatus("selected")` and `reopenPreviousSegment()` cover the supported cases. |
@@ -354,6 +355,17 @@ exactly those of a schema.
 Requests that no corpus script could express are judged in
 [`doc/porting.md`](porting.md#needs-the-corpus-cannot-show); they are not
 evidence of a gap.
+
+One row above — `composition:spans()` — is still open. Syllable boundaries
+exist only inside librime's translator layer, so the request is recorded as an
+upstream accessor in [`porting.md`](porting.md#upstream-request-syllable-boundaries);
+the contract on this page does not change until it ships.
+
+The `Memory` row is qualified too: the name forms cover an explicit dictionary
+name, and `dictionary(engine, { namespace })` / `userDictionary(engine,
+{ namespace })` read the namespace's `prism`, `packs`, `user_dict`, `db_class`
+and `enable_user_dict`. `Memory` itself stays out; the namespace form is
+documented in [`js-api.md`](js-api.md).
 
 ## Accepted limitations
 
@@ -374,11 +386,12 @@ segment as re-editable.
 and `input.slice`. Cutting inside a segment needs the input-to-commit alignment
 that `spans()` would give, and core librime does not have it.
 
-**Learning.** `userDictionary(name)` can query and update the user dictionary
-explicitly, but it does not pretend to be the composition's native learning
-transaction. A component that should learn from the current selection still
-needs a plugin-side native memory adapter; `dictionary` and `reverse` only read,
-and `store` keeps a component's own small map.
+**Learning.** `userDictionary(name)` and `userDictionary(engine, { namespace })`
+can query and update the user dictionary explicitly, but they do not pretend to
+be the composition's native learning transaction. A component that should learn
+from the current selection still needs a plugin-side native memory adapter;
+`dictionary` and `reverse` only read, and `store` keeps a component's own small
+map.
 
 **Two components on one candidate.** A filter sees the previous filter's output,
 not the dictionary's. Order the filters in the schema with that in mind.
@@ -394,12 +407,15 @@ not the dictionary's. Order the filters in the schema with that in mind.
 - `processKey` injects a synthetic key, so it is not recorded in commit
   history. No shipped sample uses this entry point.
 - New reads and actions on `Context`, `pageDownCycle`, nested config reads,
-  events, `userDictionary`, `projection`, and `apiVersion`/`version`/data
-  directories on `rime`: additions only.
+  events, `userDictionary`, `projection`, `reverseFile`, and
+  `apiVersion`/`version`/data directories on `rime`: additions only.
 - `apiVersion` is the contract revision (`1`); it is independent of the package
   version and only changes with an incompatible contract change.
 - `create({ name })` receives the identity, not the raw specifier. For a plain
   name they are the same string, so only `*name` and path specifiers change.
+- `create({ name, namespace })` adds the alias after a second `@`, passed
+  verbatim so a port can follow its Lua namespace; `name` stays the module
+  identity.
 - A malformed `RIME_JS_*` value is ignored with a warning.
 
 ## Out of scope

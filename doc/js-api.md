@@ -176,11 +176,20 @@ and is never called by the host.
 ```js
 {
   engine: Engine,             // owns this component; see "rime module"
-  name: "date_translator",    // the identity
+  name: "date_translator",    // the module identity; names its config section
+  namespace: "date_translator", // the alias after a second '@', verbatim
   kind: "translator",         // translator, filter, segmentor or processor
   role: "T",                  // from a *T/*F/*P suffix, otherwise null
 }
 ```
+
+A prescription may carry a second name after `@`, as in
+`js_filter@search@radical_pinyin`. The first name is the module; the second is
+the namespace, and it is what `namespace` holds. The host passes it verbatim,
+including a leading `*`, because a port may use that marker. Without a second
+name it is the specifier the schema wrote, which is normally the module name.
+`name` keeps naming the module and its config section, so a component can use
+both without a lookup table.
 
 Everything else hangs off the engine, which carries `engine.context`,
 `engine.schema` and `engine.shared`. There are no aliases for the first two:
@@ -436,10 +445,18 @@ either handle writes to the same segment.
 | Member | Kind |
 | --- | --- |
 | `start`, `end`, `length`, `status`, `selectedIndex`, `prompt` | readable |
+| `selectedCandidate` | the candidate at `selectedIndex`, an existing candidate view, or `null`; prepares the menu |
 | `tags` | read-only array, freshly built |
 | `hasTag(tag)`, `addTag(tag)`, `removeTag(tag)` | reads and edits the live tag set |
 | `setPrompt(text)` | writes the segment's prompt |
 | `setStatus(name)` | `"void"`, `"guess"`, `"selected"`, `"confirmed"` |
+
+`selectedCandidate` is the candidate at `selectedIndex`, as a live candidate
+view with the segment's lease. It prepares the menu first, so it works on a
+segment no one has paged yet. It returns `null` when the segment has no menu, the
+index is past the last candidate, or the segment is void. Use it to read the
+choice each earlier segment made; `context.getSelectedCandidate()` still reads
+only the back segment.
 
 Writes go to what rime is holding, so they take effect for the rest of the
 round. The view is a lease: valid during the call, and a later use throws.
@@ -503,8 +520,8 @@ import { Context, Config, Schema, Engine } from "rime";
 
 The constructors exist so `instanceof` works; none of these types can be built
 from a script, because the host owns every instance. The module also exports
-`Candidate`, `Segment`, `Composition`, `Subscription`, `Reverse`, `Store`,
-`Dictionary`, `UserDictionary` and `Projection` the same way, and:
+`Candidate`, `Segment`, `Composition`, `Subscription`, `Reverse`, `Store`, `Processor`,
+`Translator`, `Dictionary`, `UserDictionary` and `Projection` the same way, and:
 
 | Export | Type | Meaning |
 | --- | --- | --- |
@@ -517,9 +534,10 @@ from a script, because the host owns every instance. The module also exports
 | `parseKey(text)` | `KeyInfo` or `null` | parses a key name the way rime does |
 | `parseSequence(text)` | `KeyInfo[]` or `null` | parses a key sequence the way rime does |
 | `reverse(name)` | `Reverse` | opens a reverse lookup dictionary |
+| `reverseFile(file)` | `Reverse` | opens a reverse lookup dictionary from a data file |
 | `store(name)` | `Store` | opens a persistent string store for this component |
-| `dictionary(name)` | `Dictionary` | opens a compiled static dictionary |
-| `userDictionary(name)` | `UserDictionary` | opens the user dictionary for learning and lookup |
+| `dictionary(name)` / `dictionary(engine, { namespace })` | `Dictionary` | opens a compiled static dictionary |
+| `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | opens the user dictionary for learning and lookup |
 | `projection(rules)` | `Projection` | compiles a list of spelling-algebra rules |
 
 `parseKey` is what a component uses to compare an incoming key against a key
@@ -548,7 +566,8 @@ for (const one of keys) engine.processKey(one.repr);
 
 | Member | Type |
 | --- | --- |
-| `schemaId`, `schemaName`, `selectKeys` | string |
+| `schemaId`, `schemaName` | string |
+| `selectKeys` | string, writable; assigns rime's selection keys |
 | `pageSize`, `pageDownCycle` | number |
 | `config` | `Config` |
 
@@ -724,6 +743,8 @@ subscribe outside a component.
 | `applySchema(id)` | switches to another schema |
 | `commitText(text)` | commits text directly |
 | `processKey(repr)` | boolean, feeds a key back into the engine |
+| `processor(name, { namespace })` | `Processor`: rime's own processor `name`, bound to this schema and namespace |
+| `translator(name, { namespace })` | `Translator`: rime's own translator `name`, bound to this schema and namespace |
 
 A key fed back this way goes through the processor chain again, this processor
 included, so a component that sends keys must ignore its own while it does:
@@ -738,6 +759,59 @@ process(key) {
 }
 ```
 
+`processor(name)` composes a built-in processor by the name a schema would
+use in `engine/processors`, such as `selector`, `ascii_composer` or `speller`.
+It calls the factory's `Create(Ticket)`, so the component sees this schema and
+the optional `namespace` (default `""`) as its name space. Hold it and call
+`process(key)`; it is not registered in the engine's processor chain.
+
+```js
+const selector = engine.processor("selector");
+schema.selectKeys = "12345";
+const result = selector.process(parseKey("2"));  // "accepted"
+```
+
+This is for the few components whose value is a rule around rime's own key
+handling; a port should not wrap a processor to rebuild what `Context` already
+exposes.
+
+### `Processor`
+
+| Method | Result |
+| --- | --- |
+| `process(key)` | `"accepted"`, `"rejected"` or `"noop"` |
+
+`key` is a `KeyInfo`, or its `repr` string such as `"Control+j"`. The call is
+synchronous and may select, commit or edit the input; its effects are visible
+immediately. `processor` returns a handle over a ticket for this schema, so the
+native component reads the same config paths and options as it would in the
+chain.
+
+### `Translator`
+
+| Method | Result |
+| --- | --- |
+| `query(input, segment?, limit?)` | `Candidate[]`, at most `limit` (default 1000) |
+
+`translator(name)` composes a built-in translator by the name a schema would
+use in `engine/translators`, such as `script_translator` or `table_translator`.
+It calls the factory's `Create(Ticket)` with this schema and the optional
+`namespace` (default `""`), so the translator reads `<namespace>/dictionary`,
+its prism, packs, user dictionary and options exactly as it would in the chain.
+Pass the live segment when the translator uses its start, end or tags:
+
+```js
+const custom = engine.translator("script_translator",
+                                 { namespace: "custom_phrase" });
+for (const candidate of custom.query(input, segment)) {
+    yield candidate;
+}
+```
+
+The result is a snapshot: every candidate is materialised before `query`
+returns, and the views stay valid after the call. A later `query` does not
+disturb them.
+
 ### `Reverse`
 
 `reverse(name)` opens a reverse lookup dictionary from the schema's data
@@ -748,24 +822,52 @@ directory. It is a handle, not a snapshot:
 | `lookup(text)` | the code rime stored for `text`, or `null` |
 | `lookupStems(text)` | the stems rime stored for `text`, or `null` |
 
+`reverseFile(file)` opens a reverse lookup dictionary that a schema ships as a
+data file, such as rime-ice's `lua/lunar.db` or Wanxiang's
+`lua/data/charset.reverse.bin`. A relative name is looked up in the user data
+directory first and the shared one second; an absolute path is used as given.
+Both factories throw when the file cannot be loaded.
+
 ### `Dictionary`
 
 `dictionary(name)` opens `<name>.table.bin` and `<name>.prism.bin` from the
-schema data directory. It is read-only.
+schema data directory. It is read-only, and it assumes the prism is named after
+the dictionary.
+
+`dictionary(engine, { namespace })` opens what the schema selects under that
+namespace: `<namespace>/dictionary`, `<namespace>/prism` (default: the
+dictionary) and `<namespace>/packs`. `namespace` defaults to `"translator"`, so
+`dictionary(engine)` is the schema's translator dictionary. Use this form when
+the schema gives the prism another name or loads packs.
 
 ```js
-const dict = dictionary("luna_pinyin");
-for (const entry of dict.lookup("ni hao", { predictive: true, limit: 20 })) {
-    // entry: { text, comment, preedit, weight }
+export function create({ engine }) {
+    const dict = dictionary(engine, { namespace: "translator" });
+    for (const entry of dict.lookup("ni hao", { predictive: true, limit: 20 })) {
+        // entry: { text, comment, preedit, weight }
+    }
 }
 ```
 
 ### `UserDictionary`
 
-`userDictionary(name)` opens the user dictionary that belongs to `name`. It is
-a handle bound to the component that opened it. The methods write through to
-the user database immediately; they do not participate in the current
-composition's transaction.
+`userDictionary(name)` opens the user dictionary that belongs to `name`. A
+dictionary with a variant suffix, such as `luna_pinyin.simp`, uses the language
+component before the dot, as rime does for `translator/dictionary`.
+
+`userDictionary(engine, { namespace })` reads the user-dictionary keys the
+schema puts under that namespace: `enable_user_dict` (default `true`),
+`user_dict` (default: the language component of `dictionary`) and `db_class`
+(default `userdb`). `namespace` defaults to `"translator"`. It throws when the
+schema disables the user dictionary, so a port that treats learning as optional
+should catch it.
+
+It is a handle bound to the component that opened it: open it in `create()` and
+use it from the handlers. The methods write through to the user database
+immediately; they do not participate in the current composition's transaction.
+Another handle for the same dictionary sees the write, and so does the next
+process. Use the schema's own translator when a candidate should learn through
+native learning.
 
 | Method | Result |
 | --- | --- |
@@ -776,6 +878,12 @@ composition's transaction.
 
 `customCode` is the code rime should store, usually with the syllables
 separated by spaces. It is required; the host does not guess it from the text.
+
+`learn` and `forget` return `false` when the user database refuses the update,
+for example when it is read-only. Opening a handle throws when the dictionary
+cannot be loaded; a component that treats learning as optional should catch it.
+The name form opens the default `userdb` class; the namespace form follows
+`db_class`.
 
 ### `Projection`
 
@@ -793,9 +901,12 @@ p.apply("123");   // null
 
 `store(name)` opens a small persistent key/value store under the user data
 directory. Values are strings; writing is immediate, so the next process sees
-the same entries. It is a handle bound to the component that opened it: open it
-in `create()` and use that handle from the handlers. `name` is a plain file
-name, not a path.
+the same entries. One store per name is shared by every handle in the process:
+a component that opens it sees what another one wrote, which is how a processor
+and its filter share learned data. It is a handle bound to the component that
+opened it: open it in `create()` and use that handle from the handlers. A
+handle opened inside a callback is leased to that call and expires with it.
+`name` is a plain file name, not a path.
 
 | Method | Result |
 | --- | --- |

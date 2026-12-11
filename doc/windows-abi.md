@@ -134,7 +134,8 @@ Those are the gaps this plugin works around.
 
 - `reverse(name)` opens `ReverseDb` directly at `staging_dir/<name>.reverse.bin`
   and falls back to `prebuilt_data_dir`; `ReverseDb`'s constructor, `Load` and
-  `Lookup` are exported, while `ReverseLookupDictionary` is not.
+  `Lookup` are exported, while `ReverseLookupDictionary` is not. `reverseFile`
+  uses the same class on a shipped file, so it adds no symbol either.
 - `syncDir` is `sync_dir / user_id` from the public `Deployer` fields.
 - The private dictionaries build a default `Ticket` and fill its public fields,
   instead of calling the unexported `Ticket(Schema*, ...)` constructor.
