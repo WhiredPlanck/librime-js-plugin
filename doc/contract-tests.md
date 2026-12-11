@@ -118,6 +118,8 @@ learn, lookup, forget, and lookup again, against a temporary user database.
 | CT-14b | `ProcessorOnlyMembersAreGated`, `ProcessorReachesEveryGatedMember` | the same member throws from a translator and runs from a processor; refresh/clear also run from an option callback |
 | CT-15 | `IdentityComesFromTheSpecifier` | five spellings give the documented identities, in config, `type` and `create({ name })` |
 | CT-16 | `SegmentViewWritesThrough` | a tag added to `context.segment` is on the segment afterwards |
+| CT-16b | `GetCandidateAtReadsTheMenu` | `segment.getCandidateAt(i)` returns the candidate at `i` and `null` past the end |
+| CT-16c | `CompositionOwnsHasFinishedComposition` | the predicate is on the composition view and agrees with the segment statuses |
 | CT-17 | `SubscriptionsDieWithTheComponent` | a subscription stops firing when its component is destroyed |
 | CT-17b | `SubscriptionCallbackErrorsAreContained` | a throwing callback is logged and does not escape into rime |
 | CT-17c | `TranslatorCanSubscribeWhileItRuns` | a subscription made by a translation body is kept, and still fires |
@@ -172,10 +174,10 @@ this is where adding a name gets reviewed.
 
 | ID | Assertion |
 | --- | --- |
-| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Composition`, `Subscription`, `Dictionary`, `Reverse`, `Store`, `UserDictionary`, `Projection`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir`, `userId`, `syncDir`, `distribution`, `time`, `dictionary`, `reverse`, `store`, `userDictionary`, `projection` |
+| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Composition`, `Subscription`, `Dictionary`, `Reverse`, `Store`, `UserDictionary`, `Projection`, `Processor`, `Translator`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir`, `userId`, `syncDir`, `distribution`, `time`, `dictionary`, `reverse`, `reverseFile`, `store`, `userDictionary`, `projection` |
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
-| SL-03 | `Engine` has none of `applySchema`, `activeEngine`, `compose`, `create` |
-| SL-04 | `Context` has none of `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
+| SL-03 | `Engine` has none of `activeEngine`, `compose`, `create` |
+| SL-04 | `Context` has none of `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `getConfirmedPosition`, `getCandidate`, `hasFinishedComposition`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
 | SL-05 | A view has no own keys and no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type`, `preedit` and `quality`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
 | SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()`, `new Composition()`, `new UserDictionary()`, `new Projection()` each throw |
 
@@ -208,6 +210,8 @@ tests landed; the last two when the surface was locked.
 | CT-14b | drop the entry-kind check from processor-only methods |
 | CT-15 | use `ticket.name_space` raw, as version 1 does |
 | CT-16 | hand the handler a copy of the segment instead of the live one |
+| CT-16b | read the selected candidate instead of the requested index |
+| CT-16c | compute the predicate from the last segment without skipping the trailing zero-length one |
 | CT-17 | keep subscriptions alive after the component is destroyed |
 | CT-17b | let a callback's exception propagate out of the signal |
 | CT-17c | refuse `on()` once the handler has returned |

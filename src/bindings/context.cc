@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "bindings/candidate_spec.h"
-#include "bindings/candidate_view.h"
 #include "bindings/composition_view.h"
 #include "bindings/handle.h"
 #include "bindings/input_spec.h"
@@ -100,38 +99,6 @@ bool CanDelete(Context* context, size_t index) {
     return composition.back().menu->Prepare(index + 1) > index;
 }
 
-// Menu::GetCandidateAt is not exported from a shared rime, so read the
-// candidate out of a one-page menu instead.
-an<Candidate> CandidateAt(Context* context, size_t index) {
-    const Composition& composition = context->composition();
-    if (composition.empty() || !composition.back().menu || index > 999) {
-        return nullptr;
-    }
-    an<Menu> menu = composition.back().menu;
-    if (menu->Prepare(index + 1) <= index) {
-        return nullptr;
-    }
-    std::unique_ptr<Page> page(menu->CreatePage(index + 1, 0));
-    if (!page || index >= page->candidates.size()) {
-        return nullptr;
-    }
-    return page->candidates[index];
-}
-
-// Composition::HasFinishedComposition is not exported by the shared library on
-// Windows either, so apply its rule to the segments rime publishes.
-bool FinishedComposition(const Composition& composition) {
-    if (composition.empty()) {
-        return false;
-    }
-    size_t last = composition.size() - 1;
-    // A trailing zero-length segment stands for the raw input, not a choice.
-    if (last > 0 && composition[last].start == composition[last].end) {
-        --last;
-    }
-    return composition[last].status >= Segment::kSelected;
-}
-
 JSValue ReadInput(JSContext* ctx,
                   JSValueConst self,
                   int /*argc*/,
@@ -149,20 +116,6 @@ JSValue ReadCaretPos(JSContext* ctx,
         Context* context = Self(ctx, self);
         return NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
                                   context->input(), context->caret_pos())))
-            .release();
-    });
-}
-
-JSValue GetConfirmedPosition(JSContext* ctx,
-                             JSValueConst self,
-                             int /*argc*/,
-                             JSValueConst* /*argv*/) noexcept {
-    return Guard(ctx, [&] {
-        Context* context = Self(ctx, self);
-        return NewNumber(ctx,
-                         static_cast<double>(Utf8ToJsIndex(
-                             context->input(),
-                             context->composition().GetConfirmedPosition())))
             .release();
     });
 }
@@ -362,16 +315,6 @@ JSValue HasMenu(JSContext* ctx,
                  [&] { return JS_NewBool(ctx, Self(ctx, self)->HasMenu()); });
 }
 
-JSValue HasFinishedComposition(JSContext* ctx,
-                               JSValueConst self,
-                               int,
-                               JSValueConst*) noexcept {
-    return Guard(ctx, [&] {
-        return JS_NewBool(ctx,
-                          FinishedComposition(Self(ctx, self)->composition()));
-    });
-}
-
 JSValue GetSelectedCandidate(JSContext* ctx,
                              JSValueConst self,
                              int,
@@ -382,27 +325,6 @@ JSValue GetSelectedCandidate(JSContext* ctx,
             return JS_NULL;
         }
         return CandidateToValue(ctx, candidate, Self(ctx, self)->input())
-            .release();
-    });
-}
-
-JSValue GetCandidate(JSContext* ctx,
-                     JSValueConst self,
-                     int argc,
-                     JSValueConst* argv) noexcept {
-    return Guard(ctx, [&] {
-        if (argc < 1) {
-            return JS_ThrowTypeError(ctx, "getCandidate requires an index");
-        }
-        Context* context = Self(ctx, self);
-        const an<Candidate> candidate =
-            CandidateAt(context, IndexArg(ctx, argv[0]));
-        if (!candidate) {
-            return JS_NULL;
-        }
-        Runtime* runtime = SelfState(ctx, self).runtime;
-        return CandidateToView(ctx, Bindings(ctx).candidate_view, candidate,
-                               runtime->calls().FrameLease(), context->input())
             .release();
     });
 }
@@ -837,10 +759,7 @@ void RegisterContext(JSContext* ctx, JSClassID* class_id) {
         {"getCandidatePreview", GetCandidatePreview, 0},
         {"isComposing", IsComposing, 0},
         {"hasMenu", HasMenu, 0},
-        {"hasFinishedComposition", HasFinishedComposition, 0},
         {"getSelectedCandidate", GetSelectedCandidate, 0},
-        {"getConfirmedPosition", GetConfirmedPosition, 0},
-        {"getCandidate", GetCandidate, 1},
         {"pushInput", PushInput, 1},
         {"popInput", PopInput, 0},
         {"deleteInput", DeleteInput, 0},

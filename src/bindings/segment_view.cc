@@ -145,6 +145,23 @@ JSValue ReadSelectedIndex(JSContext* ctx,
     });
 }
 
+// Menu::GetCandidateAt is not exported from a shared rime; prepare the menu
+// and read a one-candidate page, as it does internally.
+an<Candidate> CandidateAt(const Segment* segment, size_t index) {
+    if (!segment->menu || segment->status == Segment::kVoid || index > 999) {
+        return nullptr;
+    }
+    const an<Menu> menu = segment->menu;
+    if (menu->Prepare(index + 1) <= index) {
+        return nullptr;
+    }
+    std::unique_ptr<Page> page(menu->CreatePage(index + 1, 0));
+    if (!page || index >= page->candidates.size()) {
+        return nullptr;
+    }
+    return page->candidates[index];
+}
+
 JSValue ReadSelectedCandidate(JSContext* ctx,
                               JSValueConst this_value,
                               int /*argc*/,
@@ -153,27 +170,36 @@ JSValue ReadSelectedCandidate(JSContext* ctx,
         const View* view = static_cast<View*>(
             ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
         const Segment* segment = Live(ctx, this_value);
-        if (!segment->menu || segment->status == Segment::kVoid) {
+        const an<Candidate> candidate =
+            CandidateAt(segment, segment->selected_index);
+        if (!candidate) {
             return JS_NULL;
         }
-        // Menu::GetCandidateAt is not exported by a shared rime, so prepare
-        // the menu and read the one-candidate page, as context.getCandidate
-        // does for the back segment.
-        const size_t index = segment->selected_index;
-        if (index > 999) {
+        return CandidateToView(ctx, Bindings(ctx).candidate_view, candidate,
+                               view->lease, view->input)
+            .release();
+    });
+}
+
+JSValue GetCandidateAt(JSContext* ctx,
+                       JSValueConst this_value,
+                       int argc,
+                       JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "getCandidateAt() requires an index");
+        }
+        const View* view = static_cast<View*>(
+            ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
+        const Segment* segment = Live(ctx, this_value);
+        const int32_t index = ToInt32(ctx, argv[0]);
+        const an<Candidate> candidate =
+            CandidateAt(segment, index < 0 ? 0 : static_cast<size_t>(index));
+        if (!candidate) {
             return JS_NULL;
         }
-        const an<Menu> menu = segment->menu;
-        if (menu->Prepare(index + 1) <= index) {
-            return JS_NULL;
-        }
-        std::unique_ptr<Page> page(menu->CreatePage(index + 1, 0));
-        if (!page || index >= page->candidates.size()) {
-            return JS_NULL;
-        }
-        return CandidateToView(ctx, Bindings(ctx).candidate_view,
-                               page->candidates[index], view->lease,
-                               view->input)
+        return CandidateToView(ctx, Bindings(ctx).candidate_view, candidate,
+                               view->lease, view->input)
             .release();
     });
 }
@@ -277,7 +303,7 @@ void RegisterSegmentView(JSContext* ctx, JSClassID* class_id) {
     static const Method kMethods[] = {
         {"hasTag", HasTag, 1},       {"addTag", AddTag, 1},
         {"removeTag", RemoveTag, 1}, {"setPrompt", SetPrompt, 1},
-        {"setStatus", SetStatus, 1},
+        {"setStatus", SetStatus, 1}, {"getCandidateAt", GetCandidateAt, 1},
     };
     DefineClass(ctx, "SegmentView", class_id, kMethods,
                 sizeof(kMethods) / sizeof(kMethods[0]), DestroyView);

@@ -19,11 +19,13 @@ The authoritative component contract is `doc/js-api.md`. The samples under
 
 - [Porting existing components](doc/porting.md): how 57 Lua components were judged, the capabilities behind them, the five pilots, what stays out, and the one open upstream request.
 - [Design notes](doc/design.md): why the API has this shape, the rules for exposing more, the rejected requests, and the accepted limitations.
+- [Naming](doc/naming.md): how a name is chosen, the rime-to-API mapping, and the one-name-per-concept rule.
 - [Contract tests](doc/contract-tests.md): the behaviour and surface tests, plus the mutations that make each fail.
 - [Windows ABI](doc/windows-abi.md): which librime symbols a Windows plugin cannot link, and the workarounds this plugin uses.
 
 ## Optional
 
+- [Type definitions](contrib/rime.d.ts): the `rime` module for editors and `tsc --checkJs`; [jsconfig](contrib/jsconfig.json) is a starting point.
 - [Repository README](README.md): build, install and test the plugin.
 - [OpenCode skill](.opencode/skills/librime-js/SKILL.md): a compact workflow for writing or reviewing a component.
 - [Single-file layout](sample/rime.js): several components exported from one `rime.js`.

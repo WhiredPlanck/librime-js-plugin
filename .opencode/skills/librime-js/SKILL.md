@@ -177,7 +177,8 @@ current selection.
 The current segment is `context.segment` (also the `segment` argument of a
 translator), and `context.segments` lists all of them. A segment has `start`,
 `end`, `status`, `selectedIndex`, `prompt`, `tags`, `hasTag`, `addTag`,
-`removeTag`, `setPrompt` and `setStatus`.
+`removeTag`, `setPrompt`, `setStatus` and `getCandidateAt(index)`. The
+finished-composition predicate is `context.composition.hasFinishedComposition()`.
 
 `start`, `end` and `caretPos` are byte offsets into `input`; JavaScript string
 lengths are UTF-16 units.

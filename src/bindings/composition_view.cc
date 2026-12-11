@@ -101,16 +101,44 @@ JSValue ReadCurrentEnd(JSContext* ctx,
     });
 }
 
+// Composition::HasFinishedComposition is not exported by a shared rime on
+// Windows, so apply rime's rule to the segments it does publish.
+bool FinishedComposition(const Segmentation& composition) {
+    if (composition.empty()) {
+        return false;
+    }
+    size_t last = composition.size() - 1;
+    // A trailing zero-length segment stands for the raw input, not a choice.
+    if (last > 0 && composition[last].start == composition[last].end) {
+        --last;
+    }
+    return composition[last].status >= Segment::kSelected;
+}
+
+JSValue HasFinishedComposition(JSContext* ctx,
+                               JSValueConst this_value,
+                               int /*argc*/,
+                               JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx, [&] {
+        return JS_NewBool(ctx, FinishedComposition(*Live(ctx, this_value)));
+    });
+}
+
 const Getter kGetters[] = {
     {"segments", ReadSegments},     {"back", ReadBack},
     {"empty", ReadEmpty},           {"currentStart", ReadCurrentStart},
     {"currentEnd", ReadCurrentEnd},
 };
 
+const Method kMethods[] = {
+    {"hasFinishedComposition", HasFinishedComposition, 0},
+};
+
 }  // namespace
 
 void RegisterCompositionView(JSContext* ctx, JSClassID* class_id) {
-    DefineClass(ctx, "Composition", class_id, nullptr, 0, DestroyView);
+    DefineClass(ctx, "Composition", class_id, kMethods,
+                sizeof(kMethods) / sizeof(kMethods[0]), DestroyView);
     DefineGetters(ctx, *class_id, kGetters,
                   sizeof(kGetters) / sizeof(kGetters[0]));
 }

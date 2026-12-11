@@ -98,3 +98,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND BUILD_SHARED_LIBS AND rime_js_test_obj
     endif()
   endif()
 endif()
+
+# The declarations file is part of the contract. Keep it in step with the
+# binding tables, so a name cannot be added or renamed in only one place.
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME rime-js-api-coverage
+    COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check-api-coverage.py)
+endif()

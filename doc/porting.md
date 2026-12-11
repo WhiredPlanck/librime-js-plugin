@@ -62,7 +62,7 @@ row instead of re-reading a corpus.
 | Persist small records across processes | cold-word list | file-backed tables | learned records | `store`, `std` |
 | Static dictionary and reverse lookup | search | lookup filters | many | `dictionary(name)`, `dictionary(engine, { namespace })`, `reverse`, `reverseFile` |
 | User-dictionary lookup and learning | search | no | yes | `userDictionary(name)`, `userDictionary(engine, { namespace })` |
-| Read every segment's selected candidate | no | no | yes | `segment.selectedCandidate` |
+| Read every segment's selected candidate | no | no | yes | `segment.selectedCandidate`, `segment.getCandidateAt` |
 | Parse a schema key or `send_sequence` | key binder | key binder | key binder | `parseKey`, `parseSequence` |
 | Observe rime events, switch schema, feed a key | yes | no | yes | `context.on`, `engine.applySchema`, `engine.processKey` |
 | Wrap a built-in gear | no | ascii_composer, selector, popping | custom_phrase, super_english, super_lookup | `engine.processor(name, { namespace })`, `engine.translator(name, { namespace })` |

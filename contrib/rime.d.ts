@@ -1,0 +1,522 @@
+// Type definitions for the librime-js component API.
+//
+// API version: 1 (see `apiVersion` below). The runtime module is `rime`.
+// Names are chosen by doc/naming.md: a concept that rime already names keeps
+// that name in camelCase, a value is a property, and a host facade gets a new
+// name with a mapping in the comment.
+//
+// Types have no runtime value unless they are also declared with `const` or
+// `function` in this file. Import those with `import type`:
+//
+//     /** @type {import("rime").Candidate} */
+//
+// The module itself is only available inside librime; a test runner or an IDE
+// only needs this file and a jsconfig that includes it.
+
+declare module "rime" {
+  // ---------------------------------------------------------------------------
+  // Values scripts pass around
+  // ---------------------------------------------------------------------------
+
+  /** A key event or a parsed key binding. rime's `KeyEvent` and key table. */
+  export interface KeyInfo {
+    /** rime's canonical spelling, e.g. `space`, `Control+j`, `grave`. */
+    readonly repr: string;
+    readonly keycode: number;
+    readonly modifier: number;
+    readonly shift: boolean;
+    readonly ctrl: boolean;
+    readonly alt: boolean;
+    readonly caps: boolean;
+    readonly super: boolean;
+    readonly release: boolean;
+  }
+
+  /** rime's `Preedit`, with JavaScript string indices. */
+  export interface Preedit {
+    readonly text: string;
+    readonly caretPos: number;
+    readonly selStart: number;
+    readonly selEnd: number;
+  }
+
+  /** `Composition::CandidatePreview`, with JavaScript string indices. */
+  export interface CandidatePreview {
+    readonly textBeforeSelection: string;
+    readonly selectedText: string;
+    readonly textAfterSelection: string;
+  }
+
+  /** One entry of `Context::commit_history()`. */
+  export interface CommitRecord {
+    readonly type: string;
+    readonly text: string;
+  }
+
+  /** The fields a script may give a candidate it creates. */
+  export interface CandidateSpec {
+    text: string;
+    comment?: string;
+    preedit?: string;
+    /** Higher sorts first; rime calls this `quality`. */
+    quality?: number;
+    /** Defaults to the component identity. */
+    type?: string;
+    /** JS string indices; both default to the current segment's range. */
+    start?: number;
+    end?: number;
+  }
+
+  /** A plain candidate object, as `getSelectedCandidate()` returns it. */
+  export interface CandidateData {
+    readonly text: string;
+    readonly comment: string;
+    readonly preedit: string;
+    readonly quality: number;
+    readonly type: string;
+    readonly start: number;
+    readonly end: number;
+  }
+
+  /** What `filter` and `translate` may yield. A view keeps its identity. */
+  export type CandidateOutput = string | CandidateSpec | Candidate;
+
+  /** The fields `candidate.with()` may change. */
+  export interface CandidateOverrides {
+    text?: string;
+    comment?: string;
+    preedit?: string;
+    type?: string;
+    quality?: number;
+  }
+
+  export type SegmentStatus = "void" | "guess" | "selected" | "confirmed";
+
+  export type ProcessResult = "accepted" | "rejected" | "noop";
+
+  export type ComponentKind =
+    | "translator"
+    | "filter"
+    | "segmentor"
+    | "processor";
+
+  /** What `create()` receives. rime: `Ticket` plus the resolved identity. */
+  export interface ComponentInfo {
+    readonly engine: Engine;
+    /** The module identity: config section, default candidate type, log label. */
+    readonly name: string;
+    /** The alias after a second `@`, or the specifier. Passed verbatim. */
+    readonly namespace: string;
+    readonly kind: ComponentKind;
+    /** `T`, `F` or `P` from a `*T`/`*F`/`*P` suffix, otherwise `null`. */
+    readonly role: "T" | "F" | "P" | null;
+  }
+
+  /** Lookup options shared by `dictionary()` and `userDictionary()`. */
+  export interface LookupOptions {
+    predictive?: boolean;
+    /** 0 means no explicit limit. */
+    limit?: number;
+  }
+
+  /** One entry from `dictionary().lookup()`. rime: `DictEntry`. */
+  export interface DictionaryEntry {
+    readonly text: string;
+    readonly comment: string;
+    readonly preedit: string;
+    readonly weight: number;
+  }
+
+  /** One entry from `userDictionary().lookup()`. */
+  export interface UserDictionaryEntry extends DictionaryEntry {
+    readonly customCode: string;
+  }
+
+  /** An entry accepted by `UserDictionary.learn()` and `forget()`. */
+  export interface UserDictionaryUpdate {
+    text: string;
+    /** The code rime stores; usually syllables separated by spaces. */
+    customCode: string;
+  }
+
+  /** A config value as `get()` returns it: scalars stay scalars. */
+  export type ConfigValue =
+    | boolean
+    | number
+    | string
+    | null
+    | ConfigValue[]
+    | { [key: string]: ConfigValue };
+
+  // ---------------------------------------------------------------------------
+  // Candidate, segment and composition views
+  // ---------------------------------------------------------------------------
+
+  /**
+   * A live view of one rime candidate. Fields are prototype getters, so
+   * `Object.keys()` is empty and spreading it loses everything; use `with()`.
+   * `new Candidate()` throws: the host owns every instance.
+   */
+  export interface Candidate {
+    readonly text: string;
+    readonly comment: string;
+    readonly preedit: string;
+    readonly quality: number;
+    /** The kind rime acts on. A filter may relabel it. */
+    readonly type: string;
+    /** The kind the candidate was produced with, before any relabel. */
+    readonly source: string;
+    /** The candidate under any shadow; a plain candidate is its own genuine. */
+    readonly genuine: Candidate;
+    readonly start: number;
+    readonly end: number;
+    /** A new view with the same identity and the given fields overridden. */
+    with(overrides: CandidateOverrides): Candidate;
+    toJSON(): CandidateData;
+  }
+
+  /**
+   * A live view of one rime segment. Writes go through to the composition.
+   * rime: `Segment`.
+   */
+  export interface Segment {
+    readonly start: number;
+    readonly end: number;
+    readonly length: number;
+    readonly status: SegmentStatus;
+    readonly selectedIndex: number;
+    /** The candidate at `selectedIndex`, or `null`; prepares the menu. */
+    readonly selectedCandidate: Candidate | null;
+    readonly prompt: string;
+    /** A fresh array; editing it does not edit the segment. */
+    readonly tags: string[];
+    hasTag(tag: string): boolean;
+    addTag(tag: string): void;
+    removeTag(tag: string): void;
+    setPrompt(text: string): void;
+    setStatus(status: SegmentStatus): void;
+    /** rime: `Segment::GetCandidateAt()`. Prepares the menu. */
+    getCandidateAt(index: number): Candidate | null;
+  }
+
+  /**
+   * A read-only view of the live composition. rime: `Composition` and its
+   * `Segmentation` base. It cannot be replaced or reach a segment's menu.
+   */
+  export interface Composition {
+    readonly segments: Segment[];
+    /** The last segment, or `null`. rime: `Composition::back()`. */
+    readonly back: Segment | null;
+    readonly empty: boolean;
+    /** JS string indices of the range rime is examining. */
+    readonly currentStart: number;
+    readonly currentEnd: number;
+    /** rime: `Composition::HasFinishedComposition()`. */
+    hasFinishedComposition(): boolean;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Configuration and engine
+  // ---------------------------------------------------------------------------
+
+  /** rime: `Config`. Values are data, not `ConfigItem` handles. */
+  export interface Config {
+    /** A value, or `undefined` for an absent path. */
+    get(path: string): ConfigValue | undefined;
+    /** Writes a value; `true` when rime accepted it. */
+    set(path: string, value: ConfigValue): boolean;
+    getBool(path: string): boolean | undefined;
+    getInt(path: string): number | undefined;
+    getDouble(path: string): number | undefined;
+    getString(path: string): string | undefined;
+    getListSize(path: string): number;
+    isNull(path: string): boolean;
+    isValue(path: string): boolean;
+    isList(path: string): boolean;
+    isMap(path: string): boolean;
+    setBool(path: string, value: boolean): boolean;
+    setInt(path: string, value: number): boolean;
+    setDouble(path: string, value: number): boolean;
+    setString(path: string, value: string): boolean;
+  }
+
+  /** rime: `Schema`. `selectKeys` is live; the rest is a snapshot. */
+  export interface Schema {
+    readonly schemaId: string;
+    readonly schemaName: string;
+    /** Writable; assigns rime's selection keys. */
+    selectKeys: string;
+    readonly pageSize: number;
+    readonly pageDownCycle: boolean;
+    readonly config: Config;
+  }
+
+  /** rime: `Context`. Reads are values or copies, actions are methods. */
+  export interface Context {
+    readonly input: string;
+    readonly caretPos: number;
+    /** The end of the accepted prefix. rime: `Segmentation::GetConfirmedPosition()`. */
+    readonly confirmedPos: number;
+    /** The segment of the current call, or the last one outside a call. */
+    readonly segment: Segment | null;
+    /** The same array as `composition.segments`. */
+    readonly segments: Segment[];
+    readonly composition: Composition;
+    readonly commitHistory: CommitRecord[];
+    readonly options: Record<string, boolean>;
+    readonly properties: Record<string, string>;
+
+    // Reads that build a value or prepare state. rime: `Context::Get*()`.
+    getCommitText(): string;
+    getScriptText(): string;
+    getPreedit(): Preedit;
+    getCandidatePreview(): CandidatePreview;
+    getSelectedCandidate(): CandidateData | null;
+
+    // Predicates. rime: `Context::IsComposing()` and `HasMenu()`.
+    isComposing(): boolean;
+    hasMenu(): boolean;
+
+    // Composition actions. rime: `Context::Commit()` and friends.
+    commit(): boolean;
+    pushInput(text: string): boolean;
+    popInput(count?: number): boolean;
+    deleteInput(count?: number): boolean;
+    clear(): void;
+    select(index: number): boolean;
+    highlight(index: number): boolean;
+    deleteCandidate(index: number): boolean;
+    confirmCurrentSelection(): boolean;
+    deleteCurrentSelection(): boolean;
+    beginEditing(): void;
+    clearTransientOptions(): void;
+
+    // Option and property access. rime: `get_option()` and friends.
+    getOption(name: string): boolean;
+    setOption(name: string, on: boolean): void;
+    getProperty(name: string): string;
+    setProperty(name: string, value: string): void;
+
+    // Processor or option/property callback only.
+    refreshNonConfirmedComposition(): boolean;
+    clearNonConfirmedComposition(): boolean;
+
+    // Processor only.
+    setCaretPos(pos: number): void;
+    setInput(text: string): void;
+    clearPreviousSegment(): void;
+    reopenPreviousSegment(): void;
+    reopenPreviousSelection(): void;
+    abortComposition(): void;
+
+    // rime's notifiers, as named subscriptions. The subscription dies with
+    // the component even when `off()` is never called.
+    on(event: "commit" | "update" | "select" | "delete" | "abort", callback: () => void): Subscription;
+    on(event: "optionUpdate" | "propertyUpdate", callback: (name: string) => void): Subscription;
+    on(event: "unhandledKey", callback: (key: KeyInfo) => void): Subscription;
+  }
+
+  /** The result of `context.on()`. rime: a `boost::signals2` connection. */
+  export interface Subscription {
+    off(): void;
+  }
+
+  /** A built-in processor constructed for this schema. rime: a `Processor`. */
+  export interface Processor {
+    process(key: string | KeyInfo): ProcessResult;
+  }
+
+  /** A built-in translator constructed for this schema. rime: a `Translator`. */
+  export interface Translator {
+    /** Materialised; the views stay valid after the call. */
+    query(input: string, segment?: Segment | null, limit?: number): Candidate[];
+  }
+
+  /** rime: `Engine`. */
+  export interface Engine {
+    readonly context: Context;
+    readonly schema: Schema;
+    /** One object per engine, shared by its components. */
+    readonly shared: Record<string, any>;
+    /** rime: `Engine::ApplySchema()`, addressed by schema id. */
+    applySchema(id: string): void;
+    /** rime: `Engine::CommitText()`. */
+    commitText(text: string): void;
+    /** Feeds a key back through the processor chain. rime: `ProcessKey()`. */
+    processKey(key: string): boolean;
+    /** A built-in processor, as a schema would name it in `engine/processors`. */
+    processor(name: string, options?: { namespace?: string }): Processor;
+    /** A built-in translator, as a schema names it in `engine/translators`. */
+    translator(name: string, options?: { namespace?: string }): Translator;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Data and persistence facades
+  // ---------------------------------------------------------------------------
+
+  /** A read-only static dictionary. rime: the `Memory` + `Prism` pair. */
+  export interface Dictionary {
+    lookup(code: string, options?: LookupOptions): DictionaryEntry[];
+  }
+
+  /** The schema's user dictionary. rime: `UserDictionary`. */
+  export interface UserDictionary {
+    lookup(code: string, options?: LookupOptions): UserDictionaryEntry[];
+    learn(entry: UserDictionaryUpdate, commits?: number): boolean;
+    forget(entry: UserDictionaryUpdate): boolean;
+    reload(): boolean;
+  }
+
+  /** A reverse lookup table. rime: `ReverseDb`. */
+  export interface Reverse {
+    lookup(text: string): string | null;
+    lookupStems(text: string): string | null;
+  }
+
+  /** A small persistent string map. Not a raw database. */
+  export interface Store {
+    get(key: string): string | undefined;
+    set(key: string, value: string): void;
+    delete(key: string): boolean;
+    entries(): Record<string, string>;
+    clear(): void;
+  }
+
+  /** A compiled spelling-algebra rule list. rime: `Projection`. */
+  export interface Projection {
+    apply(text: string): string | null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Component contracts
+  // ---------------------------------------------------------------------------
+
+  /** rime: a `Translator`'s `Query()`. */
+  export interface TranslatorHandler {
+    translate(input: string, segment: Segment): Iterable<CandidateOutput> | void;
+  }
+
+  /** rime: a `Filter`'s `Apply()` and `AppliesToSegment()`. */
+  export interface FilterHandler {
+    filter(translation: Iterable<Candidate>): Iterable<CandidateOutput> | void;
+    /** Optional; without it, `<identity>/tags` decides. */
+    tagsMatch?(segment: Segment): boolean;
+  }
+
+  /** rime: a `Processor`'s `ProcessKeyEvent()`. */
+  export interface ProcessorHandler {
+    process(key: KeyInfo): ProcessResult | void;
+  }
+
+  /** One segment a segmentor adds. Indices are JS string indices. */
+  export interface SegmentSpec {
+    start?: number;
+    end?: number;
+    tags?: string[];
+  }
+
+  /** What a segmentor receives. rime: the `Segmentation` being built. */
+  export interface SegmentationInfo {
+    readonly input: string;
+    readonly segments: Segment[];
+    readonly segment: Segment | null;
+    readonly currentStart: number;
+    readonly currentEnd: number;
+  }
+
+  /** What a segmentor returns. */
+  export interface SegmentorResult {
+    segments: SegmentSpec[];
+    /** End the segmentor chain for this round. */
+    stop?: boolean;
+  }
+
+  /** rime: a `Segmentor`'s `Segment()`. */
+  export interface SegmentorHandler {
+    segment(segmentation: SegmentationInfo): SegmentorResult | false | void;
+  }
+
+  /** The object `create()` returns. Missing handlers use the gear's default. */
+  export interface HandlerObject {
+    translate?: TranslatorHandler["translate"];
+    filter?: FilterHandler["filter"];
+    tagsMatch?: FilterHandler["tagsMatch"];
+    process?: ProcessorHandler["process"];
+    segment?: SegmentorHandler["segment"];
+    /** Called once when the component is destroyed. Must be idempotent. */
+    dispose?(): void;
+    [Symbol.dispose]?(): void;
+  }
+
+  /** The factory a component module may export instead of bare handlers. */
+  export type Create = (info: ComponentInfo) => HandlerObject;
+
+  // ---------------------------------------------------------------------------
+  // Runtime exports
+  // ---------------------------------------------------------------------------
+
+  /** The contract revision. Independent of the package version. */
+  export const apiVersion: 1;
+
+  /** librime's version string. */
+  export const version: string;
+  export const userDataDir: string;
+  export const sharedDataDir: string;
+  export const userId: string;
+  export const syncDir: string;
+  export const distribution: {
+    readonly name: string;
+    readonly codeName: string;
+    readonly version: string;
+  };
+
+  /** Milliseconds since the epoch. */
+  export function time(): number;
+
+  /** rime: `KeyEvent::Parse()`. `null` when rime rejects the name. */
+  export function parseKey(text: string): KeyInfo | null;
+  /** rime: `KeySequence::Parse()`, the syntax of `send_sequence`. */
+  export function parseSequence(text: string): KeyInfo[] | null;
+
+  /** Opens `<name>.table.bin` and `<name>.prism.bin`. */
+  export function dictionary(name: string): Dictionary;
+  /** Opens the dictionary a namespace selects. `namespace` defaults to `translator`. */
+  export function dictionary(engine: Engine, options?: { namespace?: string }): Dictionary;
+
+  /** Opens the user dictionary that belongs to `name`. */
+  export function userDictionary(name: string): UserDictionary;
+  /** Opens the user dictionary a namespace selects. */
+  export function userDictionary(engine: Engine, options?: { namespace?: string }): UserDictionary;
+
+  /** Opens a reverse dictionary from the schema data directory. */
+  export function reverse(name: string): Reverse;
+  /** Opens a reverse dictionary from a data file. */
+  export function reverseFile(file: string): Reverse;
+
+  /** Opens a small persistent map under the user data directory. */
+  export function store(name: string): Store;
+
+  /** Compiles spelling-algebra rules. */
+  export function projection(rules: string[]): Projection;
+
+  // The host owns every instance; these values exist so `instanceof` works.
+  // The constructor takes a value of type `never`, so `new Context()` cannot be
+  // written while TypeScript can still narrow an `instanceof` check.
+  type Constructor<T> = { new (impossible: never): T; readonly prototype: T };
+
+  export const Context: Constructor<Context>;
+  export const Config: Constructor<Config>;
+  export const Schema: Constructor<Schema>;
+  export const Engine: Constructor<Engine>;
+  export const Candidate: Constructor<Candidate>;
+  export const Segment: Constructor<Segment>;
+  export const Composition: Constructor<Composition>;
+  export const Subscription: Constructor<Subscription>;
+  export const Dictionary: Constructor<Dictionary>;
+  export const Reverse: Constructor<Reverse>;
+  export const Store: Constructor<Store>;
+  export const UserDictionary: Constructor<UserDictionary>;
+  export const Projection: Constructor<Projection>;
+  export const Processor: Constructor<Processor>;
+  export const Translator: Constructor<Translator>;
+}

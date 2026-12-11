@@ -615,6 +615,44 @@ TEST_F(GearTest, CompositionViewReadsTheSegmentation) {
               (std::vector<std::string>{"false:2:1:3:1:1:3:0:true"}));
 }
 
+TEST_F(GearTest, CompositionOwnsHasFinishedComposition) {
+    Context* context = engine_->context();
+    context->set_input("ab");
+    Segment first(0, 1);
+    first.status = Segment::kSelected;
+    context->composition().push_back(first);
+
+    WriteModule("finished_reader", R"(
+        export function create({ engine }) {
+            return {
+                translate() {
+                    const composition = engine.context.composition;
+                    return [{ text: String(composition.hasFinishedComposition()) }];
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("finished_reader"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true"}));
+
+    Segment tail(1, 2);
+    tail.status = Segment::kGuess;
+    context->composition().push_back(tail);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"false"}));
+
+    // The trailing zero-length segment stands for raw input, not a choice.
+    Segment raw(2, 2);
+    raw.status = Segment::kGuess;
+    context->composition().push_back(raw);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"false"}));
+
+    context->composition()[1].status = Segment::kSelected;
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true"}));
+}
+
 TEST_F(GearTest, ConfirmedPosEndsAtTheLastAcceptedSegment) {
     Context* context = engine_->context();
     context->set_input("abc");
@@ -973,15 +1011,16 @@ TEST_F(GearTest, StoreKeptPastTheComponentIsRefused) {
               (std::vector<std::string>{"refused"}));
 }
 
-TEST_F(GearTest, GetCandidateReadsTheMenu) {
+TEST_F(GearTest, GetCandidateAtReadsTheMenu) {
     WriteModule("menu_reader", R"(
 export function create({ engine }) {
     const { context } = engine;
     return {
         *translate() {
-            const first = context.getCandidate(0);
-            const second = context.getCandidate(1);
-            const missing = context.getCandidate(9);
+            const segment = context.composition.segments[0];
+            const first = segment.getCandidateAt(0);
+            const second = segment.getCandidateAt(1);
+            const missing = segment.getCandidateAt(9);
             yield { text: `${first.text}/${second.text}/${missing}` };
         },
     };

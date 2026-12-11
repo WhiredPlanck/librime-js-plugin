@@ -3,7 +3,9 @@
 A component is an ES module that rime loads when a schema names it. This
 document is its contract: what the host passes in, what it expects back, and
 what a script can rely on. It describes API version 1, the value of
-`rime.apiVersion`.
+`rime.apiVersion`. [`contrib/rime.d.ts`](../contrib/rime.d.ts) declares the same
+surface for editors, and [`doc/naming.md`](naming.md) records why each name is
+spelled as it is.
 
 ## Runtime
 
@@ -446,17 +448,19 @@ either handle writes to the same segment.
 | --- | --- |
 | `start`, `end`, `length`, `status`, `selectedIndex`, `prompt` | readable |
 | `selectedCandidate` | the candidate at `selectedIndex`, an existing candidate view, or `null`; prepares the menu |
+| `getCandidateAt(index)` | the candidate at `index`, an existing candidate view, or `null`; prepares the menu |
 | `tags` | read-only array, freshly built |
 | `hasTag(tag)`, `addTag(tag)`, `removeTag(tag)` | reads and edits the live tag set |
 | `setPrompt(text)` | writes the segment's prompt |
 | `setStatus(name)` | `"void"`, `"guess"`, `"selected"`, `"confirmed"` |
 
-`selectedCandidate` is the candidate at `selectedIndex`, as a live candidate
-view with the segment's lease. It prepares the menu first, so it works on a
-segment no one has paged yet. It returns `null` when the segment has no menu, the
-index is past the last candidate, or the segment is void. Use it to read the
-choice each earlier segment made; `context.getSelectedCandidate()` still reads
-only the back segment.
+`selectedCandidate` is the candidate at `selectedIndex`, and `getCandidateAt()`
+reads any index, both as live candidate views with the segment's lease. They
+prepare the menu first, so they work on a segment no one has paged yet. They
+return `null` when the segment has no menu, the index is past the last
+candidate, or the segment is void. Use them to read the choice each earlier
+segment made; `context.getSelectedCandidate()` still reads only the back
+segment.
 
 Writes go to what rime is holding, so they take effect for the rest of the
 round. The view is a lease: valid during the call, and a later use throws.
@@ -483,11 +487,13 @@ composition or reach a segment's menu.
 | `back` | the last segment view, or `null` |
 | `empty` | boolean |
 | `currentStart`, `currentEnd` | JS string indices of the current range |
+| `hasFinishedComposition()` | boolean, rime's rule for a finished composition |
 
-`back` and `empty` are properties, not Lua-style methods. `segments` is the
-same array form as `context.segments`; the views are live and are valid for the
-call that produced the composition view. They are still the writable segment
-views described above; only the composition object itself is read-only.
+`back` and `empty` are properties; `hasFinishedComposition()` is a method, as
+in rime. `segments` is the same array form as `context.segments`; the views are
+live and are valid for the call that produced the composition view. They are
+still the writable segment views described above; only the composition object
+itself is read-only.
 `context.confirmedPos` remains the place to read the accepted prefix.
 
 There is no `spans()`: it is not part of core librime, and a component that
@@ -639,11 +645,14 @@ Methods that read:
 | `getPreedit()` | `{ text, caretPos, selStart, selEnd }` |
 | `getCandidatePreview()` | `{ textBeforeSelection, selectedText, textAfterSelection }` |
 | `getSelectedCandidate()` | a plain candidate object, or `null` |
-| `getCandidate(index)` | a live candidate view, or `null` |
-| `getConfirmedPosition()` | the same number as `confirmedPos` |
-| `isComposing()`, `hasMenu()`, `hasFinishedComposition()` | boolean |
+| `isComposing()`, `hasMenu()` | boolean |
 | `getOption(name)` | boolean |
 | `getProperty(name)` | string |
+
+The current segment's candidates are read through
+`context.segment.getCandidateAt(index)`; the finished-composition predicate is
+`context.composition.hasFinishedComposition()`. Both live on the view that owns
+the data, as they do in rime.
 
 `confirmedPos` is where the still-editable input begins: the end of the last
 segment whose `status` is `selected` or `confirmed`, or `0` when there is none.

@@ -76,3 +76,9 @@ set(plugin_name rime-js PARENT_SCOPE)
 set(plugin_objs $<TARGET_OBJECTS:rime-js-objs> PARENT_SCOPE)
 set(plugin_deps ${rime_library} rime-js-deps PARENT_SCOPE)
 set(plugin_modules "js" PARENT_SCOPE)
+
+# Type declarations for component authors. They are data, not a module, so the
+# plugin loader never sees them; `cmake --install` places them under the share
+# directory so a binary install or release package carries them.
+install(FILES contrib/rime.d.ts contrib/jsconfig.json
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/rime-js)

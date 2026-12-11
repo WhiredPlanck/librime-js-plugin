@@ -54,13 +54,63 @@ named exports.
 | [`doc/porting.md`](doc/porting.md) | how the Lua components were judged, the capabilities a new port can use, and what stays out |
 | [`doc/design.md`](doc/design.md) | why the API has this shape, what it rejects, and what that costs |
 | [`doc/contract-tests.md`](doc/contract-tests.md) | the tests that lock the surface and behaviour, plus the mutations that break them |
+| [`doc/naming.md`](doc/naming.md) | how names are chosen, the rime mapping, and the one-name-per-concept rule |
+| [`contrib/rime.d.ts`](contrib/rime.d.ts) | the `rime` module's types, for editors and `tsc --checkJs` |
+| [`contrib/jsconfig.json`](contrib/jsconfig.json) | a starting point for type-checking components under `<user data>/js/` |
 | [`doc/windows-abi.md`](doc/windows-abi.md) | which librime symbols a Windows plugin cannot link, and what this one does instead |
 | [`llms.txt`](llms.txt) | a compact index of these documents for LLM tools |
 | [`.opencode/skills/librime-js/SKILL.md`](.opencode/skills/librime-js/SKILL.md) | an OpenCode skill for writing or reviewing a component |
 
 Start with `doc/js-api.md`; read `doc/porting.md` before rewriting a Lua
 component, because the existing implementation may be working around a limit
-that is better left as one.
+that is better left as one. Read `doc/naming.md` before adding a name, and
+update `contrib/rime.d.ts` with it.
+
+## Types and IDE support
+
+[`contrib/rime.d.ts`](contrib/rime.d.ts) declares the `rime` module. It is read
+by the editor's JavaScript language service, so a component stays plain
+JavaScript. An installed plugin puts the declaration and a starter
+`jsconfig.json` under its data directory (`<prefix>/share/rime-js/` on Unix);
+from a checkout, copy them:
+
+```bash
+mkdir -p "<user data>/js/type"
+cp contrib/rime.d.ts "<user data>/js/type/rime.d.ts"
+cp contrib/jsconfig.json "<user data>/js/jsconfig.json"
+```
+
+Open `<user data>/js/` in an editor with the TypeScript language service.
+`checkJs` reports typos and provides completion; nothing is loaded at runtime.
+Annotate the factory and handler once to type their arguments:
+
+```js
+// <user data>/js/date_translator.js
+// @ts-check
+
+/** @param {import("rime").ComponentInfo} info */
+export function create({ engine, name }) {
+    const trigger =
+        engine.schema.config.getString(`${name}/trigger`) ?? "date";
+
+    /** @type {import("rime").TranslatorHandler} */
+    const handler = {
+        *translate(input, segment) {
+            if (input !== trigger) return;
+            yield {
+                text: new Date().toISOString().slice(0, 10),
+                start: segment.start,
+                end: segment.end,
+            };
+        },
+    };
+    return handler;
+}
+```
+
+`engine.context.` and `segment.` now complete, and a removed name such as
+`context.getCandidate` is reported. `// @ts-check` is optional when `checkJs`
+is on.
 
 ## Requirements
 
@@ -97,9 +147,10 @@ not export and how this plugin avoids it.
 ## Installing
 
 `cmake --install build` copies the plugin to `<libdir>/rime-plugins/`, the
-directory rime scans at startup. To update an installed copy, replace the file
-and restart the input method; scripts under `<user data>/js/` are read at deploy
-time and need no reinstall.
+directory rime scans at startup, and installs `rime.d.ts` with `jsconfig.json`
+under `<prefix>/share/rime-js/` on Unix. To update an installed copy, replace
+the file and restart the input method; scripts under `<user data>/js/` are read
+at deploy time and need no reinstall.
 
 The file name and the module name have to agree: `librime-js.so` provides the
 module `js`, and rime derives the module name from the file stem. An old
@@ -119,6 +170,10 @@ ctest --test-dir build -R rime-js
 They cover the runtime, the four component types against a real engine, and
 every shipped sample, including components ported from existing schemas. This
 keeps the documentation, the samples and the code in step.
+
+When Python 3 is available, ctest also registers `rime-js-api-coverage`, which
+compares `contrib/rime.d.ts` with the binding tables. A name that exists in only
+one of them fails the test; see [`doc/naming.md`](doc/naming.md).
 
 A build with external plugins also registers `rime-js-console-smoke`, which
 loads the built plugin through rime's C API console and commits a few results.
