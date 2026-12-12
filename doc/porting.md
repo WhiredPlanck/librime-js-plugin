@@ -98,9 +98,9 @@ the high end. The decision is therefore concrete: the radical table fits
 comfortably in JavaScript; the two dictionary filters do not, at least not with
 this structure.
 
-`SampleTest.SearchTableEn2CnCost` and `SampleTest.SearchTableCn2EnCost` run the
-measurement and skip unless `RIME_JS_EN2CN_PATH` and `RIME_JS_CN2EN_PATH` point
-at the real files.
+`SampleTest.SearchFilterPrototype` and the opt-in benchmark in
+[`benchmark.md`](benchmark.md) run the measurement; the benchmark also checks
+the result against a budget.
 
 This is consistent with the `LevelDb` decision in [`design.md`](design.md): the
 gap is a raw database, not a semantic one. A port can keep the table in

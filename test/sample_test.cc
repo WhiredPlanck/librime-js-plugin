@@ -14,7 +14,6 @@
 
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -77,75 +76,6 @@ protected:
             translation->Next();
         }
         return texts;
-    }
-
-    // A real en2cn/cn2en dictionary is "word<TAB>info". Flip the columns so
-    // the prototype's second-column key is the word, matching what the real
-    // filter looks up, and measure the table construction alone.
-    bool MeasureDictionary(const std::filesystem::path& source,
-                           const std::string& label) {
-        std::ifstream in(source, std::ios::binary);
-        if (!in)
-            return false;
-
-        const std::filesystem::path table = directory_ / (label + ".tsv");
-        std::ofstream out(table, std::ios::binary);
-        if (!out)
-            return false;
-
-        size_t rows = 0;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (line.empty() || line[0] == '#')
-                continue;
-            const size_t tab = line.find('\t');
-            if (tab == std::string::npos || tab == 0)
-                continue;
-            std::string word = line.substr(0, tab);
-            std::string info = line.substr(tab + 1);
-            if (!info.empty() && info.back() == '\r')
-                info.pop_back();
-            if (word.empty() || info.empty())
-                continue;
-            for (char& ch : info) {
-                if (ch == '\t')
-                    ch = ' ';
-            }
-            out << info << '\t' << word << '\n';
-            ++rows;
-        }
-        out.close();
-        if (rows == 0)
-            return false;
-
-        const auto size = std::filesystem::file_size(table);
-        engine_->schema()->config()->SetString("search_filter/table",
-                                               table.string());
-        const long before = RssBytes();
-        const auto started = std::chrono::steady_clock::now();
-        JsFilter filter(TicketFor("search_filter"), host_);
-        const auto elapsed =
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - started)
-                .count();
-        const long after = RssBytes();
-        const long peak = after > before ? after - before : 0;
-        host_->runtime()->GarbageCollect();
-        const long settled = RssBytes();
-        const long steady = settled > before ? settled - before : 0;
-        (void)filter;
-
-        std::cout << "[ " << label << " ] " << rows << " rows, "
-                  << size / (1024 * 1024) << " MiB table: " << elapsed
-                  << " ms, RSS +" << peak / (1024 * 1024) << " MiB, after GC +"
-                  << steady / (1024 * 1024) << " MiB\n";
-        RecordProperty(label + "_rows", static_cast<int>(rows));
-        RecordProperty(label + "_load_ms", static_cast<int>(elapsed));
-        RecordProperty(label + "_rss_peak_mib",
-                       static_cast<int>(peak / (1024 * 1024)));
-        RecordProperty(label + "_rss_steady_mib",
-                       static_cast<int>(steady / (1024 * 1024)));
-        return true;
     }
 };
 
@@ -308,20 +238,6 @@ TEST_F(SampleTest, SearchFilterPrototype) {
     CandidateList unchanged;
     EXPECT_EQ(Texts(filter.Apply(plain, &unchanged)),
               (std::vector<std::string>{"w12345", "其他"}));
-}
-
-TEST_F(SampleTest, SearchTableEn2CnCost) {
-    const char* source = std::getenv("RIME_JS_EN2CN_PATH");
-    if (source == nullptr)
-        GTEST_SKIP() << "set RIME_JS_EN2CN_PATH";
-    ASSERT_TRUE(MeasureDictionary(source, "en2cn"));
-}
-
-TEST_F(SampleTest, SearchTableCn2EnCost) {
-    const char* source = std::getenv("RIME_JS_CN2EN_PATH");
-    if (source == nullptr)
-        GTEST_SKIP() << "set RIME_JS_CN2EN_PATH";
-    ASSERT_TRUE(MeasureDictionary(source, "cn2en"));
 }
 
 TEST_F(SampleTest, EnSpacer) {

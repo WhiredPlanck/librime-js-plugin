@@ -53,6 +53,7 @@ named exports.
 | [`sample/`](sample/) | runnable components, and the schema patch that enables them |
 | [`doc/porting.md`](doc/porting.md) | how the Lua components were judged, the capabilities a new port can use, and what stays out |
 | [`doc/design.md`](doc/design.md) | why the API has this shape, what it rejects, and what that costs |
+| [`doc/benchmark.md`](doc/benchmark.md) | the performance and memory baseline, and how to run it |
 | [`doc/contract-tests.md`](doc/contract-tests.md) | the tests that lock the surface and behaviour, plus the mutations that break them |
 | [`doc/naming.md`](doc/naming.md) | how names are chosen, the rime mapping, and the one-name-per-concept rule |
 | [`contrib/rime.d.ts`](contrib/rime.d.ts) | the `rime` module's types, for editors and `tsc --checkJs` |
@@ -184,6 +185,21 @@ also registers `rime-js-fcitx5-smoke`. It starts a private fcitx5 session and
 checks that typing through the DBus input context commits a translation from
 the plugin; see
 [`doc/contract-tests.md`](doc/contract-tests.md#fcitx5-smoke).
+
+## Benchmarks
+
+Load time, steady-state latency and resident memory have an opt-in baseline:
+
+```bash
+cmake -B build -DRIME_JS_BUILD_BENCHMARKS=ON
+cmake --build build --target rime-js-benchmark
+python3 plugins/js-plugin/tools/run-benchmark.py \
+  --binary build/plugins/js-plugin/benchmark/rime-js-benchmark --check
+```
+
+The two dictionary cases need the real files; pass `--en2cn` and `--cn2en`, or
+set `RIME_JS_EN2CN_PATH` and `RIME_JS_CN2EN_PATH`. The budgets and the case list
+are in [`doc/benchmark.md`](doc/benchmark.md).
 
 ## What the runtime does not have
 

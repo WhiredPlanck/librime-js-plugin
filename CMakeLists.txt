@@ -3,6 +3,7 @@ project(rime-js)
 
 option(QJS_ENABLE_INSTALL "Enable quickjs-ng installation" OFF)
 option(QJS_BUILD_LIBC "Build std/os/bjson modules into libqjs" ON)
+option(RIME_JS_BUILD_BENCHMARKS "Build the performance and memory benchmark" OFF)
 
 # quickjs-ng's CMakeLists always creates the qjs/qjsc CLI and its test
 # executables and has no option to turn them off. EXCLUDE_FROM_ALL keeps the
@@ -70,6 +71,10 @@ if(BUILD_TEST)
   else()
     message(STATUS "Skipping rime-js tests: GTest::gtest_main not found")
   endif()
+endif()
+
+if(RIME_JS_BUILD_BENCHMARKS)
+  add_subdirectory(benchmark)
 endif()
 
 set(plugin_name rime-js PARENT_SCOPE)

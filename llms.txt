@@ -25,6 +25,7 @@ The authoritative component contract is `doc/js-api.md`. The samples under
 
 ## Optional
 
+- [Benchmark](doc/benchmark.md): the opt-in load, latency and RSS baseline, the case list, and how to check a change against its budgets.
 - [Type definitions](contrib/rime.d.ts): the `rime` module for editors and `tsc --checkJs`; [jsconfig](contrib/jsconfig.json) is a starting point.
 - [Repository README](README.md): build, install and test the plugin.
 - [OpenCode skill](.opencode/skills/librime-js/SKILL.md): a compact workflow for writing or reviewing a component.
