@@ -11,7 +11,7 @@ export function create({ engine }) {
     return {
         process(key) {
             const { context } = engine;
-            if (key.release || !context.hasMenu || (!first && !last)) {
+            if (key.release || !context.hasMenu() || (!first && !last)) {
                 return "noop";
             }
             const candidate = context.getSelectedCandidate();

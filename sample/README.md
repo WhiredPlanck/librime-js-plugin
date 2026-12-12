@@ -17,6 +17,8 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/en_spacer.js` | filter | reading the commit history |
 | `js/cn_en_spacer.js` | filter | spacing a mixed Chinese/ASCII candidate |
 | `js/v_filter.js` | filter | moving one-character candidates first |
+| `js/sort_by_pinyin.js` | filter | reordering by the reading in the comment |
+| `js/search_filter.js` | filter | a 40,000-row prefix table from a text file |
 | `js/uuid_translator.js` | translator | generating an identifier |
 | `js/corrector.js` | filter | a correction table keyed by the pinyin comment |
 | `js/reduce_english_filter.js` | filter | lowering a configurable word list |
@@ -35,6 +37,7 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/radicals.js` | filter | a tag, and a table from the user directory |
 | `js/number_conversion.js` | translator | many forms of one number, from a trigger |
 | `js/select_character.js` | processor | rewriting the composition from the selection |
+| `js/pairs.js` | processor | committing a closing symbol, and moving the system caret on macOS |
 | `js/key_binder.js` | processor | a schema binding conditioned on the input |
 | `js/confirmed_prefix.js` | processor | keeping a built sentence editable, and finding its accepted prefix |
 
@@ -67,6 +70,12 @@ Most samples need no configuration. The ones that do:
   `recognizer/patterns/number`, and tags the segment as it answers.
 - `select_character` reads `key_binder/select_first_character` and
   `key_binder/select_last_character`.
+- `search_filter` reads `search_filter/table`, a tab-separated
+  `text<TAB>code` file; the default is `<user data>/js/data/radical.tsv`. It is
+  the prototype that keeps its table in JavaScript instead of a host database:
+  `std.loadFile` reads it, and a `Map` plus a sorted key array searches it.
+- `pairs` moves the system caret only on macOS, through `os.exec`; elsewhere it
+  commits the pair and leaves the caret to the frontend.
 - `unicode_translator` takes its trigger from the second character of
   `recognizer/patterns/unicode`, so the schema can move it from `U` to another
   letter.

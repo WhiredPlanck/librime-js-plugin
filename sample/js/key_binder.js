@@ -119,7 +119,7 @@ export function create({ engine }) {
         // segment there is nothing to rebuild.
         if (highlighted !== null) {
             context.refreshNonConfirmedComposition();
-            if (highlighted > 0 && context.hasMenu) {
+            if (highlighted > 0 && context.hasMenu()) {
                 context.highlight(highlighted);
             }
         }

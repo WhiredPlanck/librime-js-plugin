@@ -210,7 +210,7 @@ TEST_F(SpecTest, HidesAMarkedWordAcrossRestarts) {
                 process(key) {
                     const { context } = engine;
                     if (key.repr !== "Control+d" || key.release ||
-                        !context.hasMenu) {
+                        !context.hasMenu()) {
                         return "noop";
                     }
                     const candidate = context.getSelectedCandidate();

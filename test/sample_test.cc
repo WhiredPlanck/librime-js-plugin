@@ -12,11 +12,20 @@
 #include <rime/service.h>
 #include <rime/translation.h>
 
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <regex>
 #include <sstream>
 #include <string>
+#include <vector>
+
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 
 #include "commit_history_text.h"
 #include "gear/js_filter.h"
@@ -36,6 +45,21 @@ namespace {
 
 const std::filesystem::path kSampleDir = RIME_JS_SAMPLE_DIR;
 
+// Resident set size, for the lookup-table prototype's cost report. Other
+// platforms run the functional part of the test without the number.
+long RssBytes() {
+#if defined(__linux__)
+    std::ifstream statm("/proc/self/statm");
+    long size = 0;
+    long resident = 0;
+    if (!(statm >> size >> resident))
+        return 0;
+    return resident * sysconf(_SC_PAGESIZE);
+#else
+    return 0;
+#endif
+}
+
 class SampleTest : public GearTest {
 protected:
     void SetUp() override {
@@ -53,6 +77,75 @@ protected:
             translation->Next();
         }
         return texts;
+    }
+
+    // A real en2cn/cn2en dictionary is "word<TAB>info". Flip the columns so
+    // the prototype's second-column key is the word, matching what the real
+    // filter looks up, and measure the table construction alone.
+    bool MeasureDictionary(const std::filesystem::path& source,
+                           const std::string& label) {
+        std::ifstream in(source, std::ios::binary);
+        if (!in)
+            return false;
+
+        const std::filesystem::path table = directory_ / (label + ".tsv");
+        std::ofstream out(table, std::ios::binary);
+        if (!out)
+            return false;
+
+        size_t rows = 0;
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#')
+                continue;
+            const size_t tab = line.find('\t');
+            if (tab == std::string::npos || tab == 0)
+                continue;
+            std::string word = line.substr(0, tab);
+            std::string info = line.substr(tab + 1);
+            if (!info.empty() && info.back() == '\r')
+                info.pop_back();
+            if (word.empty() || info.empty())
+                continue;
+            for (char& ch : info) {
+                if (ch == '\t')
+                    ch = ' ';
+            }
+            out << info << '\t' << word << '\n';
+            ++rows;
+        }
+        out.close();
+        if (rows == 0)
+            return false;
+
+        const auto size = std::filesystem::file_size(table);
+        engine_->schema()->config()->SetString("search_filter/table",
+                                               table.string());
+        const long before = RssBytes();
+        const auto started = std::chrono::steady_clock::now();
+        JsFilter filter(TicketFor("search_filter"), host_);
+        const auto elapsed =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - started)
+                .count();
+        const long after = RssBytes();
+        const long peak = after > before ? after - before : 0;
+        host_->runtime()->GarbageCollect();
+        const long settled = RssBytes();
+        const long steady = settled > before ? settled - before : 0;
+        (void)filter;
+
+        std::cout << "[ " << label << " ] " << rows << " rows, "
+                  << size / (1024 * 1024) << " MiB table: " << elapsed
+                  << " ms, RSS +" << peak / (1024 * 1024) << " MiB, after GC +"
+                  << steady / (1024 * 1024) << " MiB\n";
+        RecordProperty(label + "_rows", static_cast<int>(rows));
+        RecordProperty(label + "_load_ms", static_cast<int>(elapsed));
+        RecordProperty(label + "_rss_peak_mib",
+                       static_cast<int>(peak / (1024 * 1024)));
+        RecordProperty(label + "_rss_steady_mib",
+                       static_cast<int>(steady / (1024 * 1024)));
+        return true;
     }
 };
 
@@ -138,6 +231,97 @@ TEST_F(SampleTest, ReduceEnglishFilter) {
     EXPECT_EQ(result->Peek()->text(), "aid");
     ASSERT_TRUE(result->Next());
     EXPECT_EQ(result->Peek()->text(), "said");
+}
+
+TEST_F(SampleTest, SortByPinyin) {
+    JsFilter filter(TicketFor("sort_by_pinyin"), host_);
+    engine_->context()->set_input("nihao");
+
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("table", 0, 5, "你", "［ni］"));
+    source->Append(New<SimpleCandidate>("table", 0, 5, "尼", "［ni］"));
+    // The accented form comes from cn2en; it compares as the same reading.
+    source->Append(New<SimpleCandidate>("table", 0, 5, "你好", "〖nǐ hǎo〗"));
+    source->Append(
+        New<SimpleCandidate>("user_phrase", 0, 5, "拟好", "［ni hao］"));
+
+    CandidateList candidates;
+    EXPECT_EQ(Texts(filter.Apply(source, &candidates)),
+              (std::vector<std::string>{"你好", "你", "尼", "拟好"}));
+
+    // A one-letter code says too little to reorder.
+    engine_->context()->set_input("n");
+    auto short_source = New<FifoTranslation>();
+    short_source->Append(New<SimpleCandidate>("table", 0, 1, "你", "［ni］"));
+    short_source->Append(New<SimpleCandidate>("table", 0, 1, "尼", "［ni］"));
+    CandidateList short_candidates;
+    EXPECT_EQ(Texts(filter.Apply(short_source, &short_candidates)),
+              (std::vector<std::string>{"你", "尼"}));
+}
+
+TEST_F(SampleTest, SearchFilterPrototype) {
+    // The real radical table has about 40,000 rows. Generate the same size so
+    // the load time and RSS delta mean something for the LevelDb decision.
+    const std::filesystem::path table = directory_ / "radical.tsv";
+    {
+        std::ofstream out(table, std::ios::binary);
+        ASSERT_TRUE(out);
+        for (int i = 0; i < 40000; ++i) {
+            char word[16];
+            char code[16];
+            std::snprintf(word, sizeof(word), "w%05d", i);
+            std::snprintf(code, sizeof(code), "c%05d", i);
+            out << word << '\t' << code << '\n';
+        }
+    }
+    engine_->schema()->config()->SetString("search_filter/table",
+                                           table.string());
+
+    const long rss_before = RssBytes();
+    const auto started = std::chrono::steady_clock::now();
+    JsFilter filter(TicketFor("search_filter"), host_);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - started)
+                             .count();
+    const long rss_after = RssBytes();
+    const long delta = rss_after > rss_before ? rss_after - rss_before : 0;
+    std::cout << "[ search_filter ] 40000 rows: " << elapsed << " ms, RSS +"
+              << delta / (1024 * 1024) << " MiB\n";
+    RecordProperty("load_ms", static_cast<int>(elapsed));
+    RecordProperty("rss_delta_mib", static_cast<int>(delta / (1024 * 1024)));
+
+    engine_->context()->set_input("nihao`c12345");
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("table", 0, 12, "w12345"));
+    source->Append(New<SimpleCandidate>("table", 0, 12, "其他"));
+    source->Append(New<SimpleCandidate>("table", 0, 12, "w00000"));
+
+    CandidateList candidates;
+    EXPECT_EQ(Texts(filter.Apply(source, &candidates)),
+              (std::vector<std::string>{"w12345", "其他", "w00000"}));
+
+    // Without a conductor the table has nothing to say.
+    engine_->context()->set_input("nihao");
+    auto plain = New<FifoTranslation>();
+    plain->Append(New<SimpleCandidate>("table", 0, 5, "w12345"));
+    plain->Append(New<SimpleCandidate>("table", 0, 5, "其他"));
+    CandidateList unchanged;
+    EXPECT_EQ(Texts(filter.Apply(plain, &unchanged)),
+              (std::vector<std::string>{"w12345", "其他"}));
+}
+
+TEST_F(SampleTest, SearchTableEn2CnCost) {
+    const char* source = std::getenv("RIME_JS_EN2CN_PATH");
+    if (source == nullptr)
+        GTEST_SKIP() << "set RIME_JS_EN2CN_PATH";
+    ASSERT_TRUE(MeasureDictionary(source, "en2cn"));
+}
+
+TEST_F(SampleTest, SearchTableCn2EnCost) {
+    const char* source = std::getenv("RIME_JS_CN2EN_PATH");
+    if (source == nullptr)
+        GTEST_SKIP() << "set RIME_JS_CN2EN_PATH";
+    ASSERT_TRUE(MeasureDictionary(source, "cn2en"));
 }
 
 TEST_F(SampleTest, EnSpacer) {
@@ -231,7 +415,8 @@ TEST_F(SampleTest, DatetimeTranslator) {
         Texts(translator.Query("onl", Segment(0, 3)));
     ASSERT_EQ(lunar.size(), 3U);
     EXPECT_NE(lunar[0].find("年"), std::string::npos);
-    // The zodiac year carries both the stem and the branch: 6 bytes before "（".
+    // The zodiac year carries both the stem and the branch: 6 bytes before
+    // "（".
     const auto zodiac = lunar[1].find("（");
     ASSERT_NE(zodiac, std::string::npos) << lunar[1];
     EXPECT_EQ(zodiac, 6U) << lunar[1];

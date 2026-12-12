@@ -45,6 +45,68 @@ component, not per file — one file can register as several gears.
 Porting is closed at this point. What remains is not an unfinished backlog: each
 entry below has a reason that will not change by writing more JavaScript.
 
+## The rime-frost JavaScript set
+
+`HuangJian/rime-frost@hj/js` (commit `67409d5`) registers 20 components in
+`rime_frost.custom.yaml`: 4 processors, 10 filters and 7 translators, with
+`shortcut` in two roles. Unlike the Lua corpora, these were written for qjs, so
+the set checks the surface without a translation step.
+
+| Group | Components | Result |
+| --- | --- | --- |
+| Already ported here | `autocap_filter`, `calculator`, `date_translator`, `is_in_user_dict`, `long_word_filter`, `lunar_translator`, `number_translator`, `pin_cand_filter`, `reduce_english_filter`, `select_character`, `unicode_translator` | `sample/js/` and their tests |
+| Rewrite only | `charset_filter`, `help_menu`, `pairs`, `shortcut`, `slash`, `sort_by_pinyin` | `pairs` and `sort_by_pinyin` now ship; the other four need only a rewrite |
+| Lookup table | `cn2en_pinyin`, `en2cn`, `search.filter` | no host `LevelDb`; see the prototype below |
+| Not a component | `benchmark.filter`, `bundle.js` | diagnostic and build tooling |
+
+The rewrite-only group stays inside the surface. `pairs` and `shortcut` use
+`std`/`os` for a process and the platform; `slash` replaces
+`segment.candidateSize` with `getCandidateAt(i + 1)`; `help_menu` can show
+`rime.version` and `rime.distribution`, and qjs's memory line is cosmetic. The
+shape differences are mechanical: a qjs class with `constructor(env)` and
+`finalizer()` becomes `create({...})` and `dispose()`, `new Candidate(...)`
+becomes a plain object or `with({...})`, and a mutable candidate becomes
+`with()`. One difference is a trap: a qjs generator may `return iter` to pass
+the upstream remainder through, while here a generator must `yield*` it, or the
+rest of the menu is dropped. The corpus also uses an npm package
+(`lunar-typescript`) and qjs's bundled output; this loader has no bare
+`node_modules` resolution, so a port vendors or bundles the dependency. That is
+an authoring step, not a host capability.
+
+### The lookup-table prototype
+
+`sample/js/search_filter.js` loads a tab-separated `text<TAB>code` table with
+`std.loadFile`, keeps a `Map` for exact lookup and a sorted key array for prefix
+search, and moves matching candidates to the front. The prototype covers the
+table and the filter; the qjs component's select/input bookkeeping is not part
+of the cost measurement.
+`SampleTest.SearchFilterPrototype` generates a 40,000-row table, the size of
+rime-frost's radical table. On the development machine it loaded in **50 ms**
+and added **13 MiB** RSS, so the radical case is viable without a host database.
+
+The real dictionaries were measured with the same prototype by flipping their
+`word<TAB>info` columns so the word is the key; only `search_filter/table`
+changes. `en2cn` (57,611 rows, 3 MiB) loaded in **about 110–130 ms** and added
+**28 MiB** RSS; `cn2en_pinyin` (116,617 rows, 7 MiB) loaded in **about 240 ms**
+and added **80 MiB**. These are peak resident figures on the development
+machine, and an explicit garbage collection did not lower them.
+
+That is several times the qjs LevelDb figures (about 12 MiB and 16 MiB), because
+the prototype keeps every definition in memory. A packed blob with offsets, or
+a host read-only table, would reduce it; the simple `Map` plus sorted keys is
+the high end. The decision is therefore concrete: the radical table fits
+comfortably in JavaScript; the two dictionary filters do not, at least not with
+this structure.
+
+`SampleTest.SearchTableEn2CnCost` and `SampleTest.SearchTableCn2EnCost` run the
+measurement and skip unless `RIME_JS_EN2CN_PATH` and `RIME_JS_CN2EN_PATH` point
+at the real files.
+
+This is consistent with the `LevelDb` decision in [`design.md`](design.md): the
+gap is a raw database, not a semantic one. A port can keep the table in
+JavaScript, at a memory and startup cost; a host table would remove that cost
+and add the dictionary-layer ABI that the rejected list already describes.
+
 ## Shared capabilities
 
 This is the capability view of the ports. A new port can be checked against a

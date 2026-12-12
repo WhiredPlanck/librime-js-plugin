@@ -88,6 +88,43 @@ TEST_F(ProcessorTest, IgnoresOtherKeys) {
     EXPECT_EQ(engine_->context()->input(), "nihao");
 }
 
+TEST_F(ProcessorTest, PairsCommitTheClosingSymbol) {
+    JsProcessor processor(TicketFor("pairs"), host_);
+    Context* context = engine_->context();
+
+    auto add_segment = [&]() -> bool {
+        context->set_input("lh");
+        Segment segment(0, 2);
+        segment.status = Segment::kGuess;
+        segment.menu = New<Menu>();
+        auto source = New<FifoTranslation>();
+        source->Append(New<SimpleCandidate>("phrase", 0, 2, "（"));
+        source->Append(New<SimpleCandidate>("phrase", 0, 2, "a"));
+        segment.menu->AddTranslation(source);
+        segment.menu->Prepare(2);
+        return context->composition().AddSegment(segment) && context->HasMenu();
+    };
+
+    // Space selects the first candidate, whose closing partner is "）".
+    ASSERT_TRUE(add_segment());
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("space")), kAccepted);
+    EXPECT_EQ(context->commit_history().latest_text(), "（）");
+    EXPECT_TRUE(context->input().empty());
+
+    // A candidate without a partner is left to the next processor.
+    ASSERT_TRUE(add_segment());
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("2")), kNoop);
+    EXPECT_EQ(context->input(), "lh");
+
+    // A key that does not select a candidate does nothing either.
+    ASSERT_TRUE(add_segment());
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kNoop);
+
+    // No menu, no commit.
+    context->Clear();
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("space")), kNoop);
+}
+
 TEST_F(ProcessorTest, DropsTheSelectedWordForTheFilter) {
     JsProcessor processor(TicketFor("cold_word_drop"), host_);
     Select("a", "我");
