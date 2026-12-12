@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -137,6 +138,44 @@ an<Translation> MakeSource(size_t count, const std::string& comment) {
     return source;
 }
 
+std::string Utf8(char32_t code) {
+    std::string text;
+    if (code < 0x80) {
+        text += static_cast<char>(code);
+    } else if (code < 0x800) {
+        text += static_cast<char>(0xC0 | (code >> 6));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    } else {
+        text += static_cast<char>(0xE0 | (code >> 12));
+        text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    }
+    return text;
+}
+
+// The aux filter reads its table from the user data directory on the first
+// lookup. The shape is what matters for memory, so the benchmark writes 40,502
+// rows rather than shipping the rime-frost file.
+bool WriteAuxTable(const std::filesystem::path& dir,
+                   size_t rows,
+                   std::string* first) {
+    const auto file = dir / "lua" / "aux_code" / "moqi_aux_code.txt";
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    std::ofstream output(file, std::ios::binary | std::ios::trunc);
+    if (!output) {
+        return false;
+    }
+    for (size_t i = 0; i < rows; ++i) {
+        const std::string text = Utf8(0x4E00 + i);
+        if (i == 0) {
+            *first = text;
+        }
+        output << text << "=n" << i << "\n";
+    }
+    return static_cast<bool>(output);
+}
+
 void Drain(const an<Translation>& translation) {
     while (translation && !translation->exhausted()) {
         translation->Peek();
@@ -192,6 +231,41 @@ Result RunFilterSortByPinyin(Bench& bench, int repeat) {
     return result;
 }
 
+Result RunFilterAux(Bench& bench, int repeat) {
+    Result result;
+    result.name = "filter/aux_lookup";
+    result.repeat = repeat;
+
+    std::string first;
+    if (!WriteAuxTable(bench.dir, 40502, &first)) {
+        std::cerr << "cannot write the aux table\n";
+        return result;
+    }
+
+    const double before = RssMiB();
+    const auto load_started = std::chrono::steady_clock::now();
+    JsFilter filter(bench.TicketFor("aux_lookup_filter"), bench.host);
+    bench.engine->context()->set_input("`n");
+    auto first_source = New<FifoTranslation>();
+    first_source->Append(New<SimpleCandidate>("bench", 0, 2, first));
+    CandidateList first_candidates;
+    Drain(filter.Apply(first_source, &first_candidates));
+    result.load_ms = SinceMs(load_started);
+    result.rss_total_mib = RssMiB();
+    result.rss_delta_mib = std::max(0.0, result.rss_total_mib - before);
+
+    const auto started = std::chrono::steady_clock::now();
+    for (int i = 0; i < repeat; ++i) {
+        bench.engine->context()->set_input("`n");
+        auto source = New<FifoTranslation>();
+        source->Append(New<SimpleCandidate>("bench", 0, 2, first));
+        CandidateList candidates;
+        Drain(filter.Apply(source, &candidates));
+    }
+    result.op_us = SinceUs(started) / repeat;
+    return result;
+}
+
 Result RunTranslatorDate(Bench& bench, int repeat) {
     Result result;
     result.name = "translator/date";
@@ -228,7 +302,7 @@ void PrintJson(const Result& result) {
 int Usage() {
     std::cerr << "usage: rime-js-benchmark --case NAME [--repeat N]\n"
               << "cases: runtime, load/sort_by_pinyin, filter/sort_by_pinyin,\n"
-              << "       translator/date\n";
+              << "       filter/aux_lookup, translator/date\n";
     return 2;
 }
 
@@ -276,6 +350,8 @@ int main(int argc, char** argv) {
             result = rime::js::RunLoadSortByPinyin(bench);
         } else if (case_name == "filter/sort_by_pinyin") {
             result = rime::js::RunFilterSortByPinyin(bench, repeat);
+        } else if (case_name == "filter/aux_lookup") {
+            result = rime::js::RunFilterAux(bench, repeat);
         } else if (case_name == "translator/date") {
             result = rime::js::RunTranslatorDate(bench, repeat);
         } else {

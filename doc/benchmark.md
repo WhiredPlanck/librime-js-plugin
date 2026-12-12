@@ -45,6 +45,7 @@ hand with `--case NAME` and `--repeat N`.
 | `runtime` | total RSS of rime plus the JavaScript host, before any component |
 | `load/sort_by_pinyin` | module load and handler setup for a small filter |
 | `filter/sort_by_pinyin` | one filter call over 100 candidates |
+| `filter/aux_lookup` | load a 40,502-row aux table and run one lookup |
 | `translator/date` | one date translator query |
 
 Each case reports `load_ms`, `op_us` and the RSS delta.
@@ -68,9 +69,11 @@ numbers depend on the machine.
 
 The filter and translator cases cover the two common shapes: a filter that
 reads and rewrites a whole menu, and a translator that answers one query. The
-runtime case gives the floor both are compared with. The budgets catch a
-component that loads far more than it needs or slows the menu by a large
-factor.
+runtime case gives the floor both are compared with. The aux case guards the
+static-table representation: its RSS budget is a few megabytes, so a `Map` of
+40,000 code arrays fails even though the source file is only ~298 KiB. The
+budgets catch a component that loads far more than it needs or slows the menu
+by a large factor.
 
 ## Mobile ceiling
 

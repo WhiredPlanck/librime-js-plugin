@@ -1,5 +1,5 @@
 {
-  "note": "Reference values from a Linux RelWithDebInfo build. Budgets are regression guards, not targets; re-baseline deliberately when a change accepts a new cost. table_mib is the deployed file size; the table cases read it through a read-only mapping, so rss_delta_mib stays small.",
+  "note": "Reference values from a Linux RelWithDebInfo build. Budgets are regression guards, not targets; re-baseline deliberately when a change accepts a new cost. rss_delta_mib is the resident cost of the case after its first call; filter/aux_lookup guards the typed-array index against a Map regression.",
   "cases": {
     "runtime": {
       "rss_total_mib": 11.96,
@@ -23,6 +23,16 @@
         "load_ms": 20,
         "rss_delta_mib": 8,
         "op_us": 1500
+      }
+    },
+    "filter/aux_lookup": {
+      "load_ms": 51.15,
+      "rss_delta_mib": 2.63,
+      "op_us": 10.3,
+      "budget": {
+        "load_ms": 120,
+        "rss_delta_mib": 6,
+        "op_us": 100
       }
     },
     "translator/date": {

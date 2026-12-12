@@ -61,8 +61,10 @@ Static data never goes into the user dictionary. It would be copied per user,
 written on first run, included in backup and sync, and mixed with learned
 words. The rime-frost auxiliary-code table is the reference: 40,502
 `char=code` rows, shipped with the schema, identical for every user, and never
-written at runtime. The sample reads it lazily as text into a JavaScript `Map`;
-it is small enough that this costs a few megabytes, not a deployment format.
+written at runtime. The sample reads it lazily and sorts it into a code-point
+index: two typed arrays plus one packed string. That keeps the loaded table at
+about 2 MB resident, peaking near 6 MB while it is built, instead of the ~15 MB
+a `Map` of code arrays costs. It still needs no host API.
 
 `store` is not a large-table mechanism. It reads the whole file into a C++ map
 and `entries()` copies the map back to JavaScript, so using it for a dictionary
@@ -78,8 +80,10 @@ with no stable ABI and no use outside learning.
 On mobile the distinction matters. A large static table belongs in the schema
 as a dictionary or reverse table, which rime keeps file-backed and read-only.
 A JavaScript `Map`, or a text file copied in with `std.loadFile`, lives on the
-JavaScript heap and cannot be reclaimed; that is acceptable for a table
-measured in hundreds of kilobytes, not for one measured in megabytes.
+JavaScript heap and cannot be reclaimed. A 298 KiB text file is not 298 KiB of
+heap: a `Map` of 40,000 entries costs about 15 MB, while the typed-array index
+keeps it near 2 MB. The file size alone does not decide the representation; a
+table measured in megabytes still belongs in the schema, not in a script.
 
 ## Naming
 

@@ -181,7 +181,7 @@ TEST_F(SampleTest, SortByPinyin) {
 
 TEST_F(SampleTest, AuxLookupFilter) {
     ASSERT_TRUE(WriteSampleText("lua/aux_code/moqi_aux_code.txt",
-                                "嫉=nu\n妒=nh\n极=mj\n季=hz\n"));
+                                "嫉=nu\r\n嫉=nv\r\n妒=nh\r\n极=mj\r\n季=hz\r\n"));
 
     JsFilter filter(TicketFor("aux_lookup_filter"), host_);
 
@@ -200,6 +200,14 @@ TEST_F(SampleTest, AuxLookupFilter) {
     two->Append(New<SimpleCandidate>("table", 0, 4, "极度"));
     CandidateList two_candidates;
     EXPECT_EQ(Texts(filter.Apply(two, &two_candidates)),
+              (std::vector<std::string>{"嫉妒"}));
+
+    engine_->context()->set_input("jidu`nv");
+    auto three = New<FifoTranslation>();
+    three->Append(New<SimpleCandidate>("table", 0, 4, "嫉妒"));
+    three->Append(New<SimpleCandidate>("table", 0, 4, "极度"));
+    CandidateList three_candidates;
+    EXPECT_EQ(Texts(filter.Apply(three, &three_candidates)),
               (std::vector<std::string>{"嫉妒"}));
 
     engine_->context()->set_input("jidu");

@@ -90,10 +90,12 @@ The original aux filter reads `lua/aux_code/moqi_aux_code.txt`: 40,502
 matches when one of its characters has a code starting with the typed aux; a
 two-letter aux may also match a subsequence across characters.
 `sample/js/aux_lookup_filter.js` ports the filter and reads the same text file
-lazily with `std.loadFile`, so a normal composition never loads it. The
-original's `char_processor` and its select-time input cleanup are not ported, so
-the sample covers phrases and sentences, while `table_translator@frost_aux`
-keeps the single-character path.
+lazily with `std.loadFile`, so a normal composition never loads it. On load it
+builds a sorted code-point index in typed arrays plus one packed string, which
+keeps the 40,502-row table near 2 MB resident rather than the ~15 MB a `Map` of
+code arrays needs. The original's `char_processor` and its select-time input
+cleanup are not ported, so the sample covers phrases and sentences, while
+`table_translator@frost_aux` keeps the single-character path.
 
 The older `search.lua` uses rime's `Memory` and `ReverseLookup`; that path is
 `dictionary()` and `reverse()`.

@@ -5,7 +5,9 @@
 //
 // The original loads `lua/aux_code/moqi_aux_code.txt` (40,502 `char=code` rows,
 // about 298 KiB) into a Lua table. This port reads the same text lazily on the
-// first auxiliary lookup, so a normal composition never loads it.
+// first auxiliary lookup, then keeps a sorted code-point index in typed arrays
+// plus one packed string, so a normal composition never loads it and the
+// loaded table stays small on the JavaScript heap.
 //
 // The original also registers a `char_processor` for the character-by-character
 // mode and strips the trigger when a candidate is selected; this sample ports
@@ -19,41 +21,104 @@
 import * as std from "std";
 import { sharedDataDir, userDataDir } from "rime";
 
+const SEPARATOR = "\u0000";
+const EMPTY_TABLE = {
+    keys: new Int32Array(0),
+    offsets: new Uint32Array(1),
+    values: "",
+};
+
 function splitChars(text) {
     return Array.from(text);
 }
 
 function readCodes(file) {
-    const codes = new Map();
     const text =
         std.loadFile(userDataDir + file) ?? std.loadFile(sharedDataDir + file);
-    if (text === null) return codes;
-    for (const line of text.split("\n")) {
-        const at = line.indexOf("=");
-        if (at <= 0) continue;
-        const char = line.slice(0, at);
-        const code = line.slice(at + 1);
-        if (!code) continue;
-        const existing = codes.get(char);
-        if (existing === undefined) codes.set(char, [code]);
-        else existing.push(code);
+    if (text === null) return EMPTY_TABLE;
+
+    const keys = [];
+    const codes = [];
+    let start = 0;
+    while (start < text.length) {
+        let end = text.indexOf("\n", start);
+        if (end < 0) end = text.length;
+        let stop = end;
+        if (stop > start && text.charCodeAt(stop - 1) === 13) stop -= 1;
+        const at = text.indexOf("=", start);
+        if (at > start && at < stop) {
+            const code = text.slice(at + 1, stop);
+            if (code) {
+                keys.push(text.codePointAt(start));
+                codes.push(code);
+            }
+        }
+        start = end + 1;
+    }
+
+    const order = [];
+    for (let i = 0; i < keys.length; ++i) order.push(i);
+    order.sort((a, b) => keys[a] - keys[b]);
+
+    const sorted = new Int32Array(order.length);
+    const offsets = new Uint32Array(order.length + 1);
+    let values = "";
+    for (let i = 0; i < order.length; ++i) {
+        const index = order[i];
+        sorted[i] = keys[index];
+        offsets[i] = values.length;
+        values += codes[index] + SEPARATOR;
+    }
+    offsets[order.length] = values.length;
+    return { keys: sorted, offsets, values };
+}
+
+function lowerBound(keys, key) {
+    let lo = 0;
+    let hi = keys.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (keys[mid] < key) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+function codesOf(table, char) {
+    const key = char.codePointAt(0);
+    let index = lowerBound(table.keys, key);
+    if (index === table.keys.length || table.keys[index] !== key) return "";
+    let codes = table.values.slice(
+        table.offsets[index],
+        table.offsets[index + 1] - 1,
+    );
+    let next = index + 1;
+    while (next < table.keys.length && table.keys[next] === key) {
+        codes +=
+            SEPARATOR +
+            table.values.slice(table.offsets[next], table.offsets[next + 1] - 1);
+        next += 1;
     }
     return codes;
 }
 
-function codesOf(codes, char) {
-    return codes.get(char) ?? [];
-}
-
-function charMatches(characterCodes, aux) {
-    return characterCodes.some((code) => code.startsWith(aux));
+function charMatches(codes, aux) {
+    let start = 0;
+    while (start <= codes.length) {
+        const end = codes.indexOf(SEPARATOR, start);
+        const stop = end < 0 ? codes.length : end;
+        if (codes.startsWith(aux, start)) return true;
+        if (end < 0) return false;
+        start = end + 1;
+    }
+    return false;
 }
 
 function matchesSubsequence(sequences, aux) {
     let at = 0;
-    for (const characterCodes of sequences) {
+    for (const codes of sequences) {
         if (at >= aux.length) return true;
-        if (characterCodes.some((code) => code.startsWith(aux[at]))) at += 1;
+        if (charMatches(codes, aux[at])) at += 1;
     }
     return at >= aux.length;
 }
