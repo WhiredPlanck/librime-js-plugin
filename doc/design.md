@@ -154,7 +154,25 @@ semantics, not because a script cannot be trusted with files.
 
 ## Choosing what to expose
 
-Exposure is decided in order; the first failing question decides the answer.
+The boundary follows capability ownership, not a minimal surface. Rime owns the
+facts that exist only in the engine: the composition and its segments, candidate
+identity and learning, the config tree, dictionaries and the user database, key
+syntax, spelling algebra, native gears, the component store and syllable spans.
+Those are exposed as JavaScript values, live views with a lease, generators or
+plain objects, never as the C++ types behind them.
+
+JavaScript owns work that is a pure function of those values or of the script's
+own data: ordering and suppression, text and comment rewriting, date and lunar
+arithmetic, random identifiers, number conversion, expression parsing, table
+indexing and per-component state. That work stays in the script; a host function
+for it would duplicate the language and broaden the lifetime contract.
+
+When the two overlap, the host supplies the data and the identity, and the
+script decides. `candidate.with()` is the model: rime keeps the candidate's
+identity, while the script supplies the new text, comment or preedit.
+
+Exposure is then decided in order; the first failing question decides the
+answer.
 
 | # | Question | If no |
 | --- | --- | --- |
