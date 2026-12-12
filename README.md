@@ -120,6 +120,8 @@ is on.
   baseline is the merged build at 1.18.0; external plugins have the capability
   limits listed in `doc/windows-abi.md`.
 - quickjs-ng, bundled as a submodule and linked statically into the plugin
+- ECMAScript 2026 as the language baseline; a component must not rely on a
+  feature standardized later, even when the bundled engine implements it
 - CMake 3.25 or newer, which is what librime itself requires; the plugin's own
   `cmake_minimum_required` is lower because it is only ever a subdirectory
 
@@ -203,7 +205,8 @@ The budgets and the case list are in
 ## What the runtime does not have
 
 The embedded engine has no `Intl`, no `Temporal` and no `structuredClone`, and
-the host provides no timer. `Intl` and `Temporal` are being ported upstream, so
-scripts will gain them without change. `console` writes to rime's log;
-`Symbol.dispose` and `using` work inside a script. See
+the host provides no timer. `Intl` (ECMA-402) and `Temporal` (ES2026) are in the
+target runtime but not in this quickjs-ng build; feature-detect or use `Date`.
+`console` writes to rime's log; `dispose()` and `Symbol.dispose` are both in
+the ES2026 baseline, and `using` works inside a script. See
 [`doc/js-api.md`](doc/js-api.md#runtime) for what to use instead.

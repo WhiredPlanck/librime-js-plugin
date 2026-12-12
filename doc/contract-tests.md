@@ -174,7 +174,7 @@ this is where adding a name gets reviewed.
 
 | ID | Assertion |
 | --- | --- |
-| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Composition`, `Subscription`, `Dictionary`, `Reverse`, `Store`, `UserDictionary`, `Projection`, `Processor`, `Translator`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir`, `userId`, `syncDir`, `distribution`, `time`, `dictionary`, `reverse`, `reverseFile`, `store`, `userDictionary`, `projection` |
+| SL-01 | `rime` exports exactly `Context`, `Config`, `Schema`, `Engine`, `Candidate`, `Segment`, `Composition`, `Subscription`, `Dictionary`, `Reverse`, `Store`, `UserDictionary`, `Projection`, `Processor`, `Translator`, `apiVersion`, `version`, `parseKey`, `parseSequence`, `userDataDir`, `sharedDataDir`, `userId`, `syncDir`, `distribution`, `dictionary`, `reverse`, `reverseFile`, `store`, `userDictionary`, `projection` |
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
 | SL-03 | `Engine` has none of `activeEngine`, `compose`, `create` |
 | SL-04 | `Context` has none of `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `getConfirmedPosition`, `getCandidate`, `hasFinishedComposition`, `confirmPreviousSelection`, any notifier accessor, or `connection` |

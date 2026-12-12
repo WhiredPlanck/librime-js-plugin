@@ -2,8 +2,6 @@
 
 #include <rime/service.h>
 
-#include <chrono>
-
 #include "bindings/input_spec.h"
 #include "bindings/composition_view.h"
 #include "bindings/dictionary.h"
@@ -113,16 +111,6 @@ bool ExportParseFunctions(JSContext* ctx, JSModuleDef* module) {
            ExportValue(ctx, module, "parseSequence", parse_sequence);
 }
 
-JSValue Now(JSContext* ctx,
-            JSValueConst /*this_value*/,
-            int /*argc*/,
-            JSValueConst* /*argv*/) noexcept {
-    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                         std::chrono::system_clock::now().time_since_epoch())
-                         .count();
-    return JS_NewFloat64(ctx, static_cast<double>(now));
-}
-
 bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
     const Deployer& deployer = Service::instance().deployer();
     JSValue distribution = JS_NewObject(ctx);
@@ -143,7 +131,6 @@ bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
         JS_FreeValue(ctx, distribution);
         return false;
     }
-    JSValue time = JS_NewCFunction2(ctx, Now, "time", 0, JS_CFUNC_generic, 0);
     return ExportValue(ctx, module, "apiVersion", JS_NewInt32(ctx, 1)) &&
            ExportString(ctx, module, "version", RIME_VERSION) &&
            ExportString(ctx, module, "userDataDir",
@@ -153,8 +140,7 @@ bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
            ExportString(ctx, module, "userId", deployer.user_id) &&
            ExportString(ctx, module, "syncDir",
                         (deployer.sync_dir / deployer.user_id).string()) &&
-           ExportValue(ctx, module, "distribution", distribution) &&
-           ExportValue(ctx, module, "time", time);
+           ExportValue(ctx, module, "distribution", distribution);
 }
 
 // One row per exported class: the name a script sees, the key it has in the
@@ -281,8 +267,8 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     }
     for (const char* name :
          {"apiVersion", "version", "userDataDir", "sharedDataDir", "userId",
-          "syncDir", "distribution", "time", "parseKey", "parseSequence",
-          "reverse", "reverseFile", "store", "dictionary", "userDictionary",
+          "syncDir", "distribution", "parseKey", "parseSequence", "reverse",
+          "reverseFile", "store", "dictionary", "userDictionary",
           "projection"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);

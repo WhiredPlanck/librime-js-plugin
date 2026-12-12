@@ -78,7 +78,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             Subscription, Dictionary, Reverse, Store, UserDictionary, Projection,
             apiVersion,
             version, userDataDir, sharedDataDir, userId, syncDir, distribution,
-            time, reverse, reverseFile, store, dictionary, userDictionary,
+            reverse, reverseFile, store, dictionary, userDictionary,
             projection,
         } from "rime";
 
@@ -118,7 +118,6 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(typeof syncDir === "string", "sync dir");
             check(typeof distribution === "object", "distribution");
             check(typeof distribution.name === "string", "distribution name");
-            check(typeof time() === "number", "clock");
             check(typeof Candidate === "function", "candidate type");
             check(typeof Segment === "function", "segment type");
             check(typeof Subscription === "function", "subscription type");
@@ -853,7 +852,7 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
             "Store", "Processor", "Translator", "Subscription",
             "UserDictionary", "apiVersion", "dictionary", "distribution",
             "parseKey", "parseSequence", "projection", "reverse",
-            "reverseFile", "sharedDataDir", "store", "syncDir", "time",
+            "reverseFile", "sharedDataDir", "store", "syncDir",
             "userDataDir", "userDictionary", "userId", "version",
         ];
 

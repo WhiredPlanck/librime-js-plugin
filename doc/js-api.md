@@ -18,28 +18,33 @@ import * as std from "std";
 
 `console` is always available; see "Logging".
 
-The engine is small on purpose. These features are absent:
+The engine is small on purpose. The baseline is ECMAScript 2026, but the
+bundled quickjs-ng build does not yet provide every ES2026 API. These are
+absent:
 
 | Feature | What to do instead |
 | --- | --- |
 | `Intl` | No locale-aware formatting. Use `Date` and your own helpers. |
-| `Temporal` | Not available yet; `Date` is the only date type. |
+| `Temporal` | Not available in this build; `Date` is the only date type. |
 | `structuredClone` | Deep-copy with `JSON.parse(JSON.stringify(value))`. |
 | `AbortController` | Cancellation is not observable from a script. |
 
-`Intl` and `Temporal` are being ported upstream
-([quickjs-ng#1150](https://github.com/quickjs-ng/quickjs/issues/1150)), so a
-script may gain them without change. Until then, a date string such as
-`2026年12月7日` comes from code like
-[sample/js/utils/date.js](../sample/js/utils/date.js).
+`Intl` is ECMA-402 and `Temporal` is part of ECMAScript 2026; both are in the
+target runtime, but this quickjs-ng build does not yet implement them, so a
+component that uses them must feature-detect and fall back to `Date`.
+`structuredClone` and `AbortController` are host APIs, not ECMAScript. A date
+string such as `2026年12月7日` comes from code like
+[sample/js/utils/date.js](../sample/js/utils/date.js) until `Temporal` is
+available.
 
-The language supports modules, classes, generators, `async` functions,
-`Promise`, `WeakRef` and `FinalizationRegistry`. Explicit resource management
-works in your own code: `Symbol.dispose`, `DisposableStack` and the `using`
-declaration. The host, however, never drains the engine's job queue and never
-awaits a handler result. A `Promise` returned from a handler is not resolved,
-`async` handlers do not work, and `await using` is useless. Write handlers as
-synchronous functions or generators.
+The language baseline is ECMAScript 2026. Features standardized after it are
+not part of the contract, even when the bundled engine has them. Within the
+baseline the plugin uses modules, classes, generators, `Promise`, `WeakRef`,
+`FinalizationRegistry`, and explicit resource management (`Symbol.dispose`,
+`DisposableStack`, `using`). The host, however, never drains the engine's job
+queue and never awaits a handler result, so write handlers as synchronous
+functions or generators: a `Promise` returned from a handler is not resolved
+and `async` handlers do not work.
 
 ## Loading a component
 
@@ -138,8 +143,10 @@ export function create() {
 ```
 
 Both are accepted. If a component defines both, `dispose()` is the one that
-runs, once. Inside a handler you can use `using` for your own resources; the
-host only calls this one teardown method when it drops the component.
+runs, once. `dispose()`, `[Symbol.dispose]`, `using` and `DisposableStack` are
+all in the ES2026 baseline. The host calls this one teardown method when it
+drops the component; use `using` or `try`/`finally` for a resource that must be
+released earlier.
 
 `[Symbol.asyncDispose]` is not used, and neither is an `async` teardown: the
 host never awaits, so only the part before the first `await` would run.
@@ -536,7 +543,6 @@ from a script, because the host owns every instance. The module also exports
 | `userDataDir`, `sharedDataDir` | string | the directories rime is using |
 | `userId`, `syncDir` | string | the user id and sync directory rime is using |
 | `distribution` | `{ name, codeName, version }` | the running distribution |
-| `time()` | number | milliseconds since the epoch |
 | `parseKey(text)` | `KeyInfo` or `null` | parses a key name the way rime does |
 | `parseSequence(text)` | `KeyInfo[]` or `null` | parses a key sequence the way rime does |
 | `reverse(name)` | `Reverse` | opens a reverse lookup dictionary |
@@ -545,6 +551,8 @@ from a script, because the host owns every instance. The module also exports
 | `dictionary(name)` / `dictionary(engine, { namespace })` | `Dictionary` | opens a compiled static dictionary |
 | `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | opens the user dictionary for learning and lookup |
 | `projection(rules)` | `Projection` | compiles a list of spelling-algebra rules |
+
+For wall-clock milliseconds, use `Date.now()`; the module does not wrap it.
 
 `parseKey` is what a component uses to compare an incoming key against a key
 written in a schema, such as a `key_binder` `accept`. Rime owns the key names,

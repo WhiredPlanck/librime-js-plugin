@@ -11,7 +11,7 @@ The authoritative component contract is `doc/js-api.md`. The samples under
 
 ## Reference
 
-- [JavaScript component API](doc/js-api.md): loading, handlers, candidates, the `rime` module (`dictionary`, `reverse`, `userDictionary`, `projection`, `store`, `time`), `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
+- [JavaScript component API](doc/js-api.md): loading, handlers, candidates, the `rime` module (`dictionary`, `reverse`, `userDictionary`, `projection`, `store`), `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
 - [Sample components](sample/README.md): what each sample demonstrates, the settings it reads, and a schema patch that enables all of them.
 - [Sample source](sample/js/): translators, filters, processors and segmentors, including ports of real schema components.
 

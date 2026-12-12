@@ -470,9 +470,6 @@ declare module "rime" {
     readonly version: string;
   };
 
-  /** Milliseconds since the epoch. */
-  export function time(): number;
-
   /** rime: `KeyEvent::Parse()`. `null` when rime rejects the name. */
   export function parseKey(text: string): KeyInfo | null;
   /** rime: `KeySequence::Parse()`, the syntax of `send_sequence`. */
