@@ -1,11 +1,11 @@
-// Port of rime-frost's sort_by_pinyin: the comment carries the reading, so a
+// Port of the qjs set's sort_by_pinyin: the comment carries the reading, so a
 // candidate whose reading matches the typed code better can be moved ahead of
 // its neighbours. Only the first hundred candidates are touched, and only the
 // ones that carry a reading; everything else keeps its place.
 //
-// The reading is the bracketed part of the comment. cn2en writes
-// "〖nǐ hǎo〗" and rime-frost writes "［ni hao］"; the accents are removed so
-// both compare the same way.
+// The reading is the bracketed part of the comment. A comment may carry
+// "〖nǐ hǎo〗" or rime-frost's "［ni hao］"; the accents are removed so both
+// compare the same way.
 
 const ACCENTS = "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü";
 const PLAIN = "aaaaeeeeiiiioooouuuuvvvvv";

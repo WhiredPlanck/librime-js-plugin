@@ -12,19 +12,14 @@
 #include <rime/service.h>
 #include <rime/translation.h>
 
-#include <chrono>
-#include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
-#if defined(__linux__)
-#include <unistd.h>
-#endif
+#include <filesystem>
+#include <fstream>
 
 #include "commit_history_text.h"
 #include "gear/js_filter.h"
@@ -44,21 +39,6 @@ namespace {
 
 const std::filesystem::path kSampleDir = RIME_JS_SAMPLE_DIR;
 
-// Resident set size, for the lookup-table prototype's cost report. Other
-// platforms run the functional part of the test without the number.
-long RssBytes() {
-#if defined(__linux__)
-    std::ifstream statm("/proc/self/statm");
-    long size = 0;
-    long resident = 0;
-    if (!(statm >> size >> resident))
-        return 0;
-    return resident * sysconf(_SC_PAGESIZE);
-#else
-    return 0;
-#endif
-}
-
 class SampleTest : public GearTest {
 protected:
     void SetUp() override {
@@ -76,6 +56,16 @@ protected:
             translation->Next();
         }
         return texts;
+    }
+
+    bool WriteSampleText(const std::string& relative, const std::string& text) {
+        const auto file = std::filesystem::path(
+                              Service::instance().deployer().shared_data_dir) /
+                          relative;
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream output(file, std::ios::binary | std::ios::trunc);
+        output << text;
+        return static_cast<bool>(output);
     }
 };
 
@@ -170,7 +160,7 @@ TEST_F(SampleTest, SortByPinyin) {
     auto source = New<FifoTranslation>();
     source->Append(New<SimpleCandidate>("table", 0, 5, "你", "［ni］"));
     source->Append(New<SimpleCandidate>("table", 0, 5, "尼", "［ni］"));
-    // The accented form comes from cn2en; it compares as the same reading.
+    // The accented form compares as the same reading.
     source->Append(New<SimpleCandidate>("table", 0, 5, "你好", "〖nǐ hǎo〗"));
     source->Append(
         New<SimpleCandidate>("user_phrase", 0, 5, "拟好", "［ni hao］"));
@@ -189,55 +179,36 @@ TEST_F(SampleTest, SortByPinyin) {
               (std::vector<std::string>{"你", "尼"}));
 }
 
-TEST_F(SampleTest, SearchFilterPrototype) {
-    // The real radical table has about 40,000 rows. Generate the same size so
-    // the load time and RSS delta mean something for the LevelDb decision.
-    const std::filesystem::path table = directory_ / "radical.tsv";
-    {
-        std::ofstream out(table, std::ios::binary);
-        ASSERT_TRUE(out);
-        for (int i = 0; i < 40000; ++i) {
-            char word[16];
-            char code[16];
-            std::snprintf(word, sizeof(word), "w%05d", i);
-            std::snprintf(code, sizeof(code), "c%05d", i);
-            out << word << '\t' << code << '\n';
-        }
-    }
-    engine_->schema()->config()->SetString("search_filter/table",
-                                           table.string());
+TEST_F(SampleTest, AuxLookupFilter) {
+    ASSERT_TRUE(WriteSampleText("lua/aux_code/moqi_aux_code.txt",
+                                "嫉=nu\n妒=nh\n极=mj\n季=hz\n"));
 
-    const long rss_before = RssBytes();
-    const auto started = std::chrono::steady_clock::now();
-    JsFilter filter(TicketFor("search_filter"), host_);
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                             std::chrono::steady_clock::now() - started)
-                             .count();
-    const long rss_after = RssBytes();
-    const long delta = rss_after > rss_before ? rss_after - rss_before : 0;
-    std::cout << "[ search_filter ] 40000 rows: " << elapsed << " ms, RSS +"
-              << delta / (1024 * 1024) << " MiB\n";
-    RecordProperty("load_ms", static_cast<int>(elapsed));
-    RecordProperty("rss_delta_mib", static_cast<int>(delta / (1024 * 1024)));
+    JsFilter filter(TicketFor("aux_lookup_filter"), host_);
 
-    engine_->context()->set_input("nihao`c12345");
-    auto source = New<FifoTranslation>();
-    source->Append(New<SimpleCandidate>("table", 0, 12, "w12345"));
-    source->Append(New<SimpleCandidate>("table", 0, 12, "其他"));
-    source->Append(New<SimpleCandidate>("table", 0, 12, "w00000"));
+    engine_->context()->set_input("jidu`n");
+    auto one = New<FifoTranslation>();
+    one->Append(New<SimpleCandidate>("table", 0, 4, "嫉妒"));
+    one->Append(New<SimpleCandidate>("table", 0, 4, "极度"));
+    one->Append(New<SimpleCandidate>("table", 0, 4, "季度"));
+    CandidateList one_candidates;
+    EXPECT_EQ(Texts(filter.Apply(one, &one_candidates)),
+              (std::vector<std::string>{"嫉妒"}));
 
-    CandidateList candidates;
-    EXPECT_EQ(Texts(filter.Apply(source, &candidates)),
-              (std::vector<std::string>{"w12345", "其他", "w00000"}));
+    engine_->context()->set_input("jidu`nh");
+    auto two = New<FifoTranslation>();
+    two->Append(New<SimpleCandidate>("table", 0, 4, "嫉妒"));
+    two->Append(New<SimpleCandidate>("table", 0, 4, "极度"));
+    CandidateList two_candidates;
+    EXPECT_EQ(Texts(filter.Apply(two, &two_candidates)),
+              (std::vector<std::string>{"嫉妒"}));
 
-    // Without a conductor the table has nothing to say.
-    engine_->context()->set_input("nihao");
+    engine_->context()->set_input("jidu");
     auto plain = New<FifoTranslation>();
-    plain->Append(New<SimpleCandidate>("table", 0, 5, "w12345"));
-    plain->Append(New<SimpleCandidate>("table", 0, 5, "其他"));
-    CandidateList unchanged;
-    EXPECT_EQ(Texts(filter.Apply(plain, &unchanged)),
-              (std::vector<std::string>{"w12345", "其他"}));
+    plain->Append(New<SimpleCandidate>("table", 0, 4, "嫉妒"));
+    plain->Append(New<SimpleCandidate>("table", 0, 4, "极度"));
+    CandidateList plain_candidates;
+    EXPECT_EQ(Texts(filter.Apply(plain, &plain_candidates)),
+              (std::vector<std::string>{"嫉妒", "极度"}));
 }
 
 TEST_F(SampleTest, EnSpacer) {

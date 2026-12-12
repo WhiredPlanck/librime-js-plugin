@@ -45,21 +45,31 @@ component, not per file — one file can register as several gears.
 Porting is closed at this point. What remains is not an unfinished backlog: each
 entry below has a reason that will not change by writing more JavaScript.
 
-## The rime-frost JavaScript set
+## rime-frost
 
-`HuangJian/rime-frost@hj/js` (commit `67409d5`) registers 20 components in
-`rime_frost.custom.yaml`: 4 processors, 10 filters and 7 translators, with
-`shortcut` in two roles. Unlike the Lua corpora, these were written for qjs, so
-the set checks the surface without a translation step.
+The reference is `gaboolic/rime-frost` master, a Lua schema. Its
+auxiliary-code filter is `lua/aux_lookup_filter.lua`, which reads a
+`char=code` table and also registers a character-by-character processor; the
+older `lua/search.lua` reaches the dictionary through `Memory` and
+`ReverseLookup`. The rest of its components overlap with the samples already
+ported from the Lua corpora.
+
+`HuangJian/rime-frost@hj/js` (commit `67409d5`) is a qjs port of the same
+schema. It registers 20 components in `rime_frost.custom.yaml`: 4 processors,
+10 filters and 7 translators, with `shortcut` in two roles. Because it was
+written for qjs, it checks the surface without a translation step. It also
+adds `en2cn`, `cn2en_pinyin` and a code→word `search.filter`; those are qjs
+additions or rewrites, not the original's shape.
 
 | Group | Components | Result |
 | --- | --- | --- |
-| Already ported here | `autocap_filter`, `calculator`, `date_translator`, `is_in_user_dict`, `long_word_filter`, `lunar_translator`, `number_translator`, `pin_cand_filter`, `reduce_english_filter`, `select_character`, `unicode_translator` | `sample/js/` and their tests |
-| Rewrite only | `charset_filter`, `help_menu`, `pairs`, `shortcut`, `slash`, `sort_by_pinyin` | `pairs` and `sort_by_pinyin` now ship; the other four need only a rewrite |
-| Lookup table | `cn2en_pinyin`, `en2cn`, `search.filter` | no host `LevelDb`; see the prototype below |
+| Both | `autocap_filter`, `calculator`, `date_translator`, `is_in_user_dict`, `long_word_filter`, `lunar_translator`, `number_translator`, `pin_cand_filter`, `reduce_english_filter`, `select_character`, `unicode_translator` | `sample/js/` and their tests |
+| Original aux lookup | `aux_lookup_filter.lua`, `search.lua` | `sample/js/aux_lookup_filter.js` ports the filter half; `search.lua` maps to `dictionary()` and `reverse()` |
+| qjs additions | `en2cn`, `cn2en_pinyin` | not ported; they are not the original's shape |
+| qjs rewrites | `search.filter`, `charset_filter`, `help_menu`, `pairs`, `shortcut`, `slash`, `sort_by_pinyin` | `pairs.js` and `sort_by_pinyin.js` ship; the other five are not ported |
 | Not a component | `benchmark.filter`, `bundle.js` | diagnostic and build tooling |
 
-The rewrite-only group stays inside the surface. `pairs` and `shortcut` use
+The qjs rewrites stay inside the surface. `pairs` and `shortcut` use
 `std`/`os` for a process and the platform; `slash` replaces
 `segment.candidateSize` with `getCandidateAt(i + 1)`; `help_menu` can show
 `rime.version` and `rime.distribution`, and qjs's memory line is cosmetic. The
@@ -73,39 +83,44 @@ rest of the menu is dropped. The corpus also uses an npm package
 `node_modules` resolution, so a port vendors or bundles the dependency. That is
 an authoring step, not a host capability.
 
-### The lookup-table prototype
+### The auxiliary-code table
 
-`sample/js/search_filter.js` loads a tab-separated `text<TAB>code` table with
-`std.loadFile`, keeps a `Map` for exact lookup and a sorted key array for prefix
-search, and moves matching candidates to the front. The prototype covers the
-table and the filter; the qjs component's select/input bookkeeping is not part
-of the cost measurement.
-`SampleTest.SearchFilterPrototype` generates a 40,000-row table, the size of
-rime-frost's radical table. On the development machine it loaded in **50 ms**
-and added **13 MiB** RSS, so the radical case is viable without a host database.
+The original aux filter reads `lua/aux_code/moqi_aux_code.txt`: 40,502
+`char=code` rows, about 298 KiB, loaded lazily into a Lua table. A candidate
+matches when one of its characters has a code starting with the typed aux; a
+two-letter aux may also match a subsequence across characters.
+`sample/js/aux_lookup_filter.js` ports the filter and reads the same text file
+lazily with `std.loadFile`, so a normal composition never loads it. The
+original's `char_processor` and its select-time input cleanup are not ported, so
+the sample covers phrases and sentences, while `table_translator@frost_aux`
+keeps the single-character path.
 
-The real dictionaries were measured with the same prototype by flipping their
-`word<TAB>info` columns so the word is the key; only `search_filter/table`
-changes. `en2cn` (57,611 rows, 3 MiB) loaded in **about 110–130 ms** and added
-**28 MiB** RSS; `cn2en_pinyin` (116,617 rows, 7 MiB) loaded in **about 240 ms**
-and added **80 MiB**. These are peak resident figures on the development
-machine, and an explicit garbage collection did not lower them.
+The older `search.lua` uses rime's `Memory` and `ReverseLookup`; that path is
+`dictionary()` and `reverse()`.
 
-That is several times the qjs LevelDb figures (about 12 MiB and 16 MiB), because
-the prototype keeps every definition in memory. A packed blob with offsets, or
-a host read-only table, would reduce it; the simple `Map` plus sorted keys is
-the high end. The decision is therefore concrete: the radical table fits
-comfortably in JavaScript; the two dictionary filters do not, at least not with
-this structure.
+The qjs branch also adds `en2cn` and `cn2en_pinyin`, and rewrites
+`search.filter` as a code→word prefix table. They are not the original's
+Chinese↔English feature, which is the `chinese_english` OpenCC simplifier
+(`opencc/chinese_english.txt`, `opencc/english_chinese.txt`) plus the
+`en`/`cn_en` dictionaries. They are not ported here.
 
-`SampleTest.SearchFilterPrototype` and the opt-in benchmark in
-[`benchmark.md`](benchmark.md) run the measurement; the benchmark also checks
-the result against a budget.
+The table is static schema data: shipped with the schema, identical for every
+user, and never written at runtime. It is not a user dictionary and not a
+component store.
 
-This is consistent with the `LevelDb` decision in [`design.md`](design.md): the
-gap is a raw database, not a semantic one. A port can keep the table in
-JavaScript, at a memory and startup cost; a host table would remove that cost
-and add the dictionary-layer ABI that the rejected list already describes.
+The user dictionary is not an option for static data. Writing it through
+`userDictionary()` would duplicate shared data per user, write it on first run,
+put it into backup and sync, and mix it with learned words. `store` is not an
+option either: it is an eager file-backed map for small component state.
+`LevelDb` is `UserDb`'s backend, not a general key-value store; it carries
+metadata, recovery and transactions for learning, has no `RIME_DLL`, and stays
+unexposed. The API stops at `dictionary()`, `reverse()`, `userDictionary()` and
+`store()`; a general read-only table is not one of them.
+
+`SampleTest.AuxLookupFilter` runs the text-map path.
+
+The three data classes and the rule behind this decision are in
+[`design.md`](design.md#data-and-lifetime).
 
 ## Shared capabilities
 
@@ -197,7 +212,7 @@ These are decisions, not gaps. No host API can remove them.
 | Decision | Components | Position |
 | --- | --- | --- |
 | `eval` is a language feature, not a host capability | `utils/calculator`, `super_calculator` | write a parser, port a restricted grammar, or leave out; do not add `load()` |
-| A raw persistent database is not a capability | LevelDb consumers | use `store` for small maps; build a large deployed table at build time and keep it in memory, or leave out |
+| A raw persistent database is not a capability | LevelDb consumers | use `store` for small component state and the schema's `dictionary`/`reverse` for static data, or leave out |
 | A raw dictionary object is not a capability | `Memory` consumers | use the namespace lexicon (`dictionary`/`userDictionary` with the schema's `prism`, `packs`, `user_dict`, `db_class`), not `Memory` |
 | Large static data is a port | `shijian` | defer until a schema needs it |
 | Packaging is not a component | `force_gc`, `version_display` | no API |

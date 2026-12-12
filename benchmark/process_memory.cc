@@ -2,6 +2,13 @@
 
 #include <iostream>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#endif
+
 #ifdef __linux__
 #include <unistd.h>
 
@@ -68,3 +75,11 @@ void getMemoryUsage(size_t& vm_usage, size_t& resident_set) {
 #else
 #error "unsupported platform"
 #endif
+
+void releaseFreeMemory() {
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#elif defined(__APPLE__)
+    malloc_zone_pressure_relief(malloc_default_zone(), 0);
+#endif
+}

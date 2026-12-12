@@ -6,8 +6,8 @@ A librime plugin that lets a schema extend the engine with JavaScript. It
 provides the same four component types as librime-lua, but the script contract
 is ES modules and plain data rather than a mirrored C++ API. Views carry
 JavaScript string offsets, and the `rime` module adds `dictionary`, `reverse`,
-`userDictionary`, `projection` and `store` for components that need data or
-persistence:
+`userDictionary`, `projection` and `store` for static data, learning and
+component state:
 
 ```js
 // js/date_translator.js
@@ -197,9 +197,8 @@ python3 plugins/js-plugin/tools/run-benchmark.py \
   --binary build/plugins/js-plugin/benchmark/rime-js-benchmark --check
 ```
 
-The two dictionary cases need the real files; pass `--en2cn` and `--cn2en`, or
-set `RIME_JS_EN2CN_PATH` and `RIME_JS_CN2EN_PATH`. The budgets and the case list
-are in [`doc/benchmark.md`](doc/benchmark.md).
+The budgets and the case list are in
+[`doc/benchmark.md`](doc/benchmark.md).
 
 ## What the runtime does not have
 

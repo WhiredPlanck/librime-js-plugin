@@ -47,6 +47,40 @@ Two smaller choices follow from the same corpus:
   process-wide here too, but the documented place for per-component state is
   the closure.
 
+## Data and lifetime
+
+A component reads three kinds of data. The kind decides the path, not the size:
+
+| Kind | Examples | Owner and lifetime | Path in this API |
+| --- | --- | --- | --- |
+| Static dictionary | a schema's `prism` and `packs`, reverse tables | the schema; read-only, shared by every user, rebuilt on deploy | `dictionary()`, `reverse()`, `reverseFile()` |
+| User dictionary | learned words and frequencies, custom phrases | the user; mutable, per user, survives restarts and sync | `userDictionary()` over rime's `UserDb` |
+| Component store | counters, last-used values, de-dupe sets | the component; mutable, survives restarts, not learning | `store()` |
+
+Static data never goes into the user dictionary. It would be copied per user,
+written on first run, included in backup and sync, and mixed with learned
+words. The rime-frost auxiliary-code table is the reference: 40,502
+`char=code` rows, shipped with the schema, identical for every user, and never
+written at runtime. The sample reads it lazily as text into a JavaScript `Map`;
+it is small enough that this costs a few megabytes, not a deployment format.
+
+`store` is not a large-table mechanism. It reads the whole file into a C++ map
+and `entries()` copies the map back to JavaScript, so using it for a dictionary
+recreates the heap cost and adds an eager read. It is for state measured in
+rows, not megabytes.
+
+`LevelDb` is the backend `UserDb` selects through `db_class`/`db_type`, not a
+general key-value store. It carries metadata, recovery and transactions for a
+user dictionary, it is not `RIME_DLL`-exported, and the script surface stops at
+`userDictionary()`. Exposing the backend would hand a script a storage engine
+with no stable ABI and no use outside learning.
+
+On mobile the distinction matters. A large static table belongs in the schema
+as a dictionary or reverse table, which rime keeps file-backed and read-only.
+A JavaScript `Map`, or a text file copied in with `std.loadFile`, lives on the
+JavaScript heap and cannot be reclaimed; that is acceptable for a table
+measured in hundreds of kilobytes, not for one measured in megabytes.
+
 ## Naming
 
 A schema names a component as `<class>@<specifier>`. Rime splits on `@` and
@@ -342,7 +376,7 @@ exactly those of a schema.
 | Request | Asked by | Why not |
 | --- | --- | --- |
 | A write-through `candidate.genuine` | Wanxiang `super_filter`, `super_comment_preedit`, `auto_phrase`, `custom_phrase`; sbsrf `hint`; rime-ice `corrector` | The view already exposes a read-only `genuine` and `source` for the two facts a filter may use. Writing back into the earlier candidate would alias another filter's output; a filter returns `candidate.with(...)` instead. |
-| `Memory`, `UserDb`, `LevelDb` | sbsrf `auto_length`, `hint`; Wanxiang `auto_phrase`, `super_lookup`, `charset_filter`, `context_reorder`, `super_replacer`, `super_sequence`, `super_tips` | Dictionary-layer implementation. `Memory` also has no `RIME_DLL` upstream and would not link on Windows. `dictionary` and `userDictionary` cover explicit names and the schema's namespace, `reverse` and `reverseFile` cover reverse lookup; a candidate that must participate in native learning still needs a plugin-side adapter. |
+| `Memory`, `UserDb`, `LevelDb` | sbsrf `auto_length`, `hint`; Wanxiang `auto_phrase`, `super_lookup`, `charset_filter`, `context_reorder`, `super_replacer`, `super_sequence`, `super_tips` | Dictionary-layer implementation. `Memory` also has no `RIME_DLL` upstream and would not link on Windows. `LevelDb` is `UserDb`'s backend, has no `RIME_DLL` and no stable ABI, so the public path stops at `userDictionary()`. `dictionary` and `userDictionary` cover explicit names and the schema's namespace, and `reverse`/`reverseFile` cover reverse lookup; a candidate that must participate in native learning still needs a plugin-side adapter. |
 | A generic component factory: `Component.Translator`, `rime.Processor(...)`, `component(kind, name)` | sbsrf `ascii_composer`, `selector`, `popping`; Wanxiang `custom_phrase` | The script would be assembling the engine. Composing a named gear is supported only through the typed `engine.processor(name, { namespace })` and `engine.translator(name, { namespace })` proxies. |
 | `composition:spans()` | Wanxiang `partial_commit`, `force_upper_aux`, `super_processor`, `super_lookup` | Not in core librime; it is an addition on the Lua plugin's C++ side, built from the internal `Spans` and `Phrase`. The request is the additive `GetCandidateSyllableVertices` accessor in [`porting.md`](porting.md). |
 | `eval` / `load` | rime-ice `calc_translator`, `super_calculator` | Input as code. `sample/js/calculator_translator.js` parses instead. |
@@ -422,10 +456,10 @@ not the dictionary's. Order the filters in the schema with that in mind.
 
 Sandboxing, async handlers, `js_formatter`, `js_grammar`, raw `Memory`,
 `UserDb`, `LevelDb`, cross-component event buses, and any API that needs an
-unexported librime symbol. `dictionary`, `reverse`, `userDictionary` and
-`projection` are in scope; a translator that should learn from the current
-selection still needs a plugin-side native memory adapter configured per
-component, not an exposed `UserDictionary`.
+unexported librime symbol. `dictionary`, `reverse`, `userDictionary`,
+`projection` and `store` are in scope; a translator that
+should learn from the current selection still needs a plugin-side native memory
+adapter configured per component, not a raw `UserDictionary` handle.
 
 ## Evidence
 

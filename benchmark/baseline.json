@@ -1,5 +1,5 @@
 {
-  "note": "Reference values from a Linux RelWithDebInfo build. Budgets are regression guards, not targets; re-baseline deliberately when a change accepts a new cost.",
+  "note": "Reference values from a Linux RelWithDebInfo build. Budgets are regression guards, not targets; re-baseline deliberately when a change accepts a new cost. table_mib is the deployed file size; the table cases read it through a read-only mapping, so rss_delta_mib stays small.",
   "cases": {
     "runtime": {
       "rss_total_mib": 11.96,
@@ -23,44 +23,6 @@
         "load_ms": 20,
         "rss_delta_mib": 8,
         "op_us": 1500
-      }
-    },
-    "table/search_40k": {
-      "rows": 40000,
-      "load_ms": 46.15,
-      "rss_delta_mib": 13.93,
-      "budget": {
-        "load_ms": 200,
-        "rss_delta_mib": 20
-      }
-    },
-    "filter/search_40k": {
-      "rows": 40000,
-      "load_ms": 46.48,
-      "rss_delta_mib": 13.99,
-      "op_us": 113.65,
-      "budget": {
-        "load_ms": 200,
-        "rss_delta_mib": 20,
-        "op_us": 500
-      }
-    },
-    "table/en2cn": {
-      "rows": 57611,
-      "load_ms": 109.79,
-      "rss_delta_mib": 28.09,
-      "budget": {
-        "load_ms": 400,
-        "rss_delta_mib": 40
-      }
-    },
-    "table/cn2en": {
-      "rows": 116617,
-      "load_ms": 237.39,
-      "rss_delta_mib": 80.51,
-      "budget": {
-        "load_ms": 800,
-        "rss_delta_mib": 100
       }
     },
     "translator/date": {

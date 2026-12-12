@@ -191,7 +191,7 @@ the namespace, and it is what `namespace` holds. The host passes it verbatim,
 including a leading `*`, because a port may use that marker. Without a second
 name it is the specifier the schema wrote, which is normally the module name.
 `name` keeps naming the module and its config section, so a component can use
-both without a lookup table.
+both without a name map.
 
 Everything else hangs off the engine, which carries `engine.context`,
 `engine.schema` and `engine.shared`. There are no aliases for the first two:
@@ -541,7 +541,7 @@ from a script, because the host owns every instance. The module also exports
 | `parseSequence(text)` | `KeyInfo[]` or `null` | parses a key sequence the way rime does |
 | `reverse(name)` | `Reverse` | opens a reverse lookup dictionary |
 | `reverseFile(file)` | `Reverse` | opens a reverse lookup dictionary from a data file |
-| `store(name)` | `Store` | opens a persistent string store for this component |
+| `store(name)` | `Store` | opens a small persistent store for this component's own state |
 | `dictionary(name)` / `dictionary(engine, { namespace })` | `Dictionary` | opens a compiled static dictionary |
 | `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | opens the user dictionary for learning and lookup |
 | `projection(rules)` | `Projection` | compiles a list of spelling-algebra rules |
@@ -909,13 +909,16 @@ p.apply("123");   // null
 ### `Store`
 
 `store(name)` opens a small persistent key/value store under the user data
-directory. Values are strings; writing is immediate, so the next process sees
-the same entries. One store per name is shared by every handle in the process:
-a component that opens it sees what another one wrote, which is how a processor
-and its filter share learned data. It is a handle bound to the component that
-opened it: open it in `create()` and use that handle from the handlers. A
-handle opened inside a callback is leased to that call and expires with it.
-`name` is a plain file name, not a path.
+directory for state that belongs to the component, not to rime's learning.
+Values are strings; writing is immediate, so the next process sees the same
+entries. For data that ships with the schema, use a compiled `dictionary` or
+`reverse`; for learned words, use `userDictionary()`. A store
+keeps every value in memory, so it is not a place for a dictionary-sized table. One store per name
+is shared by every handle in the process: a component that opens it sees what
+another one wrote, which is how a processor and its filter share learned data.
+It is a handle bound to the component that opened it: open it in `create()` and
+use that handle from the handlers. A handle opened inside a callback is leased
+to that call and expires with it. `name` is a plain file name, not a path.
 
 | Method | Result |
 | --- | --- |

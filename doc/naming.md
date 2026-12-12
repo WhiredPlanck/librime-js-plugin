@@ -47,14 +47,23 @@ is not a second name.
 | original kind | shadow / genuine type | `candidate.source` |
 | genuine candidate | `Candidate::GetGenuineCandidate()` | `candidate.genuine` |
 | dictionary, reverse | `Memory`, `ReverseDb` | `rime.dictionary()`, `rime.reverse()` |
-| user dictionary | `UserDictionary` | `rime.userDictionary()` |
-| persistent map | `LevelDb` | `rime.store()` |
+| user dictionary | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
+| component-local store | not in rime | `rime.store()` |
 | spelling algebra | `Projection` | `rime.projection()` |
 | events | `commit_notifier().connect()` | `context.on("commit")` |
 | key parsing | `KeyEvent::Parse()`, `KeySequence::Parse()` | `parseKey()`, `parseSequence()` |
 | schema switch | `Engine::ApplySchema(Schema*)` | `engine.applySchema(id)` |
 | schema identity | `Schema::schema_id()` | `schema.schemaId` |
 | preedit, preview | `Context::GetPreedit()`, `GetCandidatePreview()` | `getPreedit()`, `getCandidatePreview()` |
+
+`store` is not a rename of `LevelDb`. `LevelDb` is the backend `UserDb`
+selects through `db_class`, carries user-dictionary metadata and transactions,
+and is not exported; the script surface stops at `userDictionary()`. `store` is
+a component-local map with no rime counterpart.
+
+`dictionary` and `reverse` are the static lifetime: schema data, read-only and
+shared by every user. `userDictionary` is the learned lifetime, and `store` is
+the component's own state.
 
 Commit, input edits, options and segment fields keep the rime name in
 camelCase: `commit`, `pushInput`, `getOption`, `segment.status`.

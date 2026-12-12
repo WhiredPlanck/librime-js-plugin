@@ -18,7 +18,7 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/cn_en_spacer.js` | filter | spacing a mixed Chinese/ASCII candidate |
 | `js/v_filter.js` | filter | moving one-character candidates first |
 | `js/sort_by_pinyin.js` | filter | reordering by the reading in the comment |
-| `js/search_filter.js` | filter | a 40,000-row prefix table from a text file |
+| `js/aux_lookup_filter.js` | filter | the original rime-frost `char → code` aux filter |
 | `js/uuid_translator.js` | translator | generating an identifier |
 | `js/corrector.js` | filter | a correction table keyed by the pinyin comment |
 | `js/reduce_english_filter.js` | filter | lowering a configurable word list |
@@ -40,6 +40,10 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/pairs.js` | processor | committing a closing symbol, and moving the system caret on macOS |
 | `js/key_binder.js` | processor | a schema binding conditioned on the input |
 | `js/confirmed_prefix.js` | processor | keeping a built sentence editable, and finding its accepted prefix |
+
+The original `gaboolic/rime-frost` master is a Lua schema, and
+`aux_lookup_filter` follows its `char=code` table. `pairs` and
+`sort_by_pinyin` come from the qjs branch.
 
 Many of the files below are ports of components from existing schemas, kept
 close to the originals; each file opens by naming the project it came from. The lunar
@@ -70,10 +74,12 @@ Most samples need no configuration. The ones that do:
   `recognizer/patterns/number`, and tags the segment as it answers.
 - `select_character` reads `key_binder/select_first_character` and
   `key_binder/select_last_character`.
-- `search_filter` reads `search_filter/table`, a tab-separated
-  `text<TAB>code` file; the default is `<user data>/js/data/radical.tsv`. It is
-  the prototype that keeps its table in JavaScript instead of a host database:
-  `std.loadFile` reads it, and a `Map` plus a sorted key array searches it.
+- `aux_lookup_filter` is the original rime-frost shape: it reads
+  `aux_lookup_filter/file`, relative to the user data directory and then the
+  shared one; the default is `/lua/aux_code/moqi_aux_code.txt` (`char=code`).
+  The file is read lazily on the first auxiliary lookup. The trigger is
+  `frost_aux_filter/trigger_key`, default `` ` ``. The sample ports the
+  phrase-and-sentence filter; the original's `char_processor` is not included.
 - `pairs` moves the system caret only on macOS, through `os.exec`; elsewhere it
   commits the pair and leaves the caret to the frontend.
 - `unicode_translator` takes its trigger from the second character of
@@ -120,6 +126,7 @@ patch:
     - js_filter@long_word_filter
     - js_filter@select_key_comment_filter
     - js_filter@pin_cand_filter
+    - js_filter@aux_lookup_filter
   engine/processors:
     - ascii_composer
     - recognizer
@@ -133,6 +140,9 @@ patch:
     - js_processor@key_binder
     - js_processor@confirmed_prefix
 ```
+
+`aux_lookup_filter` also needs `lua/aux_code/moqi_aux_code.txt` in the user or
+shared data directory; see its settings note above.
 
 Two translators only act on a tagged segment, so their recognizer patterns go in
 the same patch:

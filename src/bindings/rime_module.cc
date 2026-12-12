@@ -223,8 +223,8 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     }
     if (status == 0 &&
         !ExportValue(ctx, module, "reverseFile",
-                     JS_NewCFunction2(ctx, ReverseFileFactory, "reverseFile",
-                                      1, JS_CFUNC_generic, 0))) {
+                     JS_NewCFunction2(ctx, ReverseFileFactory, "reverseFile", 1,
+                                      JS_CFUNC_generic, 0))) {
         status = -1;
     }
     if (status == 0 && !ExportValue(ctx, module, "store",

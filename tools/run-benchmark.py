@@ -7,7 +7,6 @@ runs in its own process so that the resident-set delta belongs to that case.
 Examples:
     python3 tools/run-benchmark.py --binary /path/to/rime-js-benchmark
     python3 tools/run-benchmark.py --binary ... --check
-    python3 tools/run-benchmark.py --binary ... --en2cn ecdict.txt --cn2en cedict.u8 --check
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ DEFAULT_BASELINE = Path(__file__).resolve().parent.parent / "benchmark" / "basel
 # Latency cases need a loop; the rest measure construction only.
 REPEAT = {
     "filter/sort_by_pinyin": 500,
-    "filter/search_40k": 500,
     "translator/date": 500,
 }
 
@@ -32,22 +30,15 @@ CASES = [
     "runtime",
     "load/sort_by_pinyin",
     "filter/sort_by_pinyin",
-    "table/search_40k",
-    "filter/search_40k",
-    "table/en2cn",
-    "table/cn2en",
     "translator/date",
 ]
 
 
-def run_case(binary: Path, case: str, env: dict[str, str]) -> dict | None:
+def run_case(binary: Path, case: str, env: dict[str, str]) -> dict:
     command = [str(binary), "--case", case]
     if case in REPEAT:
         command += ["--repeat", str(REPEAT[case])]
     process = subprocess.run(command, capture_output=True, text=True, env=env)
-    if process.returncode == 2:
-        print(f"skip {case}: {process.stderr.strip()}")
-        return None
     if process.returncode != 0:
         raise SystemExit(
             f"{case} failed with {process.returncode}:\n{process.stderr.strip()}"
@@ -65,12 +56,8 @@ def check(results: dict[str, dict], baseline: dict) -> bool:
     for case, expected in baseline["cases"].items():
         result = results.get(case)
         if result is None:
-            optional = case in ("table/en2cn", "table/cn2en")
-            ok = ok and optional
-            print(
-                f"{case:<24} {'(skipped)':<18} {'':>10} {'':>10}"
-                f"  {'skipped' if optional else 'FAIL'}"
-            )
+            print(f"{case:<24} {'(missing)':<18} {'':>10} {'':>10}  FAIL")
+            ok = False
             continue
         for metric, budget in expected.get("budget", {}).items():
             value = result.get(metric)
@@ -103,8 +90,6 @@ def main() -> int:
     )
     parser.add_argument("--check", action="store_true", help="fail on a budget")
     parser.add_argument("--out", type=Path, help="write the measured results here")
-    parser.add_argument("--en2cn", type=Path, help="path to ecdict.txt")
-    parser.add_argument("--cn2en", type=Path, help="path to cedict_fixed.u8")
     args = parser.parse_args()
 
     binary = args.binary
@@ -115,23 +100,12 @@ def main() -> int:
         )
 
     env = os.environ.copy()
-    if args.en2cn:
-        env["RIME_JS_EN2CN_PATH"] = str(args.en2cn)
-    if args.cn2en:
-        env["RIME_JS_CN2EN_PATH"] = str(args.cn2en)
 
     results: dict[str, dict] = {}
     for case in CASES:
-        if case == "table/en2cn" and "RIME_JS_EN2CN_PATH" not in env:
-            print(f"skip {case}: set --en2cn or RIME_JS_EN2CN_PATH")
-            continue
-        if case == "table/cn2en" and "RIME_JS_CN2EN_PATH" not in env:
-            print(f"skip {case}: set --cn2en or RIME_JS_CN2EN_PATH")
-            continue
         result = run_case(binary, case, env)
-        if result is not None:
-            results[case] = result
-            print(json.dumps(result, ensure_ascii=False))
+        results[case] = result
+        print(json.dumps(result, ensure_ascii=False))
 
     if args.out:
         args.out.write_text(json.dumps(results, indent=2), encoding="utf-8")

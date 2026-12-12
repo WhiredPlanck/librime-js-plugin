@@ -16,6 +16,8 @@
 
 #include <filesystem>
 #include <iterator>
+#include <string>
+#include <vector>
 
 #include "compat/rime.h"
 #include "gear/js_processor.h"
@@ -172,8 +174,7 @@ TEST_F(GearTest, FactoryReceivesThePrescriptionNamespace) {
     // prescription once and the component factory splits it again.
     Config* config = engine_->schema()->config();
     auto processors = New<ConfigList>();
-    processors->Append(
-        New<ConfigValue>("js_processor@*namespace_probe@alias"));
+    processors->Append(New<ConfigValue>("js_processor@*namespace_probe@alias"));
     ASSERT_TRUE(config->SetItem("engine/processors", processors));
     engine_->ApplySchema(engine_->schema());
 
@@ -378,20 +379,21 @@ TEST_F(GearTest, UserDictionaryNamespaceHonoursTheEnableFlag) {
 TEST_F(GearTest, ReverseFileReadsAFileFromTheUserDataDirectory) {
     const std::string name = "reverse_file_probe.db";
     WriteReverseDb(Service::instance().deployer().user_data_dir / name);
-    WriteModule("reverse_file_probe",
-                "import { reverseFile } from \"rime\";\n"
-                "export function create() {\n"
-                "    const db = reverseFile(\"" +
-                    name +
-                    "\");\n"
-                    "    return {\n"
-                    "        *translate() {\n"
-                    "            const found = db.lookup(\"\xe4\xbd\xa0\");\n"
-                    "            const absent = db.lookup(\"absent\");\n"
-                    "            yield { text: `${found}:${absent === null}` };\n"
-                    "        },\n"
-                    "    };\n"
-                    "}\n");
+    WriteModule(
+        "reverse_file_probe",
+        "import { reverseFile } from \"rime\";\n"
+        "export function create() {\n"
+        "    const db = reverseFile(\"" +
+            name +
+            "\");\n"
+            "    return {\n"
+            "        *translate() {\n"
+            "            const found = db.lookup(\"\xe4\xbd\xa0\");\n"
+            "            const absent = db.lookup(\"absent\");\n"
+            "            yield { text: `${found}:${absent === null}` };\n"
+            "        },\n"
+            "    };\n"
+            "}\n");
 
     JsTranslator translator(TicketFor("reverse_file_probe"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
@@ -847,12 +849,12 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
 
         const exported = [
             "Candidate", "Composition", "Config", "Context", "Engine", "Schema",
-            "Segment", "Dictionary", "Projection", "Reverse", "Store",
-            "Processor", "Translator", "Subscription",
+            "Segment", "Dictionary", "Projection", "Reverse",
+            "Store", "Processor", "Translator", "Subscription",
             "UserDictionary", "apiVersion", "dictionary", "distribution",
-            "parseKey", "parseSequence", "projection", "reverse", "reverseFile",
-            "sharedDataDir", "store", "syncDir", "time", "userDataDir",
-            "userDictionary", "userId", "version",
+            "parseKey", "parseSequence", "projection", "reverse",
+            "reverseFile", "sharedDataDir", "store", "syncDir", "time",
+            "userDataDir", "userDictionary", "userId", "version",
         ];
 
         function complain(where, names) {

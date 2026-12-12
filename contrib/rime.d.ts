@@ -373,7 +373,7 @@ declare module "rime" {
     lookupStems(text: string): string | null;
   }
 
-  /** A small persistent string map. Not a raw database. */
+  /** A small component-local string map. Not rime's userdb or a raw database. */
   export interface Store {
     get(key: string): string | undefined;
     set(key: string, value: string): void;
@@ -493,7 +493,7 @@ declare module "rime" {
   /** Opens a reverse dictionary from a data file. */
   export function reverseFile(file: string): Reverse;
 
-  /** Opens a small persistent map under the user data directory. */
+  /** Opens a small component-local map under the user data directory. */
   export function store(name: string): Store;
 
   /** Compiles spelling-algebra rules. */

@@ -1,4 +1,4 @@
-// Port of rime-frost's pairs: a symbol picked from the menu is committed
+// Port of the qjs set's pairs: a symbol picked from the menu is committed
 // together with its closing partner, and on macOS the system caret is moved
 // back between them so the next character lands inside the pair.
 //

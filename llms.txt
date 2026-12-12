@@ -18,7 +18,7 @@ The authoritative component contract is `doc/js-api.md`. The samples under
 ## Porting and design
 
 - [Porting existing components](doc/porting.md): how 57 Lua components were judged, the capabilities behind them, the five pilots, what stays out, and the one open upstream request.
-- [Design notes](doc/design.md): why the API has this shape, the rules for exposing more, the rejected requests, and the accepted limitations.
+- [Design notes](doc/design.md): why the API has this shape, how data lifetime chooses the storage path, the rules for exposing more, the rejected requests, and the accepted limitations.
 - [Naming](doc/naming.md): how a name is chosen, the rime-to-API mapping, and the one-name-per-concept rule.
 - [Contract tests](doc/contract-tests.md): the behaviour and surface tests, plus the mutations that make each fail.
 - [Windows ABI](doc/windows-abi.md): which librime symbols a Windows plugin cannot link, and the workarounds this plugin uses.

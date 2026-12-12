@@ -18,8 +18,6 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <string>
 
@@ -40,8 +38,6 @@ constexpr double kMiB = 1024.0 * 1024.0;
 
 struct Result {
     std::string name;
-    size_t rows = 0;
-    double table_mib = 0;
     double load_ms = 0;
     double rss_total_mib = 0;
     double rss_delta_mib = 0;
@@ -196,105 +192,6 @@ Result RunFilterSortByPinyin(Bench& bench, int repeat) {
     return result;
 }
 
-std::filesystem::path GenerateShortTable(Bench& bench, size_t rows) {
-    const auto path = bench.dir / "short.tsv";
-    std::ofstream out(path, std::ios::binary);
-    for (size_t i = 0; i < rows; ++i) {
-        out << "w" << std::setw(5) << std::setfill('0') << i << '\t' << "c"
-            << std::setw(5) << std::setfill('0') << i << '\n';
-    }
-    return path;
-}
-
-bool FlipDictionary(const std::filesystem::path& source,
-                    const std::filesystem::path& target,
-                    size_t* rows,
-                    double* table_mib) {
-    std::ifstream in(source, std::ios::binary);
-    if (!in)
-        return false;
-    std::ofstream out(target, std::ios::binary);
-    if (!out)
-        return false;
-
-    *rows = 0;
-    std::string line;
-    while (std::getline(in, line)) {
-        if (line.empty() || line[0] == '#')
-            continue;
-        const size_t tab = line.find('\t');
-        if (tab == std::string::npos || tab == 0)
-            continue;
-        std::string word = line.substr(0, tab);
-        std::string info = line.substr(tab + 1);
-        if (!info.empty() && info.back() == '\r')
-            info.pop_back();
-        if (word.empty() || info.empty())
-            continue;
-        for (char& ch : info) {
-            if (ch == '\t')
-                ch = ' ';
-        }
-        out << info << '\t' << word << '\n';
-        ++*rows;
-    }
-    out.close();
-    if (*rows == 0)
-        return false;
-    *table_mib = static_cast<double>(std::filesystem::file_size(target)) / kMiB;
-    return true;
-}
-
-Result RunSearchTable(Bench& bench,
-                      const std::string& name,
-                      const std::filesystem::path& table,
-                      size_t rows,
-                      double table_mib,
-                      int repeat) {
-    Result result;
-    result.name = name;
-    result.rows = rows;
-    result.table_mib = table_mib;
-    result.repeat = repeat;
-
-    bench.engine->schema()->config()->SetString("search_filter/table",
-                                                table.string());
-    const double before = RssMiB();
-    const auto load_started = std::chrono::steady_clock::now();
-    JsFilter filter(bench.TicketFor("search_filter"), bench.host);
-    result.load_ms = SinceMs(load_started);
-    result.rss_total_mib = RssMiB();
-    result.rss_delta_mib = std::max(0.0, result.rss_total_mib - before);
-
-    if (repeat <= 0) {
-        (void)filter;
-        return result;
-    }
-
-    bench.engine->context()->set_input("nihao`c12345");
-    auto make_source = [] {
-        auto source = New<FifoTranslation>();
-        for (int i = 0; i < 100; ++i) {
-            const std::string text =
-                i == 50 ? "w12345" : "w" + std::to_string(i);
-            source->Append(New<SimpleCandidate>("table", 0, 12, text));
-        }
-        return source;
-    };
-
-    for (int i = 0; i < 10; ++i) {
-        CandidateList candidates;
-        Drain(filter.Apply(make_source(), &candidates));
-    }
-    const auto started = std::chrono::steady_clock::now();
-    for (int i = 0; i < repeat; ++i) {
-        CandidateList candidates;
-        Drain(filter.Apply(make_source(), &candidates));
-    }
-    result.op_us = SinceUs(started) / repeat;
-    return result;
-}
-
 Result RunTranslatorDate(Bench& bench, int repeat) {
     Result result;
     result.name = "translator/date";
@@ -321,26 +218,17 @@ Result RunTranslatorDate(Bench& bench, int repeat) {
 
 void PrintJson(const Result& result) {
     std::cout << std::fixed << std::setprecision(2) << "{\"case\":\""
-              << result.name << "\",\"rows\":" << result.rows
-              << ",\"table_mib\":" << result.table_mib
-              << ",\"load_ms\":" << result.load_ms
+              << result.name << "\",\"load_ms\":" << result.load_ms
               << ",\"rss_total_mib\":" << result.rss_total_mib
               << ",\"rss_delta_mib\":" << result.rss_delta_mib
               << ",\"op_us\":" << result.op_us
               << ",\"repeat\":" << result.repeat << "}\n";
 }
 
-std::string DataFromEnvironment(const char* name) {
-    const char* value = std::getenv(name);
-    return value ? value : "";
-}
-
 int Usage() {
-    std::cerr
-        << "usage: rime-js-benchmark --case NAME [--data FILE] [--repeat N]\n"
-        << "cases: runtime, load/sort_by_pinyin, filter/sort_by_pinyin,\n"
-        << "       table/search_40k, filter/search_40k,\n"
-        << "       table/en2cn, table/cn2en, translator/date\n";
+    std::cerr << "usage: rime-js-benchmark --case NAME [--repeat N]\n"
+              << "cases: runtime, load/sort_by_pinyin, filter/sort_by_pinyin,\n"
+              << "       translator/date\n";
     return 2;
 }
 
@@ -350,15 +238,12 @@ int Usage() {
 
 int main(int argc, char** argv) {
     std::string case_name;
-    std::string data_path;
     int repeat = 1000;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--case" && i + 1 < argc) {
             case_name = argv[++i];
-        } else if (arg == "--data" && i + 1 < argc) {
-            data_path = argv[++i];
         } else if (arg == "--repeat" && i + 1 < argc) {
             repeat = std::max(1, std::atoi(argv[++i]));
         } else if (arg == "--help" || arg == "-h") {
@@ -391,43 +276,6 @@ int main(int argc, char** argv) {
             result = rime::js::RunLoadSortByPinyin(bench);
         } else if (case_name == "filter/sort_by_pinyin") {
             result = rime::js::RunFilterSortByPinyin(bench, repeat);
-        } else if (case_name == "table/search_40k") {
-            const auto table = rime::js::GenerateShortTable(bench, 40000);
-            result = rime::js::RunSearchTable(
-                bench, case_name, table, 40000,
-                static_cast<double>(std::filesystem::file_size(table)) /
-                    rime::js::kMiB,
-                0);
-        } else if (case_name == "filter/search_40k") {
-            const auto table = rime::js::GenerateShortTable(bench, 40000);
-            result = rime::js::RunSearchTable(
-                bench, case_name, table, 40000,
-                static_cast<double>(std::filesystem::file_size(table)) /
-                    rime::js::kMiB,
-                repeat);
-        } else if (case_name == "table/en2cn" || case_name == "table/cn2en") {
-            if (data_path.empty()) {
-                data_path = rime::js::DataFromEnvironment(
-                    case_name == "table/en2cn" ? "RIME_JS_EN2CN_PATH"
-                                               : "RIME_JS_CN2EN_PATH");
-            }
-            if (data_path.empty()) {
-                std::cerr << "set --data or "
-                          << (case_name == "table/en2cn" ? "RIME_JS_EN2CN_PATH"
-                                                         : "RIME_JS_CN2EN_PATH")
-                          << "\n";
-                return 2;
-            }
-            const auto table = bench.dir / "dictionary.tsv";
-            size_t rows = 0;
-            double table_mib = 0;
-            if (!rime::js::FlipDictionary(data_path, table, &rows,
-                                          &table_mib)) {
-                std::cerr << "cannot read " << data_path << "\n";
-                return 2;
-            }
-            result = rime::js::RunSearchTable(bench, case_name, table, rows,
-                                              table_mib, 0);
         } else if (case_name == "translator/date") {
             result = rime::js::RunTranslatorDate(bench, repeat);
         } else {
