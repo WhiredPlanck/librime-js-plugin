@@ -119,6 +119,10 @@ is on.
   separately built plugin (not on Windows; see below). The formal cross-platform
   baseline is the merged build at 1.18.0; external plugins have the capability
   limits listed in `doc/windows-abi.md`.
+- `Spans::vertices()`, merged as
+  [rime/librime#1318](https://github.com/rime/librime/pull/1318) and in the
+  release after 1.18.0. It is needed for `candidate.syllables` and
+  `composition.syllables`; everything else builds against 1.18.0.
 - quickjs-ng, bundled as a submodule and linked statically into the plugin
 - ECMAScript 2026 as the language baseline; a component must not rely on a
   feature standardized later, even when the bundled engine implements it

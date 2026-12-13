@@ -129,6 +129,7 @@ learn, lookup, forget, and lookup again, against a temporary user database.
 | CT-21 | `StoreKeepsStringsAcrossComponents` | a store write is visible to a later component and a delete sticks |
 | CT-22 | `EventCallbackCanRefreshComposition`, `UpdateCallbackCannotRefreshComposition` | an option callback can refresh, while an update callback and a translator get the boundary error |
 | CT-23 | `CompositionViewReadsTheSegmentation` | `context.composition` reports its empty flag, segment count, back segment, and current range without exposing mutation |
+| CT-23b | `CandidateSyllablesComeFromTheSyllabifier`, `CandidateSyllablesSurviveAShadow`, `CompositionSyllablesUnionTheSelectedCandidates` | a `Phrase` reports its syllabifier's vertices, a shadow keeps them, a `Phrase` without one is `null`, and a composition unions the selected candidates with the segment bounds |
 
 Notes:
 
@@ -178,7 +179,7 @@ this is where adding a name gets reviewed.
 | SL-02 | `Config` has none of `save`, `load`, `saveToFile`, `loadFromFile`, `getItem`, `setItem`, `getValue`, `setValue`, `getList`, `getMap`, `setList`, `setMap` |
 | SL-03 | `Engine` has none of `activeEngine`, `compose`, `create` |
 | SL-04 | `Context` has none of `setComposition`, `segmentation`, `menu`, `memory`, `dictionary`, `userDictionary`, `getConfirmedPosition`, `getCandidate`, `hasFinishedComposition`, `confirmPreviousSelection`, any notifier accessor, or `connection` |
-| SL-05 | A view has no own keys and no enumerable surface; its prototype holds exactly the eight fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type`, `preedit` and `quality`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
+| SL-05 | A view has no own keys and no enumerable surface; its prototype holds exactly the nine fields, `with`, `toJSON` and `constructor`; it is frozen; `with()` accepts `text`, `comment`, `type`, `preedit` and `quality`; `source` is a field but not part of the serialised data; none of `toPhrase`, `toSentence`, `getGenuine`, `getGenuineCandidates`, `append`, `toShadowCandidate`, `toUniquifiedCandidate`, `dynamicType`; `new Candidate()` throws |
 | SL-06 | `new Context()`, `new Config()`, `new Schema()`, `new Engine()`, `new Composition()`, `new UserDictionary()`, `new Projection()` each throw |
 
 SL-01..SL-04 are `RimeModuleExportsTypes` and `UndocumentedNamesAreUnreachable`;

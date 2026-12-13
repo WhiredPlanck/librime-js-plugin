@@ -40,6 +40,7 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/pairs.js` | processor | committing a closing symbol, and moving the system caret on macOS |
 | `js/key_binder.js` | processor | a schema binding conditioned on the input |
 | `js/confirmed_prefix.js` | processor | keeping a built sentence editable, and finding its accepted prefix |
+| `js/partial_commit.js` | processor | cutting the input at a syllable and keeping the rest |
 
 The original `gaboolic/rime-frost` master is a Lua schema, and
 `aux_lookup_filter` follows its `char=code` table. `pairs` and
@@ -74,6 +75,8 @@ Most samples need no configuration. The ones that do:
   `recognizer/patterns/number`, and tags the segment as it answers.
 - `select_character` reads `key_binder/select_first_character` and
   `key_binder/select_last_character`.
+- `partial_commit` handles Ctrl+digit; `partial_commit/control_digits: false`
+  turns that off. Its `[`/`]` half is `select_character` above.
 - `aux_lookup_filter` is the original rime-frost shape: it reads
   `aux_lookup_filter/file`, relative to the user data directory and then the
   shared one; the default is `/lua/aux_code/moqi_aux_code.txt` (`char=code`).
@@ -139,6 +142,7 @@ patch:
     - js_processor@f4_processor
     - js_processor@key_binder
     - js_processor@confirmed_prefix
+    - js_processor@partial_commit
 ```
 
 `aux_lookup_filter` also needs `lua/aux_code/moqi_aux_code.txt` in the user or

@@ -134,9 +134,15 @@ API that needs them cannot work in both build modes.
 
 The rule is therefore:
 
-> An API that needs an unexported symbol or a built-in gear's internal header is
-> not a supported entry. Add an adapter on public headers, or export it
-> upstream first.
+> An API that needs an unexported symbol is not a supported entry. Add an
+> adapter on public headers, or export it upstream first.
+
+A gear header is acceptable when the code only uses inline members and exported
+symbols. Syllable spans are that case: `compat/spans.cc` includes
+`rime/gear/translator_commons.h`, but `Phrase::spans()` and `Spans::vertices()`
+are header-inline and the only symbol it needs,
+`Candidate::GetGenuineCandidate`, is exported, so the symbol check passes in
+both build modes.
 
 librime-lua breaks this rule in `LuaFilter : Filter, TagMatching`,
 `LTableTranslator : TableTranslator` and `LuaMemory : Memory`. This plugin
@@ -344,11 +350,12 @@ happen to use:
   are runtime checks on the entry kind, not a second class.
 
 The whole composition is a read-only view at `context.composition`. It exposes
-`segments`, `back`, `empty`, and the current range, because sbsrf and Wanxiang
-scripts walk more than the last segment. It deliberately has no `setComposition`,
-`menu`, or `spans()`: the first two would hand a script rime's internals, and
-`spans` is a Lua-plugin addition rather than part of core librime. A port that
-needs `spans` stays outside v2.
+`segments`, `back`, `empty`, the current range and `syllables`, because sbsrf
+and Wanxiang scripts walk more than the last segment. It deliberately has no
+`setComposition` or `menu`, which would hand a script rime's internals.
+`syllables` is a plain array of half-open ranges, the union of the selected
+candidates' boundaries and the segment bounds; the `Spans` and `Phrase` objects
+stay on the host side.
 
 The current segment is `context.segment`, a writable view, rather than an
 argument to every handler: a filter's `Apply` has no segment parameter. It is a
@@ -400,7 +407,7 @@ exactly those of a schema.
 | A write-through `candidate.genuine` | Wanxiang `super_filter`, `super_comment_preedit`, `auto_phrase`, `custom_phrase`; sbsrf `hint`; rime-ice `corrector` | The view already exposes a read-only `genuine` and `source` for the two facts a filter may use. Writing back into the earlier candidate would alias another filter's output; a filter returns `candidate.with(...)` instead. |
 | `Memory`, `UserDb`, `LevelDb` | sbsrf `auto_length`, `hint`; Wanxiang `auto_phrase`, `super_lookup`, `charset_filter`, `context_reorder`, `super_replacer`, `super_sequence`, `super_tips` | Dictionary-layer implementation. `Memory` also has no `RIME_DLL` upstream and would not link on Windows. `LevelDb` is `UserDb`'s backend, has no `RIME_DLL` and no stable ABI, so the public path stops at `userDictionary()`. `dictionary` and `userDictionary` cover explicit names and the schema's namespace, and `reverse`/`reverseFile` cover reverse lookup; a candidate that must participate in native learning still needs a plugin-side adapter. |
 | A generic component factory: `Component.Translator`, `rime.Processor(...)`, `component(kind, name)` | sbsrf `ascii_composer`, `selector`, `popping`; Wanxiang `custom_phrase` | The script would be assembling the engine. Composing a named gear is supported only through the typed `engine.processor(name, { namespace })` and `engine.translator(name, { namespace })` proxies. |
-| `composition:spans()` | Wanxiang `partial_commit`, `force_upper_aux`, `super_processor`, `super_lookup` | Not in core librime; it is an addition on the Lua plugin's C++ side, built from the internal `Spans` and `Phrase`. The request is the additive `GetCandidateSyllableVertices` accessor in [`porting.md`](porting.md). |
+| `Spans` or `Phrase` objects, and a `composition:spans()` that returns them | Wanxiang `partial_commit`, `force_upper_aux`, `super_processor`, `super_lookup` | The data is now `candidate.syllables` and `composition.syllables`, plain arrays of half-open ranges. Exposing the objects would put rime's private containers in the contract. |
 | `eval` / `load` | rime-ice `calc_translator`, `super_calculator` | Input as code. `sample/js/calculator_translator.js` parses instead. |
 | `collectgarbage` | rime-ice `force_gc`, Wanxiang `random_tools` | The script does not own the heap; collection is automatic. |
 | Rewriting what the user already committed, or a confirm-history API | sbsrf `editor`, `sp_editor` | Would let a component rewrite committed text. `setStatus("selected")` and `reopenPreviousSegment()` cover the supported cases. |
@@ -412,10 +419,11 @@ Requests that no corpus script could express are judged in
 [`doc/porting.md`](porting.md#needs-the-corpus-cannot-show); they are not
 evidence of a gap.
 
-One row above — `composition:spans()` — is still open. Syllable boundaries
-exist only inside librime's translator layer, so the request is recorded as an
-upstream accessor in [`porting.md`](porting.md#upstream-request-syllable-boundaries);
-the contract on this page does not change until it ships.
+The syllable row is now shipped: `candidate.syllables` and
+`composition.syllables` carry the same ranges as librime-lua's `spans()`, built
+from `Spans::vertices()` and the inline `Phrase::spans()`. The upstream change
+is one accessor; the plugin keeps the byte-to-character conversion and the
+segment union.
 
 The `Memory` row is qualified too: the name forms cover an explicit dictionary
 name, and `dictionary(engine, { namespace })` / `userDictionary(engine,
@@ -438,9 +446,9 @@ segment rime keeps for pending input. A processor writes
 `segment.setStatus("selected")` instead, and rime's own editor then treats the
 segment as re-editable.
 
-**Partial commit inside a segment.** Cut at a segment boundary with `segments`
-and `input.slice`. Cutting inside a segment needs the input-to-commit alignment
-that `spans()` would give, and core librime does not have it.
+**Partial commit inside a segment.** Cut with `composition.syllables` and
+`input.slice`: the spans are the alignment rime itself uses for caret movement.
+A segment boundary alone is not enough when the cut falls inside a segment.
 
 **Learning.** `userDictionary(name)` and `userDictionary(engine, { namespace })`
 can query and update the user dictionary explicitly, but they do not pretend to

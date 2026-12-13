@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bindings/offsets.h"
@@ -49,6 +50,34 @@ an<FifoTranslation> ThreeCandidates() {
         source->Append(New<SimpleCandidate>("abc", 0, 3, text));
     }
     return source;
+}
+
+// A syllabifier with fixed vertices, so a Phrase can be tested without a
+// dictionary.
+class FixedSyllabifier : public PhraseSyllabifier {
+public:
+    explicit FixedSyllabifier(std::vector<size_t> vertices)
+        : vertices_(std::move(vertices)) {}
+
+    Spans Syllabify(const Phrase* /*phrase*/) override {
+        Spans spans;
+        spans.set_vertices(std::vector<size_t>(vertices_));
+        return spans;
+    }
+
+private:
+    std::vector<size_t> vertices_;
+};
+
+an<Phrase> PhraseWithVertices(const std::string& text,
+                              size_t start,
+                              size_t end,
+                              std::vector<size_t> vertices) {
+    auto entry = New<DictEntry>();
+    entry->text = text;
+    auto phrase = New<Phrase>(nullptr, "phrase", start, end, entry);
+    phrase->set_syllabifier(New<FixedSyllabifier>(std::move(vertices)));
+    return phrase;
 }
 
 // What the menu does: ask the filter about the segment, then apply it.
@@ -193,12 +222,97 @@ TEST_F(GearTest, FilterKeepsTheSameCandidate) {
     EXPECT_EQ(genuine.get(), static_cast<Candidate*>(phrase.get()));
 }
 
+TEST_F(GearTest, CandidateSyllablesComeFromTheSyllabifier) {
+    WriteModule("syllable_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield { text: JSON.stringify(candidate.syllables) };
+                    }
+                },
+            };
+        })");
+
+    auto entry = New<DictEntry>();
+    entry->text = "没有音节";
+    auto source = New<FifoTranslation>();
+    source->Append(PhraseWithVertices("你好吗", 0, 3, {0, 1, 3}));
+    source->Append(New<Phrase>(nullptr, "phrase", 0, 3, entry));
+    source->Append(New<SimpleCandidate>("abc", 0, 3, "abc"));
+
+    JsFilter filter(TicketFor("syllable_filter"), host_);
+    // A Phrase exposes its syllabifier's vertices, a Phrase without one is
+    // unknown (null), and any other candidate is one span of its own range.
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, source)),
+              (std::vector<std::string>{
+                  R"([{"start":0,"end":1},{"start":1,"end":3}])", "null",
+                  R"([{"start":0,"end":3}])"}));
+}
+
+TEST_F(GearTest, CandidateSyllablesSurviveAShadow) {
+    WriteModule("syllable_shadow_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        const derived = candidate.with({ text: "改" });
+                        const spans = [candidate.syllables, derived.syllables];
+                        yield { text: JSON.stringify(spans) };
+                    }
+                },
+            };
+        })");
+
+    auto source = New<FifoTranslation>();
+    source->Append(PhraseWithVertices("你好吗", 0, 3, {0, 2, 3}));
+
+    JsFilter filter(TicketFor("syllable_shadow_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, source)),
+              (std::vector<std::string>{
+                  R"([[{"start":0,"end":2},{"start":2,"end":3}],)"
+                  R"([{"start":0,"end":2},{"start":2,"end":3}]])"}));
+}
+
+TEST_F(GearTest, CompositionSyllablesUnionTheSelectedCandidates) {
+    Context* context = engine_->context();
+    context->set_input("nihao");
+    auto add_segment = [&](size_t start, size_t end,
+                           const an<Candidate>& candidate) {
+        Segment segment(start, end);
+        segment.status = Segment::kSelected;
+        segment.menu = New<Menu>();
+        auto source = New<FifoTranslation>();
+        source->Append(candidate);
+        segment.menu->AddTranslation(source);
+        segment.menu->Prepare(1);
+        context->composition().push_back(segment);
+    };
+    add_segment(0, 2, PhraseWithVertices("你", 0, 2, {0, 2}));
+    add_segment(2, 5, PhraseWithVertices("好嘛", 2, 5, {2, 3, 5}));
+
+    WriteModule("composition_syllable_reader", R"(
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    const spans = engine.context.composition.syllables;
+                    yield { text: JSON.stringify(spans) };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("composition_syllable_reader"), host_);
+    EXPECT_EQ(
+        Texts(translator.Query("x", Segment(0, 3))),
+        (std::vector<std::string>{
+            R"([{"start":0,"end":2},{"start":2,"end":3},{"start":3,"end":5}])"}));
+}
+
 TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
     WriteModule("locked_shape_filter", R"(
         import { Candidate, Segment } from "rime";
 
         const methods = ["toJSON", "with"];
-        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end", "source", "genuine"];
+        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end", "source", "genuine", "syllables"];
         // A copy is data: provenance is not part of it.
         const data = ["text", "comment", "preedit", "type", "quality", "start", "end"];
         const absent = ["toPhrase", "toSentence", "getGenuine", "getGenuineCandidates",

@@ -40,7 +40,7 @@ component, not per file — one file can register as several gears.
 | --- | --- | --- | --- |
 | rime-ice | date, number and calculator translators; autocap, spacer, corrector, reducer, t9, uuid and selection filters; lunar | the same components against real dictionaries and reverse databases | `force_gc` (packaging) |
 | sbsrf | number and datetime helpers, select-key comments | datetime, number and select-key; postpone, stroke, radical, emoji, fixed-phrase and stroke-lookup filters; the two back-fill processors; key binder; hint; auto_length; selector, ascii_composer and popping | `utils/calculator` (`eval`) |
-| Wanxiang | number, random, Unicode and English-case samples | number conversion, random tools, Unicode, key binder, scheme switcher, candidate and charset filters, symbol tables, super_english, custom_phrase, super_comment_preedit, auto_phrase, context_reorder, input_statistics, super_sequence, unicode_conversion | four syllable-bound, two build-time tables, three port decisions (below) |
+| Wanxiang | number, random, Unicode and English-case samples | number conversion, random tools, Unicode, key binder, scheme switcher, candidate and charset filters, symbol tables, super_english, custom_phrase, super_comment_preedit, auto_phrase, context_reorder, input_statistics, super_sequence, unicode_conversion | one syllable-bound ported, three expressible and pending, two build-time tables, three port decisions (below) |
 
 Porting is closed at this point. What remains is not an unfinished backlog: each
 entry below has a reason that will not change by writing more JavaScript.
@@ -145,17 +145,16 @@ row instead of re-reading a corpus.
 | Parse a schema key or `send_sequence` | key binder | key binder | key binder | `parseKey`, `parseSequence` |
 | Observe rime events, switch schema, feed a key | yes | no | yes | `context.on`, `engine.applySchema`, `engine.processKey` |
 | Wrap a built-in gear | no | ascii_composer, selector, popping | custom_phrase, super_english, super_lookup | `engine.processor(name, { namespace })`, `engine.translator(name, { namespace })` |
-| Read syllable boundaries | no | no | four components | **out**: needs an upstream accessor |
+| Read syllable boundaries | no | no | four components | `candidate.syllables`, `composition.syllables` |
 | Build a candidate from a dictionary entry | no | no | no | **out**: no dictionary-entry type |
 
 ## What remains
 
 | Component | Needs | Why it stays out |
 | --- | --- | --- |
-| Wanxiang `partial_commit` | cut the input at the Nth syllable | syllable ranges |
-| Wanxiang `force_upper_aux` | split the input before transforming the aux code | syllable ranges |
-| Wanxiang `super_lookup` | align a candidate with syllable offsets | syllable ranges; the translator proxy already landed |
-| Wanxiang `super_processor` | compare a candidate's character count with its syllable count | syllable ranges |
+| Wanxiang `force_upper_aux` | split the input before transforming the aux code | expressible now; port pending |
+| Wanxiang `super_lookup` | align a candidate with syllable offsets | expressible now; port pending |
+| Wanxiang `super_processor` | compare a candidate's character count with its syllable count | expressible now; port pending |
 | Wanxiang `super_tips` | compile text files into a tips table, then follow the selection | build-time data; `store` is for small records |
 | Wanxiang `super_replacer` | compile 1730 lines of replacement tables | same, at a larger size |
 | Wanxiang `super_calculator` | evaluate a Lua-like expression | would be a parser, not a host capability |
@@ -164,33 +163,32 @@ row instead of re-reading a corpus.
 | sbsrf `utils/calculator` | evaluate a Lua expression with a function library | `eval`; the rime-ice calculator parses instead |
 | rime-ice `force_gc` | collect garbage explicitly | JavaScript owns its heap |
 
-## Upstream request: syllable boundaries
+## Syllable boundaries
 
 A phrase knows where its syllables split in the input. Rime keeps that in
 `Spans` vertices produced by a `PhraseSyllabifier`; the script translator
 reconstructs them from the syllable graph, the table translator from word
 lengths. The Lua plugin exposes the result through `Segment:spans()` and
-`Composition:spans()`, which live on its own C++ side and are not in core
-librime.
+`Composition:spans()`.
 
-Four Wanxiang components need the data: `partial_commit` cuts the input at a
-syllable, `force_upper_aux` splits the aux code, `super_lookup` aligns a
-candidate with tone offsets, and `super_processor` checks a candidate's syllable
-count. Every one of them would otherwise re-derive the pairing, including the
-byte-to-character and segment-boundary conversions.
-
-The smallest additive request keeps the type private:
+The host-side gap was the vertices. `Spans::vertices()` now returns them, so a
+binding does what librime-lua does:
 
 ```cpp
-// candidate.h: no new type, no vtable change
-RIME_DLL vector<size_t> GetCandidateSyllableVertices(const an<Candidate>& c);
+const an<Candidate> genuine = Candidate::GetGenuineCandidate(candidate);
+const auto vertices = As<Phrase>(genuine)
+                          ? As<Phrase>(genuine)->spans().vertices()
+                          : vector<size_t>{genuine->start(), genuine->end()};
 ```
 
-Implemented in `translator_commons.cc`, it unwraps the candidate, asks its
-`Phrase` for the syllabifier vertices, and returns sorted byte offsets; a
-candidate that is not a `Phrase` returns `{start, end}`. The plugin converts the
-offsets to JavaScript indices with the same helper it already uses for candidate
-and segment ranges, and exposes:
+`Phrase::spans()` and `Spans::vertices()` are header-inline, so no new exported
+symbol is needed; the only symbol is the already-exported
+`Candidate::GetGenuineCandidate`. `src/compat/spans.cc` keeps the gear header
+out of the bindings and returns the one span of a candidate that is not a
+`Phrase`.
+
+The plugin converts the byte offsets to JavaScript indices with the same helper
+it uses for candidate and segment ranges, and exposes:
 
 ```
 candidate.syllables      -> Array<{ start, end }> | null
@@ -203,9 +201,9 @@ are copies; a script never holds a `Spans` or a `Phrase`.
 
 Rejected alternatives: expose `Spans` or `Phrase`; rebuild `ScriptSyllabifier`
 from the exported `Prism` and `Syllabifier`, which duplicates rime's DFS and
-correction rules; ship a merged-build-only member, which would make the contract
-depend on the build mode. Until the accessor exists the name does not ship, and
-`partial_commit` is recorded as a limitation rather than worked around.
+correction rules; add a `RIME_DLL` free function, which became unnecessary once
+`Spans::vertices()` existed and the inline path passed the Windows symbol
+guard.
 
 ## Port decisions
 
@@ -374,11 +372,11 @@ which only works while the filter order leaves that object visible.
 **`partial_commit` (Wanxiang, product).**
 Observes the composition's spans, the caret and the selection. Decides which
 part of the composition to commit and which to keep. Emits a commit and input
-edits.
-*Blocked:* core librime has no syllable accessor; see the upstream request
-above. At segment boundaries the same cut is expressible with `segments` and
-`input.slice`; inside a segment it is not. Recorded as a limitation rather than
-worked around.
+edits. Keeps no state.
+*Needs:* `composition.syllables` for the cut, the caret, the selection, and
+`commitText`/`clear`/`pushInput` from a processor. Ships as
+`sample/js/partial_commit.js`; the original's `[`/`]` half is
+`sample/js/select_character.js`.
 
 ## Pilots
 
@@ -412,7 +410,7 @@ them. Each was judged explicitly.
 
 | Case | Verdict |
 | --- | --- |
-| Say what a candidate *is* beyond `type` (dictionary entry, syllables) | **No** for dictionary entries: it means exposing them, so `corrector` keeps scraping the comment. Syllables are the separate upstream request above. |
+| Say what a candidate *is* beyond `type` (dictionary entry, syllables) | **No** for dictionary entries: it means exposing them, so `corrector` keeps scraping the comment. Syllables are `candidate.syllables` and `composition.syllables` (see above). |
 | See past an earlier filter's rewrite | **No.** The one fact core itself asks for is the type, and `source` gives it. Text and comment of the shadowed candidate are ordering fragility; composing is the better rule. |
 | Suppress or delete a dictionary entry | **No.** Hiding at the filter is enough for the product; real deletion is a dictionary operation, not a display one. |
 | Per-candidate cancellation of learning | **No.** Needs the dictionary layer. |
@@ -429,11 +427,11 @@ shared `store` and the two gear proxies; each is covered by a real component
 and its tests.
 
 Everything else resolved into "out of scope" (a raw database or dictionary,
-`eval`, `spans`) or "already portable" (suppression, persistence, `type`, key
-parsing, map reads, explicit user dictionary writes). Framework composition is
-now a supported addition, shaped as two typed proxies rather than a generic
-`component(kind, name)`; the processor and translator forms are pinned in
-`test/gear_api_test.cc`, and the Windows DLL check is still pending.
+`eval`, `Spans` objects) or "already portable" (suppression, persistence,
+`type`, key parsing, map reads, explicit user dictionary writes). Framework
+composition is now a supported addition, shaped as two typed proxies rather
+than a generic `component(kind, name)`; the processor and translator forms are
+pinned in `test/gear_api_test.cc`, and the Windows DLL check is still pending.
 
 Two observations are worth keeping in mind but are not API work: a built-in
 `key_binder` binding cannot be conditioned on the input, so that needs a

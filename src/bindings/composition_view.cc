@@ -1,11 +1,18 @@
 #include "bindings/composition_view.h"
 
+#include <algorithm>
 #include <utility>
+#include <vector>
+
+#include <rime/candidate.h>
+#include <rime/segmentation.h>
 
 #include "bindings/input_spec.h"
 #include "bindings/offsets.h"
 #include "bindings/rime_module.h"
 #include "bindings/segment_view.h"
+#include "bindings/syllables.h"
+#include "compat/spans.h"
 #include "lib/js/class.h"
 
 namespace rime {
@@ -101,6 +108,33 @@ JSValue ReadCurrentEnd(JSContext* ctx,
     });
 }
 
+// The union of the selected candidates' syllable boundaries and the segment
+// bounds, the same set librime-lua's Composition:spans() builds.
+JSValue ReadSyllables(JSContext* ctx,
+                      JSValueConst this_value,
+                      int /*argc*/,
+                      JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        Segmentation* segmentation = Live(ctx, this_value);
+        std::vector<size_t> vertices;
+        for (const Segment& segment : *segmentation) {
+            if (const an<Candidate> candidate =
+                    SegmentCandidateAt(&segment, segment.selected_index)) {
+                const std::vector<size_t> candidate_vertices =
+                    compat::CandidateVertices(candidate);
+                vertices.insert(vertices.end(), candidate_vertices.begin(),
+                                candidate_vertices.end());
+            }
+            vertices.push_back(segment.start);
+            vertices.push_back(segment.end);
+        }
+        std::sort(vertices.begin(), vertices.end());
+        vertices.erase(std::unique(vertices.begin(), vertices.end()),
+                       vertices.end());
+        return SyllablesToValue(ctx, vertices, segmentation->input()).release();
+    });
+}
+
 // Composition::HasFinishedComposition is not exported by a shared rime on
 // Windows, so apply rime's rule to the segments it does publish.
 bool FinishedComposition(const Segmentation& composition) {
@@ -127,7 +161,7 @@ JSValue HasFinishedComposition(JSContext* ctx,
 const Getter kGetters[] = {
     {"segments", ReadSegments},     {"back", ReadBack},
     {"empty", ReadEmpty},           {"currentStart", ReadCurrentStart},
-    {"currentEnd", ReadCurrentEnd},
+    {"currentEnd", ReadCurrentEnd}, {"syllables", ReadSyllables},
 };
 
 const Method kMethods[] = {

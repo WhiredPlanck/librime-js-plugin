@@ -6,6 +6,7 @@
 #include <rime/candidate.h>
 #include <rime/config.h>
 #include <rime/context.h>
+#include <rime/gear/translator_commons.h>
 #include <rime/key_event.h>
 #include <rime/menu.h>
 #include <rime/schema.h>
@@ -15,6 +16,8 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gear/js_filter.h"
 #include "gear/js_processor.h"
@@ -30,6 +33,34 @@ namespace test {
 namespace {
 
 const std::filesystem::path kSampleDir = RIME_JS_SAMPLE_DIR;
+
+// A syllabifier with fixed vertices, so a Phrase can be tested without a
+// dictionary.
+class FixedSyllabifier : public PhraseSyllabifier {
+public:
+    explicit FixedSyllabifier(std::vector<size_t> vertices)
+        : vertices_(std::move(vertices)) {}
+
+    Spans Syllabify(const Phrase* /*phrase*/) override {
+        Spans spans;
+        spans.set_vertices(std::vector<size_t>(vertices_));
+        return spans;
+    }
+
+private:
+    std::vector<size_t> vertices_;
+};
+
+an<Phrase> PhraseWithVertices(const std::string& text,
+                              size_t start,
+                              size_t end,
+                              std::vector<size_t> vertices) {
+    auto entry = New<DictEntry>();
+    entry->text = text;
+    auto phrase = New<Phrase>(nullptr, "phrase", start, end, entry);
+    phrase->set_syllabifier(New<FixedSyllabifier>(std::move(vertices)));
+    return phrase;
+}
 
 class ProcessorTest : public GearTest {
 protected:
@@ -61,6 +92,21 @@ protected:
         ASSERT_TRUE(context->HasMenu());
     }
 
+    // Appends a segment whose only candidate is `candidate`.
+    void AddSegment(size_t start,
+                    size_t end,
+                    const an<Candidate>& candidate,
+                    Segment::Status status = Segment::kSelected) {
+        Segment segment(start, end);
+        segment.status = status;
+        segment.menu = New<Menu>();
+        auto source = New<FifoTranslation>();
+        source->Append(candidate);
+        segment.menu->AddTranslation(source);
+        segment.menu->Prepare(1);
+        engine_->context()->composition().push_back(segment);
+    }
+
     ProcessResult Process(const KeyEvent& key) {
         return processor_->ProcessKeyEvent(key);
     }
@@ -85,6 +131,43 @@ TEST_F(ProcessorTest, TakesTheLastCharacter) {
 TEST_F(ProcessorTest, IgnoresOtherKeys) {
     Select("nihao", "你好");
     EXPECT_EQ(Process(KeyEvent("a")), kNoop);
+    EXPECT_EQ(engine_->context()->input(), "nihao");
+}
+
+TEST_F(ProcessorTest, PartialCommitCutsAtASyllable) {
+    JsProcessor processor(TicketFor("partial_commit"), host_);
+    Context* context = engine_->context();
+    context->set_input("nihaoa");
+    AddSegment(0, 2, PhraseWithVertices("你", 0, 2, {0, 2}));
+    AddSegment(2, 6, PhraseWithVertices("好嘛", 2, 6, {2, 4, 6}),
+               Segment::kGuess);
+    ASSERT_TRUE(context->HasMenu());
+
+    // Ctrl+1 commits the first character of the selection, cuts the input after
+    // the first syllable of the current segment, and keeps "oa".
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Control+1")), kAccepted);
+    EXPECT_EQ(context->commit_history().latest_text(), "你好");
+    EXPECT_EQ(context->input(), "oa");
+}
+
+TEST_F(ProcessorTest, PartialCommitClampsTheCount) {
+    JsProcessor processor(TicketFor("partial_commit"), host_);
+    Context* context = engine_->context();
+    context->set_input("nihaoa");
+    AddSegment(0, 2, PhraseWithVertices("你", 0, 2, {0, 2}));
+    AddSegment(2, 6, PhraseWithVertices("好嘛", 2, 6, {2, 4, 6}),
+               Segment::kGuess);
+
+    // Ctrl+0 asks for ten characters; the candidate has two.
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Control+0")), kAccepted);
+    EXPECT_EQ(context->commit_history().latest_text(), "你好嘛");
+    EXPECT_TRUE(context->input().empty());
+}
+
+TEST_F(ProcessorTest, PartialCommitIgnoresAPlainDigit) {
+    JsProcessor processor(TicketFor("partial_commit"), host_);
+    Select("nihao", "你好");
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("1")), kNoop);
     EXPECT_EQ(engine_->context()->input(), "nihao");
 }
 

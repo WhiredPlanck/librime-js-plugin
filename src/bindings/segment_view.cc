@@ -145,23 +145,6 @@ JSValue ReadSelectedIndex(JSContext* ctx,
     });
 }
 
-// Menu::GetCandidateAt is not exported from a shared rime; prepare the menu
-// and read a one-candidate page, as it does internally.
-an<Candidate> CandidateAt(const Segment* segment, size_t index) {
-    if (!segment->menu || segment->status == Segment::kVoid || index > 999) {
-        return nullptr;
-    }
-    const an<Menu> menu = segment->menu;
-    if (menu->Prepare(index + 1) <= index) {
-        return nullptr;
-    }
-    std::unique_ptr<Page> page(menu->CreatePage(index + 1, 0));
-    if (!page || index >= page->candidates.size()) {
-        return nullptr;
-    }
-    return page->candidates[index];
-}
-
 JSValue ReadSelectedCandidate(JSContext* ctx,
                               JSValueConst this_value,
                               int /*argc*/,
@@ -171,7 +154,7 @@ JSValue ReadSelectedCandidate(JSContext* ctx,
             ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
         const Segment* segment = Live(ctx, this_value);
         const an<Candidate> candidate =
-            CandidateAt(segment, segment->selected_index);
+            SegmentCandidateAt(segment, segment->selected_index);
         if (!candidate) {
             return JS_NULL;
         }
@@ -193,8 +176,8 @@ JSValue GetCandidateAt(JSContext* ctx,
             ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
         const Segment* segment = Live(ctx, this_value);
         const int32_t index = ToInt32(ctx, argv[0]);
-        const an<Candidate> candidate =
-            CandidateAt(segment, index < 0 ? 0 : static_cast<size_t>(index));
+        const an<Candidate> candidate = SegmentCandidateAt(
+            segment, index < 0 ? 0 : static_cast<size_t>(index));
         if (!candidate) {
             return JS_NULL;
         }
@@ -294,6 +277,23 @@ JSValue SetStatus(JSContext* ctx,
 }
 
 }  // namespace
+
+// Menu::GetCandidateAt is not exported from a shared rime; prepare the menu
+// and read a one-candidate page, as it does internally.
+an<Candidate> SegmentCandidateAt(const Segment* segment, size_t index) {
+    if (!segment->menu || segment->status == Segment::kVoid || index > 999) {
+        return nullptr;
+    }
+    const an<Menu> menu = segment->menu;
+    if (menu->Prepare(index + 1) <= index) {
+        return nullptr;
+    }
+    std::unique_ptr<Page> page(menu->CreatePage(index + 1, 0));
+    if (!page || index >= page->candidates.size()) {
+        return nullptr;
+    }
+    return page->candidates[index];
+}
 
 Segment* LiveSegment(JSContext* ctx, JSValueConst value) {
     return Live(ctx, value);

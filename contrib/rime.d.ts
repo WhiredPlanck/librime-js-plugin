@@ -78,6 +78,12 @@ declare module "rime" {
     readonly end: number;
   }
 
+  /** One syllable, in JavaScript string indices into `context.input`. */
+  export interface SyllableSpan {
+    readonly start: number;
+    readonly end: number;
+  }
+
   /** What `filter` and `translate` may yield. A view keeps its identity. */
   export type CandidateOutput = string | CandidateSpec | Candidate;
 
@@ -170,6 +176,12 @@ declare module "rime" {
     readonly genuine: Candidate;
     readonly start: number;
     readonly end: number;
+    /**
+     * The syllable boundaries rime computed for this candidate, or `null` when
+     * it has no syllabifier. A candidate that is not a rime phrase has one
+     * span covering its range.
+     */
+    readonly syllables: readonly SyllableSpan[] | null;
     /** A new view with the same identity and the given fields overridden. */
     with(overrides: CandidateOverrides): Candidate;
     toJSON(): CandidateData;
@@ -211,6 +223,11 @@ declare module "rime" {
     /** JS string indices of the range rime is examining. */
     readonly currentStart: number;
     readonly currentEnd: number;
+    /**
+     * The union of the selected candidates' syllable boundaries and the
+     * segment bounds, in order.
+     */
+    readonly syllables: readonly SyllableSpan[];
     /** rime: `Composition::HasFinishedComposition()`. */
     hasFinishedComposition(): boolean;
   }

@@ -329,8 +329,15 @@ The fields of a view and of a plain object:
 | `quality` | number | higher wins |
 | `type` | string | the kind, and what rime acts on |
 | `start`, `end` | number | range in the input, as JavaScript string indices |
+| `syllables` | array of `{ start, end }`, or `null` | view only; the syllable boundaries rime computed for this candidate |
 | `source` | string | view only; the kind it was produced with |
 | `genuine` | candidate view | view only; the candidate under any shadow |
+
+`syllables` is a copy, not rime's object: each entry is a half-open range in
+`context.input` indices, the same coordinate system as `start`, `end` and the
+segment ranges. A candidate that is not a rime phrase has one span covering its
+range; `null` means rime has no syllabifier for it, so the boundaries are
+unknown rather than empty.
 
 ## Translators
 
@@ -494,6 +501,7 @@ composition or reach a segment's menu.
 | `back` | the last segment view, or `null` |
 | `empty` | boolean |
 | `currentStart`, `currentEnd` | JS string indices of the current range |
+| `syllables` | array of `{ start, end }`, the union of the selected candidates' boundaries and the segment bounds |
 | `hasFinishedComposition()` | boolean, rime's rule for a finished composition |
 
 `back` and `empty` are properties; `hasFinishedComposition()` is a method, as
@@ -503,8 +511,11 @@ still the writable segment views described above; only the composition object
 itself is read-only.
 `context.confirmedPos` remains the place to read the accepted prefix.
 
-There is no `spans()`: it is not part of core librime, and a component that
-needs it stays outside the v2 contract.
+`syllables` is the flat union, in order: a segment with a selected rime phrase
+contributes that phrase's boundaries, and every segment contributes its own
+bounds. It is the same set librime-lua's `Composition:spans()` builds, and it
+is what a partial commit needs to cut the input at the Nth syllable. The array
+is a copy; a script never holds rime's `Spans` or `Phrase`.
 
 ## Data objects
 

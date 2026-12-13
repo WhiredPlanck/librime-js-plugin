@@ -114,6 +114,10 @@ touches: `Memory`, `Poet`, `Spans`, `Switcher`, `TableTranslator`,
 `CommitHistory`, and `Segment`'s own methods. `Segment` and most
 `translation.h` classes are covered by #1243.
 
+`Spans` is the exception that is now used: `Phrase::spans()` and
+`Spans::vertices()` are header-inline, and `Candidate::GetGenuineCandidate` is
+exported, so `compat/spans.cc` links in both modes without a new export.
+
 ## What #1243 leaves out
 
 [#1243][pr1243] (open, with changes requested) marks, among others, `Candidate`,

@@ -8,6 +8,8 @@
 #include "bindings/candidate_spec.h"
 #include "bindings/offsets.h"
 #include "bindings/rime_module.h"
+#include "bindings/syllables.h"
+#include "compat/spans.h"
 #include "lib/js/class.h"
 
 namespace rime {
@@ -160,6 +162,24 @@ JSValue End(JSContext* ctx,
     });
 }
 
+// The syllable boundaries rime computed for this candidate. A null result
+// means rime does not know: the candidate is a Phrase without a syllabifier.
+// A candidate that is not a Phrase has one span, its own range.
+JSValue Syllables(JSContext* ctx,
+                  JSValueConst this_value,
+                  int /*argc*/,
+                  JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const View* view = Live(ctx, this_value);
+        const std::vector<size_t> vertices =
+            compat::CandidateVertices(view->candidate);
+        if (vertices.size() < 2) {
+            return JS_NULL;
+        }
+        return SyllablesToValue(ctx, vertices, view->input).release();
+    });
+}
+
 JSValue ToJSON(JSContext* ctx,
                JSValueConst this_value,
                int /*argc*/,
@@ -266,9 +286,10 @@ void RegisterCandidateView(JSContext* ctx, JSClassID* class_id) {
                 sizeof(kMethods) / sizeof(kMethods[0]), DestroyView);
 
     static const Getter kGetters[] = {
-        {"text", Text},       {"comment", Comment}, {"preedit", Preedit},
-        {"quality", Quality}, {"type", Type},       {"source", Source},
-        {"genuine", Genuine}, {"start", Start},     {"end", End},
+        {"text", Text},           {"comment", Comment}, {"preedit", Preedit},
+        {"quality", Quality},     {"type", Type},       {"source", Source},
+        {"genuine", Genuine},     {"start", Start},     {"end", End},
+        {"syllables", Syllables},
     };
     DefineGetters(ctx, *class_id, kGetters,
                   sizeof(kGetters) / sizeof(kGetters[0]));
