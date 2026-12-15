@@ -1,0 +1,12 @@
+{
+  "name": "librime-js",
+  "private": true,
+  "type": "module",
+  "description": "JavaScript test host for librime-js components",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --import ./test/js/register.js --test test/js"
+  }
+}

@@ -1,0 +1,1218 @@
+// The JavaScript test host for librime-js components.
+//
+// A component imports `{ ... } from "rime"`. Inside librime that module is the
+// native binding. This file implements the same documented surface in plain
+// JavaScript, so a test can load a component and drive it without building
+// librime. `loader.js` maps the `rime` specifier here.
+//
+// This is a test double, not a second engine. It has no dictionaries, no
+// spelling algebra and no native gears, it does not run the processor chain,
+// and it does not implement rime's engine policy around selection. The entries
+// it cannot honestly provide throw `UnsupportedError`; everything it does
+// provide follows doc/js-api.md. The contract tests in test/*_test.cc remain
+// the authority for the real plugin, so a component still needs one run inside
+// librime before release.
+//
+// The `__host` export at the bottom is for `harness.js` only. A real component
+// must never import it: it does not exist inside librime.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const INTERNAL = Symbol("rime.test.host");
+
+// Rime spells the modifier mask this way in rime/key_table.h.
+const SHIFT = 1 << 0;
+const LOCK = 1 << 1;
+const CONTROL = 1 << 2;
+const ALT = 1 << 3;
+const SUPER = 1 << 26;
+const RELEASE = 1 << 30;
+
+// ---------------------------------------------------------------------------
+// Process-wide values
+// ---------------------------------------------------------------------------
+
+const configuredDataDir = process.env.RIME_JS_TEST_DATA_DIR;
+const temporaryDataDir = configuredDataDir ? null : fs.mkdtempSync(path.join(os.tmpdir(), "rime-js-host-"));
+export const userDataDir = path.resolve(configuredDataDir ?? temporaryDataDir);
+export const sharedDataDir = path.join(userDataDir, "shared");
+export const syncDir = path.join(userDataDir, "sync");
+export const userId = "test";
+export const apiVersion = 1;
+export const version = "1.18.0-test";
+export const distribution = Object.freeze({ name: "Rime", codeName: "Test", version });
+
+fs.mkdirSync(sharedDataDir, { recursive: true });
+fs.mkdirSync(syncDir, { recursive: true });
+if (temporaryDataDir) {
+    process.on("exit", () => fs.rmSync(temporaryDataDir, { recursive: true, force: true }));
+}
+
+class UnsupportedError extends Error {
+    constructor(feature, reason) {
+        super(`${feature} is not available in the JavaScript test host: ${reason} Run it inside librime, or see doc/testing.md.`);
+        this.name = "UnsupportedError";
+    }
+}
+
+function unsupported(feature, reason) {
+    throw new UnsupportedError(feature, reason);
+}
+
+// ---------------------------------------------------------------------------
+// Candidate, segment and composition views
+// ---------------------------------------------------------------------------
+
+function freezeSpans(spans) {
+    if (spans === null) return null;
+    return Object.freeze(spans.map((span) => Object.freeze({ start: span.start, end: span.end })));
+}
+
+function checkSpan(span) {
+    if (!Number.isInteger(span.start) || !Number.isInteger(span.end) || span.start < 0 || span.end < span.start) {
+        throw new TypeError("a syllable span needs integer start and end, with start <= end");
+    }
+    return span;
+}
+
+// Host-only access to a segment's menu, so the documented view keeps exactly
+// the members doc/js-api.md lists.
+const CANDIDATES = Symbol("segment.candidates");
+const SELECT = Symbol("segment.select");
+
+class Candidate {
+    #fields;
+
+    constructor(token, fields) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Candidate() is not available; yield a candidate spec or use candidate.with()");
+        }
+        this.#fields = fields;
+        Object.freeze(this);
+    }
+
+    get text() {
+        return this.#fields.text;
+    }
+
+    get comment() {
+        return this.#fields.comment;
+    }
+
+    get preedit() {
+        return this.#fields.preedit;
+    }
+
+    get quality() {
+        return this.#fields.quality;
+    }
+
+    get type() {
+        return this.#fields.type;
+    }
+
+    get source() {
+        return this.#fields.source;
+    }
+
+    get genuine() {
+        return this.#fields.genuine ?? this;
+    }
+
+    get start() {
+        return this.#fields.start;
+    }
+
+    get end() {
+        return this.#fields.end;
+    }
+
+    get syllables() {
+        return this.#fields.syllables;
+    }
+
+    with(overrides) {
+        if (typeof overrides !== "object" || overrides === null) {
+            throw new TypeError("candidate.with() needs an object");
+        }
+        const base = this.#fields;
+        return new Candidate(INTERNAL, {
+            text: overrides.text === undefined ? base.text : String(overrides.text),
+            comment: overrides.comment === undefined ? base.comment : String(overrides.comment),
+            preedit: overrides.preedit === undefined ? base.preedit : String(overrides.preedit),
+            quality: overrides.quality === undefined ? base.quality : Number(overrides.quality),
+            type: overrides.type === undefined ? base.type : String(overrides.type),
+            source: base.source,
+            start: base.start,
+            end: base.end,
+            syllables: base.syllables,
+            genuine: base.genuine ?? this,
+        });
+    }
+
+    toJSON() {
+        const base = this.#fields;
+        return {
+            text: base.text,
+            comment: base.comment,
+            preedit: base.preedit,
+            quality: base.quality,
+            type: base.type,
+            start: base.start,
+            end: base.end,
+        };
+    }
+}
+Object.freeze(Candidate.prototype);
+
+class Segment {
+    #start;
+    #end;
+    #status;
+    #candidates;
+    #selectedIndex;
+    #prompt;
+    #tags;
+
+    constructor(token, fields) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Segment() is not available; the host owns every instance");
+        }
+        this.#start = fields.start;
+        this.#end = fields.end;
+        this.#status = fields.status;
+        this.#candidates = fields.candidates;
+        this.#selectedIndex = fields.selectedIndex;
+        this.#prompt = fields.prompt;
+        this.#tags = fields.tags;
+    }
+
+    get start() {
+        return this.#start;
+    }
+
+    get end() {
+        return this.#end;
+    }
+
+    get length() {
+        return this.#end - this.#start;
+    }
+
+    get status() {
+        return this.#status;
+    }
+
+    get selectedIndex() {
+        return this.#selectedIndex;
+    }
+
+    get selectedCandidate() {
+        return this.#candidates[this.#selectedIndex] ?? null;
+    }
+
+    get prompt() {
+        return this.#prompt;
+    }
+
+    get tags() {
+        return [...this.#tags];
+    }
+
+    hasTag(tag) {
+        return this.#tags.includes(tag);
+    }
+
+    addTag(tag) {
+        if (!this.#tags.includes(tag)) this.#tags.push(tag);
+    }
+
+    removeTag(tag) {
+        const at = this.#tags.indexOf(tag);
+        if (at >= 0) this.#tags.splice(at, 1);
+    }
+
+    setPrompt(text) {
+        this.#prompt = String(text);
+    }
+
+    setStatus(status) {
+        if (!["void", "guess", "selected", "confirmed"].includes(status)) {
+            throw new TypeError(`unknown segment status: ${status}`);
+        }
+        this.#status = status;
+    }
+
+    getCandidateAt(index) {
+        if (!Number.isInteger(index) || index < 0) return null;
+        return this.#candidates[index] ?? null;
+    }
+
+    get [CANDIDATES]() {
+        return this.#candidates;
+    }
+
+    [SELECT](index) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.#candidates.length) return false;
+        this.#selectedIndex = index;
+        return true;
+    }
+}
+Object.freeze(Segment.prototype);
+
+class Composition {
+    #segments;
+
+    constructor(token, segments) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Composition() is not available; the host owns every instance");
+        }
+        this.#segments = segments;
+    }
+
+    get segments() {
+        return this.#segments;
+    }
+
+    get back() {
+        return this.#segments.at(-1) ?? null;
+    }
+
+    get empty() {
+        return this.#segments.length === 0;
+    }
+
+    get currentStart() {
+        return this.back?.start ?? 0;
+    }
+
+    get currentEnd() {
+        return this.back?.end ?? 0;
+    }
+
+    get syllables() {
+        const vertices = new Set();
+        for (const segment of this.#segments) {
+            const candidate = segment.selectedCandidate;
+            if (candidate) {
+                for (const span of candidate.syllables ?? []) {
+                    vertices.add(span.start);
+                    vertices.add(span.end);
+                }
+            }
+            vertices.add(segment.start);
+            vertices.add(segment.end);
+        }
+        const sorted = [...vertices].sort((a, b) => a - b);
+        const spans = [];
+        for (let i = 1; i < sorted.length; i++) spans.push({ start: sorted[i - 1], end: sorted[i] });
+        return spans;
+    }
+
+    hasFinishedComposition() {
+        // The plugin builds this from segment statuses because
+        // Composition::HasFinishedComposition is not exported on Windows.
+        const segments = this.#segments;
+        if (segments.length === 0) return false;
+        let last = segments.length - 1;
+        if (last > 0 && segments[last].start === segments[last].end) last -= 1;
+        return segments[last].status === "selected" || segments[last].status === "confirmed";
+    }
+}
+Object.freeze(Composition.prototype);
+
+// ---------------------------------------------------------------------------
+// Configuration and engine
+// ---------------------------------------------------------------------------
+
+function cloneValue(value) {
+    return value === undefined ? undefined : structuredClone(value);
+}
+
+function pathParts(path) {
+    return String(path).split("/").filter((part) => part.length > 0);
+}
+
+class Config {
+    #root;
+
+    constructor(token, root) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Config() is not available; the host owns every instance");
+        }
+        this.#root = root;
+    }
+
+    get(path) {
+        let node = this.#root;
+        for (const part of pathParts(path)) {
+            if (node === null || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, part)) return undefined;
+            node = node[part];
+        }
+        return cloneValue(node);
+    }
+
+    set(path, value) {
+        const parts = pathParts(path);
+        if (parts.length === 0) return false;
+        let node = this.#root;
+        for (const part of parts.slice(0, -1)) {
+            if (node[part] === null || typeof node[part] !== "object" || Array.isArray(node[part])) {
+                node[part] = {};
+            }
+            node = node[part];
+        }
+        node[parts.at(-1)] = cloneValue(value);
+        return true;
+    }
+
+    getBool(path) {
+        const value = this.get(path);
+        return typeof value === "boolean" ? value : undefined;
+    }
+
+    getInt(path) {
+        const value = this.get(path);
+        return Number.isInteger(value) ? value : undefined;
+    }
+
+    getDouble(path) {
+        const value = this.get(path);
+        return typeof value === "number" ? value : undefined;
+    }
+
+    getString(path) {
+        const value = this.get(path);
+        return typeof value === "string" ? value : undefined;
+    }
+
+    getListSize(path) {
+        const value = this.get(path);
+        return Array.isArray(value) ? value.length : 0;
+    }
+
+    isNull(path) {
+        return this.get(path) === null;
+    }
+
+    isValue(path) {
+        const value = this.get(path);
+        return typeof value === "boolean" || typeof value === "number" || typeof value === "string";
+    }
+
+    isList(path) {
+        return Array.isArray(this.get(path));
+    }
+
+    isMap(path) {
+        const value = this.get(path);
+        return value !== null && typeof value === "object" && !Array.isArray(value);
+    }
+
+    setBool(path, value) {
+        if (typeof value !== "boolean") return false;
+        return this.set(path, value);
+    }
+
+    setInt(path, value) {
+        if (!Number.isInteger(value)) return false;
+        return this.set(path, value);
+    }
+
+    setDouble(path, value) {
+        if (typeof value !== "number") return false;
+        return this.set(path, value);
+    }
+
+    setString(path, value) {
+        if (typeof value !== "string") return false;
+        return this.set(path, value);
+    }
+}
+Object.freeze(Config.prototype);
+
+class Schema {
+    #fields;
+
+    constructor(token, fields) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Schema() is not available; the host owns every instance");
+        }
+        this.#fields = fields;
+    }
+
+    get schemaId() {
+        return this.#fields.schemaId;
+    }
+
+    get schemaName() {
+        return this.#fields.schemaName;
+    }
+
+    get selectKeys() {
+        return this.#fields.selectKeys;
+    }
+
+    set selectKeys(value) {
+        this.#fields.selectKeys = String(value);
+    }
+
+    get pageSize() {
+        return this.#fields.pageSize;
+    }
+
+    get pageDownCycle() {
+        return this.#fields.pageDownCycle;
+    }
+
+    get config() {
+        return this.#fields.config;
+    }
+}
+Object.freeze(Schema.prototype);
+
+class Subscription {
+    #detach;
+    #active = true;
+
+    constructor(token, detach) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Subscription() is not available; context.on() returns one");
+        }
+        this.#detach = detach;
+    }
+
+    off() {
+        if (!this.#active) return;
+        this.#active = false;
+        this.#detach();
+    }
+}
+Object.freeze(Subscription.prototype);
+
+class Context {
+    #engine;
+    #input = "";
+    #caret = 0;
+    #segments = [];
+    #options = new Map();
+    #properties = new Map();
+    #history = [];
+    #listeners = new Map();
+    #scope = null;
+    #composition;
+    #callSegment = null;
+
+    constructor(token, engine) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Context() is not available; engine.context returns one");
+        }
+        this.#engine = engine;
+        this.#composition = new Composition(INTERNAL, this.#segments);
+    }
+
+    get input() {
+        return this.#input;
+    }
+
+    get caretPos() {
+        return this.#caret;
+    }
+
+    get confirmedPos() {
+        let position = 0;
+        for (const segment of this.#segments) {
+            if (segment.status === "selected" || segment.status === "confirmed") position = segment.end;
+        }
+        return position;
+    }
+
+    get segment() {
+        return this.#callSegment ?? this.#segments.at(-1) ?? null;
+    }
+
+    get segments() {
+        return this.#segments;
+    }
+
+    get composition() {
+        return this.#composition;
+    }
+
+    get commitHistory() {
+        return this.#history.map((record) => ({ ...record }));
+    }
+
+    get options() {
+        const values = {};
+        for (const [name, value] of this.#options) values[name] = value;
+        return values;
+    }
+
+    get properties() {
+        const values = {};
+        for (const [name, value] of this.#properties) values[name] = value;
+        return values;
+    }
+
+    getCommitText() {
+        if (this.#options.get("dumb")) return "";
+        let text = "";
+        let end = 0;
+        for (const segment of this.#segments) {
+            const candidate = segment.selectedCandidate;
+            if (candidate) {
+                end = candidate.end;
+                text += candidate.text;
+            } else {
+                end = segment.end;
+                if (!segment.hasTag("phony")) text += this.#input.slice(segment.start, segment.end);
+            }
+        }
+        if (this.#input.length > end) text += this.#input.slice(end);
+        return text;
+    }
+
+    getScriptText() {
+        let text = "";
+        let start = 0;
+        let end = 0;
+        for (const segment of this.#segments) {
+            const candidate = segment.selectedCandidate;
+            end = candidate ? candidate.end : segment.end;
+            const preedit = candidate?.preedit ?? "";
+            if (preedit) text += preedit.replace("\t", "");
+            else if (!segment.hasTag("phony")) text += this.#input.slice(start, end);
+            start = end;
+        }
+        if (this.#input.length > end) text += this.#input.slice(end);
+        return text;
+    }
+
+    getPreedit() {
+        const input = this.#input;
+        const caretPos = this.#caret;
+        const segments = this.#segments;
+        let text = "";
+        let caret = null;
+        let selStart = 0;
+        let selEnd = -1;
+        let start = 0;
+        let end = 0;
+        for (let i = 0; i < segments.length; i++) {
+            start = end;
+            if (caretPos === start) caret = text.length;
+            const segment = segments[i];
+            const candidate = segment.selectedCandidate;
+            if (i < segments.length - 1) {
+                if (candidate) {
+                    end = candidate.end;
+                    text += candidate.text;
+                } else {
+                    end = segment.end;
+                    if (!segment.hasTag("phony")) text += input.slice(start, end);
+                }
+                continue;
+            }
+            selStart = text.length;
+            const preedit = candidate?.preedit ?? "";
+            if (preedit) {
+                end = candidate.end;
+                const placeholder = preedit.indexOf("\t");
+                if (placeholder >= 0) {
+                    text += preedit.slice(0, placeholder);
+                    if (caretPos === end && end === input.length) {
+                        selEnd = selStart + placeholder;
+                        caret = selEnd;
+                        text += preedit.slice(placeholder + 1);
+                    }
+                } else {
+                    text += preedit;
+                }
+            } else {
+                end = segment.end;
+                text += input.slice(start, end);
+            }
+        }
+        if (end < input.length) {
+            text += input.slice(end);
+            end = input.length;
+        }
+        if (caret === null) caret = text.length;
+        if (selEnd < 0) selEnd = text.length;
+        const prompt = segments.length ? segments.at(-1).prompt : "";
+        const cursor = this.#options.get("soft_cursor") ? "\u2038" : "";
+        if (cursor || prompt) {
+            const inserted = cursor + prompt;
+            text = text.slice(0, caret) + inserted + text.slice(caret);
+            if (caret < selStart) selStart += inserted.length;
+            if (caret < selEnd) selEnd += inserted.length;
+        }
+        return { text, caretPos: caret, selStart, selEnd };
+    }
+
+    getCandidatePreview() {
+        const source = this.#input;
+        if (this.#segments.length === 0) {
+            return { textBeforeSelection: "", selectedText: source, textAfterSelection: "" };
+        }
+        let active = this.#segments.length - 1;
+        while (active > 0 && this.#segments[active].start >= this.#segments[active].end) active -= 1;
+        let before = "";
+        for (let i = 0; i < active; i++) {
+            const segment = this.#segments[i];
+            const candidate = segment.selectedCandidate;
+            before += candidate ? candidate.text : this.#input.slice(segment.start, segment.end);
+        }
+        const segment = this.#segments[active];
+        const candidate = segment.selectedCandidate;
+        let end = segment.end;
+        let selected = "";
+        if (candidate && candidate.text) {
+            selected = candidate.text;
+            end = candidate.end;
+        }
+        if (!selected) selected = this.#input.slice(segment.start, segment.end);
+        return {
+            textBeforeSelection: before,
+            selectedText: selected,
+            textAfterSelection: source.length > end ? source.slice(end) : "",
+        };
+    }
+
+    getSelectedCandidate() {
+        return this.#segments.at(-1)?.selectedCandidate?.toJSON() ?? null;
+    }
+
+    isComposing() {
+        return this.#input.length > 0 || this.#segments.length > 0;
+    }
+
+    hasMenu() {
+        return this.#segments.length > 0 && this.#segments.at(-1)[CANDIDATES].length > 0;
+    }
+
+    commit() {
+        if (!this.isComposing()) return false;
+        this.#engine._commit(this.getCommitText(), "composition");
+        this.#fire("commit");
+        this.clear();
+        return true;
+    }
+
+    pushInput(text) {
+        text = String(text);
+        this.#input = this.#input.slice(0, this.#caret) + text + this.#input.slice(this.#caret);
+        this.#caret += text.length;
+        this.#fire("update");
+        return true;
+    }
+
+    popInput(count = 1) {
+        if (this.#caret === 0) return false;
+        const removed = Math.min(count, this.#caret);
+        this.#input = this.#input.slice(0, this.#caret - removed) + this.#input.slice(this.#caret);
+        this.#caret -= removed;
+        this.#fire("update");
+        return true;
+    }
+
+    deleteInput(count = 1) {
+        if (this.#caret >= this.#input.length) return false;
+        this.#input = this.#input.slice(0, this.#caret) + this.#input.slice(this.#caret + count);
+        this.#fire("update");
+        return true;
+    }
+
+    clear() {
+        this.#input = "";
+        this.#caret = 0;
+        this.#segments.length = 0;
+        this.#fire("update");
+    }
+
+    select(index) {
+        const segment = this.#segments.at(-1);
+        if (!segment || !segment[SELECT](index)) return false;
+        segment.setStatus("selected");
+        this.#fire("select");
+        return true;
+    }
+
+    highlight(index) {
+        const segment = this.#segments.at(-1);
+        if (!segment || !segment[SELECT](index)) return false;
+        this.#fire("select");
+        return true;
+    }
+
+    deleteCandidate(index) {
+        const segment = this.#segments.at(-1);
+        if (!segment) return false;
+        const candidates = segment[CANDIDATES];
+        if (!Number.isInteger(index) || index < 0 || index >= candidates.length) return false;
+        candidates.splice(index, 1);
+        if (segment.selectedIndex >= candidates.length) segment[SELECT](Math.max(0, candidates.length - 1));
+        this.#fire("delete");
+        return true;
+    }
+
+    confirmCurrentSelection() {
+        const segment = this.#segments.at(-1);
+        if (!segment) return false;
+        segment.setStatus("confirmed");
+        this.#fire("select");
+        return true;
+    }
+
+    deleteCurrentSelection() {
+        const segment = this.#segments.at(-1);
+        if (!segment) return false;
+        return this.deleteCandidate(segment.selectedIndex);
+    }
+
+    beginEditing() {
+        for (let i = this.#segments.length - 1; i >= 0; i--) {
+            const segment = this.#segments[i];
+            if (segment.status === "confirmed") return;
+            if (segment.status === "selected") {
+                segment.addTag("selectedBeforeEditing");
+                return;
+            }
+        }
+    }
+
+    clearTransientOptions() {
+        for (const name of [...this.#options.keys()]) {
+            if (name.startsWith("_")) this.#options.delete(name);
+        }
+        for (const name of [...this.#properties.keys()]) {
+            if (name.startsWith("_")) this.#properties.delete(name);
+        }
+    }
+
+    getOption(name) {
+        return this.#options.get(name) ?? false;
+    }
+
+    setOption(name, on) {
+        this.#options.set(String(name), Boolean(on));
+        this.#fire("optionUpdate", String(name));
+    }
+
+    getProperty(name) {
+        return this.#properties.get(name) ?? "";
+    }
+
+    setProperty(name, value) {
+        this.#properties.set(String(name), String(value));
+        this.#fire("propertyUpdate", String(name));
+    }
+
+    refreshNonConfirmedComposition() {
+        return true;
+    }
+
+    clearNonConfirmedComposition() {
+        return true;
+    }
+
+    setCaretPos(position) {
+        this.#caret = Math.max(0, Math.min(this.#input.length, Number(position)));
+    }
+
+    setInput(text) {
+        this.#input = String(text);
+        this.#caret = this.#input.length;
+    }
+
+    abortComposition() {
+        this.clear();
+        this.#fire("abort");
+    }
+
+    clearPreviousSegment() {
+        unsupported("context.clearPreviousSegment()", "it rewrites earlier segments and needs the engine's segment lifecycle.");
+    }
+
+    reopenPreviousSegment() {
+        unsupported("context.reopenPreviousSegment()", "it needs the engine's segment lifecycle.");
+    }
+
+    reopenPreviousSelection() {
+        unsupported("context.reopenPreviousSelection()", "it needs the engine's segment lifecycle.");
+    }
+
+    on(event, callback) {
+        const known = ["commit", "update", "select", "delete", "abort", "optionUpdate", "propertyUpdate", "unhandledKey"];
+        if (!known.includes(event)) throw new TypeError(`unknown event: ${event}`);
+        if (typeof callback !== "function") throw new TypeError("context.on() needs a callback");
+        const listeners = this.#listeners.get(event) ?? new Set();
+        const listener = (...args) => callback(...args);
+        listeners.add(listener);
+        this.#listeners.set(event, listeners);
+        const subscription = new Subscription(INTERNAL, () => {
+            this.#listeners.get(event)?.delete(listener);
+        });
+        if (this.#scope) this.#scope.subscriptions.push(subscription);
+        return subscription;
+    }
+
+    #fire(event, ...args) {
+        for (const listener of [...(this.#listeners.get(event) ?? [])]) listener(...args);
+    }
+
+    _enter(segment) {
+        const previous = this.#callSegment;
+        this.#callSegment = segment ?? this.#segments.at(-1) ?? null;
+        return previous;
+    }
+
+    _leave(previous) {
+        this.#callSegment = previous;
+    }
+
+    _scopeFor(component) {
+        const previous = this.#scope;
+        this.#scope = component;
+        return previous;
+    }
+
+    _unscope(previous) {
+        this.#scope = previous;
+    }
+
+    _reset(input, caret) {
+        this.#input = input;
+        this.#caret = caret;
+        this.#segments.length = 0;
+        this.#callSegment = null;
+    }
+
+    _historyPush(record) {
+        this.#history.push(Object.freeze(record));
+        if (this.#history.length > 20) this.#history.shift();
+    }
+}
+Object.freeze(Context.prototype);
+
+class Engine {
+    #context;
+    #shared;
+    #schema;
+    #schemas;
+    #sink = () => {};
+
+    constructor(token, schemas, sink) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Engine() is not available; createHost() makes one");
+        }
+        this.#schemas = schemas;
+        this.#schema = schemas.values().next().value;
+        this.#context = new Context(INTERNAL, this);
+        this.#shared = Object.create(null);
+        this.#sink = sink;
+    }
+
+    get context() {
+        return this.#context;
+    }
+
+    get schema() {
+        return this.#schema;
+    }
+
+    get shared() {
+        return this.#shared;
+    }
+
+    applySchema(id) {
+        const schema = this.#schemas.get(id);
+        if (!schema) throw new Error(`unknown schema: ${id}`);
+        this.#schema = schema;
+    }
+
+    commitText(text) {
+        this._commit(String(text), "raw");
+    }
+
+    processKey() {
+        unsupported("engine.processKey()", "it runs the schema's native processor chain.");
+    }
+
+    processor() {
+        unsupported("engine.processor()", "it builds a native processor.");
+    }
+
+    translator() {
+        unsupported("engine.translator()", "it builds a native translator.");
+    }
+
+    _commit(text, type) {
+        this.#context._historyPush({ type, text });
+        this.#sink(text);
+    }
+}
+Object.freeze(Engine.prototype);
+
+// ---------------------------------------------------------------------------
+// Persistence facades
+// ---------------------------------------------------------------------------
+
+const stores = new Map();
+
+function storeFile(name) {
+    if (typeof name !== "string" || name.length === 0 || name === "." || name === ".." || /[/\\]/.test(name)) {
+        throw new TypeError("store() takes a plain file name, not a path");
+    }
+    return path.join(userDataDir, "js-store", `${name}.json`);
+}
+
+class Store {
+    #file;
+    #values;
+
+    constructor(token, name) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Store() is not available; store() opens one");
+        }
+        this.#file = storeFile(name);
+        this.#values = new Map();
+        this.#load();
+    }
+
+    #load() {
+        let text;
+        try {
+            text = fs.readFileSync(this.#file, "utf8");
+        } catch (error) {
+            if (error.code === "ENOENT") return;
+            throw error;
+        }
+        const document = JSON.parse(text);
+        if (document.version !== 1) {
+            throw new Error(`unsupported store format ${document.version} in ${this.#file}`);
+        }
+        for (const [key, value] of Object.entries(document.values)) this.#values.set(key, value);
+    }
+
+    #save() {
+        fs.mkdirSync(path.dirname(this.#file), { recursive: true });
+        const values = Object.create(null);
+        for (const [key, value] of this.#values) values[key] = value;
+        const text = JSON.stringify({ version: 1, values });
+        const temporary = `${this.#file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+        fs.writeFileSync(temporary, text);
+        fs.renameSync(temporary, this.#file);
+    }
+
+    get(key) {
+        const value = this.#values.get(String(key));
+        return value === undefined ? undefined : cloneValue(value);
+    }
+
+    set(key, value) {
+        const text = JSON.stringify(value);
+        if (text === undefined) throw new TypeError("a store value must be representable as JSON");
+        this.#values.set(String(key), JSON.parse(text));
+        this.#save();
+    }
+
+    delete(key) {
+        const removed = this.#values.delete(String(key));
+        if (removed) this.#save();
+        return removed;
+    }
+
+    keys() {
+        return [...this.#values.keys()].sort();
+    }
+
+    entries() {
+        const values = Object.create(null);
+        for (const [key, value] of this.#values) values[key] = cloneValue(value);
+        return values;
+    }
+
+    clear() {
+        this.#values.clear();
+        this.#save();
+    }
+}
+Object.freeze(Store.prototype);
+
+export function store(name) {
+    const key = String(name);
+    let values = stores.get(key);
+    if (!values) {
+        values = new Store(INTERNAL, key);
+        stores.set(key, values);
+    }
+    return values;
+}
+
+function hostOnly(name) {
+    const facade = function () {
+        throw new TypeError(`new ${name}() is not available; the host owns every instance`);
+    };
+    Object.defineProperty(facade, "name", { value: name });
+    return facade;
+}
+
+class Projection {
+    constructor(token) {
+        if (token !== INTERNAL) throw new TypeError("new Projection() is not available; projection() returns one");
+    }
+
+    apply() {
+        unsupported("projection()", "it needs rime's compiled spelling algebra.");
+    }
+}
+Object.freeze(Projection.prototype);
+
+export function projection() {
+    unsupported("projection()", "it needs rime's compiled spelling algebra.");
+}
+
+export function parseKey() {
+    unsupported("parseKey()", "it needs rime's key table.");
+}
+
+export function parseSequence() {
+    unsupported("parseSequence()", "it needs rime's key table.");
+}
+
+export function dictionary() {
+    unsupported("dictionary()", "it needs a compiled table and prism.");
+}
+
+export function userDictionary() {
+    unsupported("userDictionary()", "it needs rime's user database.");
+}
+
+export function reverse() {
+    unsupported("reverse()", "it needs a compiled reverse dictionary.");
+}
+
+export function reverseFile() {
+    unsupported("reverseFile()", "it needs a compiled reverse dictionary.");
+}
+
+const Dictionary = hostOnly("Dictionary");
+const UserDictionary = hostOnly("UserDictionary");
+const Reverse = hostOnly("Reverse");
+const Processor = hostOnly("Processor");
+const Translator = hostOnly("Translator");
+
+// ---------------------------------------------------------------------------
+// Host hooks
+// ---------------------------------------------------------------------------
+
+function makeConfig(root) {
+    return new Config(INTERNAL, root);
+}
+
+function makeSchema({ schemaId = "test", schemaName = "Test", config = {}, selectKeys = "1234567890", pageSize = 5, pageDownCycle = false } = {}) {
+    const root = cloneValue(config) ?? {};
+    return new Schema(INTERNAL, {
+        schemaId,
+        schemaName,
+        config: makeConfig(root),
+        selectKeys,
+        pageSize,
+        pageDownCycle,
+    });
+}
+
+function makeCandidate(spec, defaults = {}) {
+    if (!spec || typeof spec !== "object") throw new TypeError("a candidate spec needs an object");
+    if (typeof spec.text !== "string") throw new TypeError("a candidate spec needs text");
+    const start = spec.start ?? defaults.start ?? 0;
+    const end = spec.end ?? defaults.end ?? start;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) {
+        throw new TypeError("a candidate range needs integer start and end, with start <= end");
+    }
+    const type = spec.type ?? defaults.type ?? "test";
+    let syllables;
+    if (spec.syllables === null) syllables = null;
+    else if (spec.syllables === undefined) syllables = freezeSpans([{ start, end }]);
+    else syllables = freezeSpans(spec.syllables.map(checkSpan));
+    return new Candidate(INTERNAL, {
+        text: spec.text,
+        comment: spec.comment === undefined ? "" : String(spec.comment),
+        preedit: spec.preedit === undefined ? "" : String(spec.preedit),
+        quality: spec.quality === undefined ? 0 : Number(spec.quality),
+        type: String(type),
+        source: String(type),
+        start,
+        end,
+        syllables,
+    });
+}
+
+function makeSegment(spec, type) {
+    const start = spec.start ?? 0;
+    const end = spec.end ?? start;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) {
+        throw new TypeError("a segment needs integer start and end, with start <= end");
+    }
+    const status = spec.status ?? "selected";
+    if (!["void", "guess", "selected", "confirmed"].includes(status)) {
+        throw new TypeError(`unknown segment status: ${status}`);
+    }
+    const candidates = (spec.candidates ?? []).map((candidate) => makeCandidate(candidate, { start, end, type }));
+    const selectedIndex = spec.selectedIndex ?? 0;
+    if (!Number.isInteger(selectedIndex) || selectedIndex < 0) {
+        throw new TypeError("selectedIndex must be a non-negative integer");
+    }
+    return new Segment(INTERNAL, {
+        start,
+        end,
+        status,
+        candidates,
+        selectedIndex,
+        prompt: spec.prompt === undefined ? "" : String(spec.prompt),
+        tags: (spec.tags ?? []).map(String),
+    });
+}
+
+function makeEngine({ schemas = null, schemaId = "test", config = {}, schemaName = "Test", sink = () => {} } = {}) {
+    const named = new Map();
+    if (schemas && Object.keys(schemas).length > 0) {
+        for (const [id, options] of Object.entries(schemas)) named.set(id, makeSchema({ schemaId: id, ...options }));
+    } else {
+        const schema = makeSchema({ schemaId, schemaName, config });
+        named.set(schema.schemaId, schema);
+    }
+    const engine = new Engine(INTERNAL, named, sink);
+    const wanted = named.get(schemaId);
+    if (wanted) engine.applySchema(schemaId);
+    return engine;
+}
+
+export {
+    Candidate,
+    Segment,
+    Composition,
+    Context,
+    Config,
+    Schema,
+    Engine,
+    Subscription,
+    Store,
+    Projection,
+    Dictionary,
+    UserDictionary,
+    Reverse,
+    Processor,
+    Translator,
+};
+
+export const __host = Object.freeze({
+    makeEngine,
+    makeCandidate,
+    makeSegment,
+    keyMasks: Object.freeze({ SHIFT, LOCK, CONTROL, ALT, SUPER, RELEASE }),
+});

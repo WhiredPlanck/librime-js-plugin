@@ -55,6 +55,7 @@ named exports.
 | [`doc/design.md`](doc/design.md) | why the API has this shape, what it rejects, and what that costs |
 | [`doc/benchmark.md`](doc/benchmark.md) | the performance and memory baseline, and how to run it |
 | [`doc/contract-tests.md`](doc/contract-tests.md) | the tests that lock the surface and behaviour, plus the mutations that break them |
+| [`doc/testing.md`](doc/testing.md) | running a component in Node without building librime, and what the test host does not model |
 | [`doc/naming.md`](doc/naming.md) | how names are chosen, the rime mapping, and the one-name-per-concept rule |
 | [`contrib/rime.d.ts`](contrib/rime.d.ts) | the `rime` module's types, for editors and `tsc --checkJs` |
 | [`contrib/jsconfig.json`](contrib/jsconfig.json) | a starting point for type-checking components under `<user data>/js/` |
@@ -177,6 +178,18 @@ ctest --test-dir build -R rime-js
 They cover the runtime, the four component types against a real engine, and
 every shipped sample, including components ported from existing schemas. This
 keeps the documentation, the samples and the code in step.
+
+Without a librime build, the JavaScript test host runs a component's handlers in
+Node:
+
+```bash
+npm test
+```
+
+It maps `rime` to `test/js/rime.js`, so the component runs unchanged; see
+[`doc/testing.md`](doc/testing.md) for the harness, what it models and what it
+leaves to the C++ tests. The host is a test double; a release still needs a run
+inside librime.
 
 When Python 3 is available, ctest also registers `rime-js-api-coverage`, which
 compares `contrib/rime.d.ts` with the binding tables. A name that exists in only

@@ -1,0 +1,262 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+import { Candidate, dictionary, parseKey, store, userDataDir } from "rime";
+import { createHost, key } from "./harness.js";
+
+test("a candidate is a view with no own fields", () => {
+    const host = createHost();
+    const segment = host.addSegment({ start: 0, end: 2, candidates: [{ text: "你好" }] });
+    const candidate = segment.selectedCandidate;
+
+    assert.deepEqual(Object.keys(candidate), []);
+    assert.deepEqual({ ...candidate }, {});
+    assert.equal(candidate.type, "test");
+    assert.equal(candidate.source, "test");
+    assert.equal(candidate.genuine, candidate);
+    assert.deepEqual(candidate.toJSON(), {
+        text: "你好",
+        comment: "",
+        preedit: "",
+        quality: 0,
+        type: "test",
+        start: 0,
+        end: 2,
+    });
+
+    const derived = candidate.with({ text: "改", quality: 3 });
+    assert.notEqual(derived, candidate);
+    assert.equal(derived.text, "改");
+    assert.equal(derived.quality, 3);
+    assert.equal(derived.type, "test");
+    assert.equal(derived.source, "test");
+    assert.equal(derived.genuine, candidate);
+    assert.equal(derived.start, 0);
+    assert.equal(derived.end, 2);
+
+    assert.throws(() => new Candidate(), TypeError);
+});
+
+test("a candidate has one span unless the test gives it syllables", () => {
+    const host = createHost();
+    const plain = host.addSegment({ start: 1, end: 4, candidates: [{ text: "abc" }] }).selectedCandidate;
+    assert.deepEqual(plain.syllables, [{ start: 1, end: 4 }]);
+
+    const parsed = host.addSegment({
+        start: 1,
+        end: 4,
+        candidates: [{ text: "abc", syllables: [{ start: 1, end: 2 }, { start: 2, end: 4 }] }],
+    }).selectedCandidate;
+    assert.deepEqual(parsed.syllables, [{ start: 1, end: 2 }, { start: 2, end: 4 }]);
+
+    const unknown = host.addSegment({ start: 1, end: 4, candidates: [{ text: "abc", syllables: null }] }).selectedCandidate;
+    assert.equal(unknown.syllables, null);
+});
+
+test("a composition unions the selected candidates with the segment bounds", () => {
+    const host = createHost();
+    host.compose({
+        input: "nihaoa",
+        segments: [
+            { start: 0, end: 2, status: "selected", candidates: [{ text: "你", syllables: [{ start: 0, end: 2 }] }] },
+            {
+                start: 2,
+                end: 6,
+                status: "guess",
+                candidates: [{ text: "好嘛", syllables: [{ start: 2, end: 4 }, { start: 4, end: 6 }] }],
+            },
+        ],
+    });
+    const composition = host.context.composition;
+    assert.deepEqual(composition.syllables, [
+        { start: 0, end: 2 },
+        { start: 2, end: 4 },
+        { start: 4, end: 6 },
+    ]);
+    assert.equal(composition.currentStart, 2);
+    assert.equal(composition.currentEnd, 6);
+    assert.equal(composition.hasFinishedComposition(), false);
+    assert.equal(host.context.confirmedPos, 2);
+});
+
+test("config reads nested paths and reports absent values", () => {
+    const host = createHost({
+        config: { key_binder: { drop_cand: "Control+d" }, partial_commit: { control_digits: false } },
+    });
+    const config = host.engine.schema.config;
+    assert.equal(config.getString("key_binder/drop_cand"), "Control+d");
+    assert.equal(config.getBool("partial_commit/control_digits"), false);
+    assert.equal(config.getInt("key_binder/drop_cand"), undefined);
+    assert.equal(config.get("missing/path"), undefined);
+    assert.deepEqual(config.get("key_binder"), { drop_cand: "Control+d" });
+    assert.equal(config.getListSize("missing"), 0);
+});
+
+test("context actions emit events and keep commit history", () => {
+    const host = createHost();
+    const context = host.context;
+    const updates = [];
+    const commits = [];
+    context.on("update", () => updates.push(context.input));
+    context.on("commit", () => commits.push(context.getCommitText()));
+
+    host.compose({ input: "ni", segments: [{ start: 0, end: 2, candidates: [{ text: "你" }] }] });
+    assert.equal(context.hasMenu(), true);
+    assert.equal(context.isComposing(), true);
+    assert.equal(context.getSelectedCandidate().text, "你");
+    assert.equal(context.getScriptText(), "ni");
+
+    context.pushInput("h");
+    assert.equal(context.input, "nih");
+    assert.equal(context.commit(), true);
+    assert.deepEqual(host.committed, ["你h"]);
+    assert.deepEqual(commits, ["你h"]);
+    assert.equal(context.input, "");
+    assert.equal(context.commitHistory.at(-1).text, "你h");
+    assert.deepEqual(updates, ["nih", ""]);
+});
+
+test("a subscription dies with its component", () => {
+    let hits = 0;
+    const module = {
+        create({ engine }) {
+            engine.context.on("optionUpdate", () => {
+                hits += 1;
+            });
+            return {};
+        },
+    };
+    const host = createHost();
+    const component = host.translator(module, { name: "subscriber" });
+    host.context.setOption("first", true);
+    assert.equal(hits, 1);
+    component.dispose();
+    host.context.setOption("first", false);
+    assert.equal(hits, 1);
+});
+
+test("store keeps JSON values, copies them and survives __proto__", () => {
+    const name = `host_store_${process.pid}`;
+    const values = store(name);
+    values.clear();
+
+    values.set("word", { text: "remembered", count: 2 });
+    values.set("other", [1, null, true]);
+    assert.equal(values.delete("other"), true);
+    assert.equal(values.delete("other"), false);
+    assert.deepEqual(values.keys(), ["word"]);
+
+    const word = values.get("word");
+    word.count = 9;
+    assert.equal(values.get("word").count, 2);
+
+    assert.throws(() => values.set("function", () => 1), TypeError);
+    const cycle = {};
+    cycle.self = cycle;
+    assert.throws(() => values.set("cycle", cycle), TypeError);
+
+    values.set("__proto__", { polluted: true });
+    const entries = values.entries();
+    assert.equal(Object.getPrototypeOf(entries), null);
+    assert.equal({}.polluted, undefined);
+    assert.equal(entries["__proto__"].polluted, true);
+    assert.ok(fs.existsSync(path.join(userDataDir, "js-store", `${name}.json`)));
+
+    values.clear();
+    assert.deepEqual(values.keys(), []);
+});
+
+test("shared state is one object per host and has no prototype", () => {
+    const first = createHost();
+    const second = createHost();
+    first.engine.shared.marker = "seen";
+    assert.equal(first.engine.shared["__proto__"], undefined);
+    assert.equal(Object.getPrototypeOf(first.engine.shared), null);
+    assert.equal(second.engine.shared.marker, undefined);
+});
+
+test("translators and filters get their defaults", () => {
+    const host = createHost();
+    const translator = host.translator(
+        {
+            *translate(input) {
+                yield input;
+                yield { text: `${input}!`, quality: 2 };
+            },
+        },
+        { name: "echo" },
+    );
+    const translated = translator.query("hi");
+    assert.deepEqual(translated.map((candidate) => candidate.text), ["hi", "hi!"]);
+    assert.equal(translated[0].type, "echo");
+    assert.equal(translated[1].quality, 2);
+
+    const passthrough = host.filter({}, { name: "noop" });
+    assert.deepEqual(passthrough.apply(translated).map((candidate) => candidate.text), ["hi", "hi!"]);
+
+    const suppressed = host.filter({ *filter() {} }, { name: "drop" });
+    assert.deepEqual(suppressed.apply(translated), []);
+
+    const gated = host.filter(
+        {
+            tagsMatch: (segment) => segment.hasTag("keep"),
+            *filter(translation) {
+                yield* [...translation].slice(0, 1);
+            },
+        },
+        { name: "gated" },
+    );
+    const segment = host.addSegment({ start: 0, end: 2, candidates: [] });
+    assert.deepEqual(gated.apply(translated, segment).map((candidate) => candidate.text), ["hi", "hi!"]);
+    segment.addTag("keep");
+    assert.deepEqual(gated.apply(translated, segment).map((candidate) => candidate.text), ["hi"]);
+});
+
+test("keys carry the modifiers a processor reads", () => {
+    const control = key("Control+1");
+    assert.equal(control.keycode, 0x31);
+    assert.equal(control.ctrl, true);
+    assert.equal(control.shift, false);
+    assert.equal(control.repr, "Control+1");
+    assert.equal(key("space").keycode, 0x20);
+    assert.equal(key("bracketleft").keycode, 0x5b);
+    assert.equal(key("Return").keycode, 0xff0d);
+    assert.equal(key("Control+d", { release: true }).release, true);
+});
+
+test("a component can be given a schema to switch to", () => {
+    const host = createHost({
+        schemas: { first: { config: { value: 1 } }, second: { config: { value: 2 } } },
+        schemaId: "first",
+    });
+    assert.equal(host.engine.schema.config.getInt("value"), 1);
+    host.engine.applySchema("second");
+    assert.equal(host.engine.schema.config.getInt("value"), 2);
+    assert.throws(() => host.engine.applySchema("missing"), /unknown schema/);
+});
+
+test("a segmentor receives the segmentation and returns its result", () => {
+    const host = createHost();
+    host.compose({ input: "abc", segments: [{ start: 0, end: 2, candidates: [] }] });
+    const segmentor = host.segmentor(
+        {
+            segment({ input, segments, currentStart, currentEnd }) {
+                assert.equal(input, "abc");
+                assert.equal(segments.length, 1);
+                return { segments: [{ start: currentStart, end: currentEnd }], stop: true };
+            },
+        },
+        { name: "whole" },
+    );
+    assert.deepEqual(segmentor.segment(), { segments: [{ start: 0, end: 2 }], stop: true });
+});
+
+test("entries the host cannot provide fail loudly", () => {
+    const host = createHost();
+    assert.throws(() => parseKey("a"), /not available in the JavaScript test host/);
+    assert.throws(() => dictionary("luna"), /compiled table/);
+    assert.throws(() => host.engine.processKey("a"), /native processor chain/);
+    assert.throws(() => host.context.reopenPreviousSegment(), /segment lifecycle/);
+});

@@ -3,6 +3,19 @@ name: CI
 on: [push, pull_request, workflow_dispatch]
 
 jobs:
+  js:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the components without librime
+        run: npm test
+
   macos:
     uses: rime/librime/.github/workflows/macos-build.yml@master
     with:
