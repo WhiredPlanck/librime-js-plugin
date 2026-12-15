@@ -125,6 +125,7 @@ function makeComponent(host, module, info) {
 
 /** Creates a mock engine plus the helpers a test needs to drive a component. */
 export function createHost(options = {}) {
+    for (const [name, table] of Object.entries(options.reverse ?? {})) __host.registerReverse(name, table);
     const committed = [];
     const engine = __host.makeEngine({ ...options, sink: (text) => committed.push(text) });
     const context = engine.context;
@@ -147,6 +148,11 @@ export function createHost(options = {}) {
             const segment = __host.makeSegment(spec, "test");
             context.segments.push(segment);
             return segment;
+        },
+
+        /** Fires the update notifier, as the engine does after a recompute. */
+        update() {
+            context._notify("update");
         },
 
         /** A translator handler loaded from `module`. */

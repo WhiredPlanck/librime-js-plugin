@@ -90,8 +90,24 @@ host.compose({
 ```
 
 Commits reach `host.committed`, in the order the engine would emit them.
-`component.dispose()` runs `dispose()` and drops the subscriptions the component
-made through `context.on()`, including a subscription made while a handler runs.
+`host.update()` fires the update notifier, as the engine does after it
+recomputes: a component that listens to `update` uses it to see the composition
+that `compose()` built. `component.dispose()` runs `dispose()` and drops the
+subscriptions the component made through `context.on()`, including a
+subscription made while a handler runs.
+
+`reverse()` reads a table the host registers, keyed by dictionary name:
+
+```js
+const host = createHost({
+    config: { translator: { dictionary: "wanxiang_pro" } },
+    reverse: { wanxiang_pro: { "你": "ni", "好": "hao" } },
+});
+```
+
+The value is what the plugin's reverse lookup returns for that text, so a
+dictionary that writes `ni;NI` keeps both parts. `reverseFile()` is still
+missing.
 
 ## What the host models
 
@@ -102,7 +118,7 @@ made through `context.on()`, including a subscription made while a handler runs.
   events. Actions emit the notifier a subscription would receive.
 - `Config` with `/`-separated paths and the typed getters and setters,
   `Schema`, `Engine` (including `shared`), `store` with the same JSON values,
-  file envelope and atomic write.
+  file envelope and atomic write, and `reverse()` over the registered table.
 - `KeyInfo` through `harness.key("Control+d")`, with rime's X11 keysyms and
   modifier masks, so a processor sees the same `repr`, `keycode` and flags.
 - The translator, filter and segmentor defaults: a string becomes a candidate
@@ -113,8 +129,8 @@ made through `context.on()`, including a subscription made while a handler runs.
 These entries throw an `UnsupportedError` that names the feature, rather than
 returning something plausible:
 
-- `dictionary()`, `userDictionary()`, `reverse()`, `reverseFile()`,
-  `projection()`, `parseKey()`, `parseSequence()`
+- `dictionary()`, `userDictionary()`, `reverseFile()`, `projection()`,
+  `parseKey()`, `parseSequence()`
 - `engine.processKey()`, `engine.processor()`, `engine.translator()`
 - `context.clearPreviousSegment()`, `reopenPreviousSegment()`,
   `reopenPreviousSelection()`

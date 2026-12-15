@@ -6,11 +6,14 @@
 #include <rime/candidate.h>
 #include <rime/config.h>
 #include <rime/context.h>
+#include <rime/dict/reverse_lookup_dictionary.h>
+#include <rime/dict/vocabulary.h>
 #include <rime/gear/translator_commons.h>
 #include <rime/key_event.h>
 #include <rime/menu.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
+#include <rime/service.h>
 #include <rime/translation.h>
 
 #include <filesystem>
@@ -60,6 +63,21 @@ an<Phrase> PhraseWithVertices(const std::string& text,
     auto phrase = New<Phrase>(nullptr, "phrase", start, end, entry);
     phrase->set_syllabifier(New<FixedSyllabifier>(std::move(vertices)));
     return phrase;
+}
+
+// A reverse dictionary for the auxiliary-code lookup: 你 -> ni, 好 -> hao.
+void WriteAuxReverse(const std::string& name) {
+    const path file =
+        Service::instance().deployer().staging_dir / (name + ".reverse.bin");
+    ReverseDb reverse(file);
+    Syllabary syllables{"ni", "hao"};
+    Vocabulary vocabulary;
+    // Syllabary is a set, so "hao" is index 0 and "ni" is index 1.
+    vocabulary[0].entries.push_back({"\xe5\xa5\xbd", Code{}, 1.0});
+    vocabulary[1].entries.push_back({"\xe4\xbd\xa0", Code{}, 1.0});
+    ReverseLookupTable stems;
+    ASSERT_TRUE(reverse.Build(nullptr, syllables, vocabulary, stems, 0));
+    ASSERT_TRUE(reverse.Save());
 }
 
 class ProcessorTest : public GearTest {
@@ -169,6 +187,48 @@ TEST_F(ProcessorTest, PartialCommitIgnoresAPlainDigit) {
     Select("nihao", "你好");
     EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("1")), kNoop);
     EXPECT_EQ(engine_->context()->input(), "nihao");
+}
+
+TEST_F(ProcessorTest, ForceUpperAuxAppliesTheAuxiliaryCode) {
+    const std::string dictionary = "force_upper_aux_test";
+    WriteAuxReverse(dictionary);
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("translator/dictionary", dictionary));
+    ASSERT_TRUE(config->SetString("force_upper_aux/hotkey", "Tab"));
+
+    Context* context = engine_->context();
+    context->set_input("nihc");
+    AddSegment(0, 4,
+               PhraseWithVertices("\xe4\xbd\xa0\xe5\xa5\xbd", 0, 4, {0, 2, 4}));
+    ASSERT_TRUE(context->HasMenu());
+
+    JsProcessor processor(TicketFor("force_upper_aux"), host_);
+
+    // The first Tab locks both syllables, the second drops the last one, the
+    // third restores it, and BackSpace gives back what was typed.
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Tab")), kAccepted);
+    EXPECT_EQ(context->input(), "niNIhcHA");
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Tab")), kAccepted);
+    EXPECT_EQ(context->input(), "niNIhc");
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Tab")), kAccepted);
+    EXPECT_EQ(context->input(), "niNIhcHA");
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("BackSpace")), kAccepted);
+    EXPECT_EQ(context->input(), "nihc");
+}
+
+TEST_F(ProcessorTest, ForceUpperAuxLeavesAWordWithoutAnAuxiliaryCode) {
+    const std::string dictionary = "force_upper_aux_test";
+    WriteAuxReverse(dictionary);
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("translator/dictionary", dictionary));
+
+    Context* context = engine_->context();
+    context->set_input("ma");
+    AddSegment(0, 2, PhraseWithVertices("\xe5\x98\x9b", 0, 2, {0, 2}));
+
+    JsProcessor processor(TicketFor("force_upper_aux"), host_);
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Tab")), kNoop);
+    EXPECT_EQ(context->input(), "ma");
 }
 
 TEST_F(ProcessorTest, PairsCommitTheClosingSymbol) {

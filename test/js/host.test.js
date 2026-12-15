@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { Candidate, dictionary, parseKey, store, userDataDir } from "rime";
+import { Candidate, dictionary, parseKey, reverse, store, userDataDir } from "rime";
 import { createHost, key } from "./harness.js";
 
 test("a candidate is a view with no own fields", () => {
@@ -259,4 +259,12 @@ test("entries the host cannot provide fail loudly", () => {
     assert.throws(() => dictionary("luna"), /compiled table/);
     assert.throws(() => host.engine.processKey("a"), /native processor chain/);
     assert.throws(() => host.context.reopenPreviousSegment(), /segment lifecycle/);
+});
+
+test("reverse reads the table a host registers", () => {
+    createHost({ reverse: { force_reverse: { "你": "ni;NI", "好": "hao" } } });
+    const dictionary = reverse("force_reverse");
+    assert.equal(dictionary.lookup("你"), "ni;NI");
+    assert.equal(dictionary.lookup("missing"), null);
+    assert.throws(() => reverse("unregistered"), /no reverse table named/);
 });

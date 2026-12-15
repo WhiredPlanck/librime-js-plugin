@@ -40,10 +40,12 @@ component, not per file — one file can register as several gears.
 | --- | --- | --- | --- |
 | rime-ice | date, number and calculator translators; autocap, spacer, corrector, reducer, t9, uuid and selection filters; lunar | the same components against real dictionaries and reverse databases | `force_gc` (packaging) |
 | sbsrf | number and datetime helpers, select-key comments | datetime, number and select-key; postpone, stroke, radical, emoji, fixed-phrase and stroke-lookup filters; the two back-fill processors; key binder; hint; auto_length; selector, ascii_composer and popping | `utils/calculator` (`eval`) |
-| Wanxiang | number, random, Unicode and English-case samples | number conversion, random tools, Unicode, key binder, scheme switcher, candidate and charset filters, symbol tables, super_english, custom_phrase, super_comment_preedit, auto_phrase, context_reorder, input_statistics, super_sequence, unicode_conversion | one syllable-bound ported, three expressible and pending, two build-time tables, three port decisions (below) |
+| Wanxiang | number, random, Unicode and English-case samples | number conversion, random tools, Unicode, key binder, scheme switcher, candidate and charset filters, symbol tables, super_english, custom_phrase, super_comment_preedit, auto_phrase, context_reorder, input_statistics, super_sequence, unicode_conversion | two syllable-bound ported, two expressible and pending, two build-time tables, three port decisions (below) |
 
 Porting is closed at this point. What remains is not an unfinished backlog: each
-entry below has a reason that will not change by writing more JavaScript.
+entry below has a reason that will not change by writing more JavaScript. The
+exception is the two syllable-bound components, which the spans now make
+expressible; they are unwritten, not blocked.
 
 ## rime-frost
 
@@ -152,7 +154,6 @@ row instead of re-reading a corpus.
 
 | Component | Needs | Why it stays out |
 | --- | --- | --- |
-| Wanxiang `force_upper_aux` | split the input before transforming the aux code | expressible now; port pending |
 | Wanxiang `super_lookup` | align a candidate with syllable offsets | expressible now; port pending |
 | Wanxiang `super_processor` | compare a candidate's character count with its syllable count | expressible now; port pending |
 | Wanxiang `super_tips` | compile text files into a tips table, then follow the selection | build-time data; `store` is for small records |
@@ -377,6 +378,17 @@ edits. Keeps no state.
 `commitText`/`clear`/`pushInput` from a processor. Ships as
 `sample/js/partial_commit.js`; the original's `[`/`]` half is
 `sample/js/select_character.js`.
+
+**`force_upper_aux` (Wanxiang, product).**
+Observes the input, the composition's spans, the selected candidate and a key.
+Decides how many syllables to lock with the candidate's auxiliary codes: the
+first press locks all of them, the next one drops the last, and BackSpace
+unlocks. Emits an input rewrite. Remembers the first candidate seen at each
+syllable count, because the shorter lock starts from that word.
+*Needs:* `composition.syllables` for the pieces, `reverse()` for the codes,
+the update event for the memory, and `setInput` from a processor. Ships as
+`sample/js/force_upper_aux.js`; Wanxiang's `is_special_mode` becomes a tag test
+on the back segment.
 
 ## Pilots
 

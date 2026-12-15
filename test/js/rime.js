@@ -6,10 +6,11 @@
 // librime. `loader.js` maps the `rime` specifier here.
 //
 // This is a test double, not a second engine. It has no dictionaries, no
-// spelling algebra and no native gears, it does not run the processor chain,
-// and it does not implement rime's engine policy around selection. The entries
-// it cannot honestly provide throw `UnsupportedError`; everything it does
-// provide follows doc/js-api.md. The contract tests in test/*_test.cc remain
+// spelling algebra and no native gears (reverse lookup reads a table the test
+// registers), it does not run the processor chain, and it does not implement
+// rime's engine policy around selection. The entries it cannot honestly
+// provide throw `UnsupportedError`; everything it does provide follows
+// doc/js-api.md. The contract tests in test/*_test.cc remain
 // the authority for the real plugin, so a component still needs one run inside
 // librime before release.
 //
@@ -864,6 +865,10 @@ class Context {
         for (const listener of [...(this.#listeners.get(event) ?? [])]) listener(...args);
     }
 
+    _notify(event, ...args) {
+        this.#fire(event, ...args);
+    }
+
     _enter(segment) {
         const previous = this.#callSegment;
         this.#callSegment = segment ?? this.#segments.at(-1) ?? null;
@@ -1092,8 +1097,43 @@ export function userDictionary() {
     unsupported("userDictionary()", "it needs rime's user database.");
 }
 
-export function reverse() {
-    unsupported("reverse()", "it needs a compiled reverse dictionary.");
+/** Reverse tables registered by the harness, by dictionary name. */
+const reverseTables = new Map();
+
+class Reverse {
+    #table;
+
+    constructor(token, table) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new Reverse() is not available; reverse() returns one");
+        }
+        this.#table = table;
+    }
+
+    lookup(text) {
+        const code = this.#table.get(String(text));
+        return code === undefined ? null : code;
+    }
+
+    lookupStems() {
+        unsupported("reverse().lookupStems()", "the test host only models reverse lookup.");
+    }
+}
+Object.freeze(Reverse.prototype);
+
+export function reverse(name) {
+    const table = reverseTables.get(String(name));
+    if (!table) {
+        unsupported(
+            "reverse()",
+            `the test host has no reverse table named '${name}'; register one with createHost({ reverse: ... }).`,
+        );
+    }
+    return new Reverse(INTERNAL, table);
+}
+
+function registerReverse(name, table) {
+    reverseTables.set(String(name), new Map(Object.entries(table)));
 }
 
 export function reverseFile() {
@@ -1102,7 +1142,6 @@ export function reverseFile() {
 
 const Dictionary = hostOnly("Dictionary");
 const UserDictionary = hostOnly("UserDictionary");
-const Reverse = hostOnly("Reverse");
 const Processor = hostOnly("Processor");
 const Translator = hostOnly("Translator");
 
@@ -1214,5 +1253,6 @@ export const __host = Object.freeze({
     makeEngine,
     makeCandidate,
     makeSegment,
+    registerReverse,
     keyMasks: Object.freeze({ SHIFT, LOCK, CONTROL, ALT, SUPER, RELEASE }),
 });

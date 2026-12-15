@@ -8,6 +8,7 @@ import * as calculator from "../../sample/js/calculator_translator.js";
 import * as coldWordDrop from "../../sample/js/cold_word_drop.js";
 import * as dateSegmentor from "../../sample/js/date_segmentor.js";
 import * as dateTranslator from "../../sample/js/date_translator.js";
+import * as forceUpperAux from "../../sample/js/force_upper_aux.js";
 import * as partialCommit from "../../sample/js/partial_commit.js";
 
 test("date_translator answers its own input", () => {
@@ -101,4 +102,103 @@ test("date_segmentor tags a literal date", () => {
     assert.deepEqual(segmentor.segment(), { segments: [{ start: 0, end: 10, tags: ["date"] }] });
     host.compose({ input: "hello" });
     assert.equal(segmentor.segment(), undefined);
+});
+
+test("force_upper_aux locks the auxiliary codes and cycles the length", () => {
+    const host = createHost({
+        config: { translator: { dictionary: "force_upper_aux_test" } },
+        reverse: { force_upper_aux_test: { "你": "ni", "好": "hao" } },
+    });
+    host.compose({
+        input: "nihc",
+        segments: [
+            {
+                start: 0,
+                end: 4,
+                candidates: [{ text: "你好", syllables: [{ start: 0, end: 2 }, { start: 2, end: 4 }] }],
+            },
+        ],
+    });
+    const processor = host.processor(forceUpperAux, { name: "force_upper_aux" });
+    host.update();
+
+    assert.equal(processor.process("Tab"), "accepted");
+    assert.equal(host.context.input, "niNIhcHA");
+    assert.equal(processor.process("Tab"), "accepted");
+    assert.equal(host.context.input, "niNIhc");
+    assert.equal(processor.process("Tab"), "accepted");
+    assert.equal(host.context.input, "niNIhcHA");
+    assert.equal(processor.process("BackSpace"), "accepted");
+    assert.equal(host.context.input, "nihc");
+});
+
+test("force_upper_aux restores the input on a single syllable", () => {
+    const host = createHost({
+        config: { translator: { dictionary: "force_upper_aux_test" } },
+        reverse: { force_upper_aux_test: { "你": "ni" } },
+    });
+    host.compose({ input: "ni", segments: [{ start: 0, end: 2, candidates: [{ text: "你" }] }] });
+    const processor = host.processor(forceUpperAux, { name: "force_upper_aux" });
+
+    assert.equal(processor.process("Tab"), "accepted");
+    assert.equal(host.context.input, "niNI");
+    assert.equal(processor.process("Tab"), "accepted");
+    assert.equal(host.context.input, "ni");
+});
+
+test("force_upper_aux leaves words without an auxiliary code alone", () => {
+    const host = createHost({
+        config: { translator: { dictionary: "force_upper_aux_test" } },
+        reverse: { force_upper_aux_test: { "你": "ni" } },
+    });
+    host.compose({ input: "ma", segments: [{ start: 0, end: 2, candidates: [{ text: "嘛" }] }] });
+    const processor = host.processor(forceUpperAux, { name: "force_upper_aux" });
+
+    assert.equal(processor.process("Tab"), "noop");
+    assert.equal(host.context.input, "ma");
+});
+
+test("force_upper_aux ignores a special-mode segment", () => {
+    const host = createHost({
+        config: { translator: { dictionary: "force_upper_aux_test" } },
+        reverse: { force_upper_aux_test: { "你": "ni" } },
+    });
+    host.compose({
+        input: "ni",
+        segments: [{ start: 0, end: 2, tags: ["calculator"], candidates: [{ text: "你" }] }],
+    });
+    const processor = host.processor(forceUpperAux, { name: "force_upper_aux" });
+
+    assert.equal(processor.process("Tab"), "noop");
+    assert.equal(host.context.input, "ni");
+});
+
+test("force_upper_aux starts the shorter lock from the earlier word", () => {
+    const host = createHost({
+        config: { translator: { dictionary: "force_upper_aux_test" } },
+        reverse: { force_upper_aux_test: { "你": "nu", "好": "hao", "泥": "ni" } },
+    });
+    const processor = host.processor(forceUpperAux, { name: "force_upper_aux" });
+
+    // One syllable first, so the update subscription records 泥 as the word
+    // rime offered at that length.
+    host.compose({ input: "ni", segments: [{ start: 0, end: 2, candidates: [{ text: "泥" }] }] });
+    host.update();
+
+    host.compose({
+        input: "nihc",
+        segments: [
+            {
+                start: 0,
+                end: 4,
+                candidates: [{ text: "你好", syllables: [{ start: 0, end: 2 }, { start: 2, end: 4 }] }],
+            },
+        ],
+    });
+    host.update();
+
+    assert.equal(processor.process("Tab"), "accepted");
+    assert.equal(host.context.input, "niNUhcHA");
+    assert.equal(processor.process("Tab"), "accepted");
+    assert.equal(host.context.input, "niNIhc");
 });
