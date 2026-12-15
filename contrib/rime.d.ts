@@ -18,6 +18,15 @@ declare module "rime" {
   // Values scripts pass around
   // ---------------------------------------------------------------------------
 
+  /** A value `store` keeps: what `JSON.stringify` can represent. */
+  export type JsonValue =
+    | string
+    | number
+    | boolean
+    | null
+    | JsonValue[]
+    | { [key: string]: JsonValue };
+
   /** A key event or a parsed key binding. rime's `KeyEvent` and key table. */
   export interface KeyInfo {
     /** rime's canonical spelling, e.g. `space`, `Control+j`, `grave`. */
@@ -353,8 +362,11 @@ declare module "rime" {
   export interface Engine {
     readonly context: Context;
     readonly schema: Schema;
-    /** One object per engine, shared by its components. */
-    readonly shared: Record<string, any>;
+    /**
+     * One object per engine, shared by its components and kept alive while
+     * any of them exists. It has no prototype, so every key is plain data.
+     */
+    readonly shared: Record<string, unknown>;
     /** rime: `Engine::ApplySchema()`, addressed by schema id. */
     applySchema(id: string): void;
     /** rime: `Engine::CommitText()`. */
@@ -390,12 +402,16 @@ declare module "rime" {
     lookupStems(text: string): string | null;
   }
 
-  /** A small component-local string map. Not rime's userdb or a raw database. */
+  /** A small component-local JSON store. Not rime's userdb or a raw database. */
   export interface Store {
-    get(key: string): string | undefined;
-    set(key: string, value: string): void;
+    /** The parsed value, or `undefined` when the key is absent. */
+    get(key: string): JsonValue | undefined;
+    /** Throws when the value is not representable as JSON. */
+    set(key: string, value: JsonValue): void;
     delete(key: string): boolean;
-    entries(): Record<string, string>;
+    keys(): string[];
+    /** Parsed values, in a plain object with no prototype. */
+    entries(): Record<string, JsonValue>;
     clear(): void;
   }
 

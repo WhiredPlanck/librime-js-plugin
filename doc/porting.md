@@ -229,7 +229,7 @@ Host gaps found in the corpus, and the components that work around them:
 
 | Component | What the host is missing | Verdict |
 | --- | --- | --- |
-| `cold_word_drop` filter and processor | no way to delete or suppress a dictionary entry, so it hides candidates and keeps its own list in a file | **Portable.** Yielding nothing suppresses; `std` is the store. Tested in `test/spec_test.cc`. |
+| `cold_word_drop` filter and processor | no way to delete or suppress a dictionary entry, so it hides candidates and keeps its own list in a file | **Portable.** Yielding nothing suppresses; `store` keeps the mark list. Ships as `sample/js/cold_word_drop.js`. |
 | `is_in_user_dict` | no "learned" flag on a candidate, so it reads `type` (`user_table`, `user_phrase`) | **Portable.** `type` carries the answer. Fragile only if a dictionary renames its types. |
 | sbsrf `ascii_composer` | no way to observe or override the composition mode, so it constructs the built-in processor and delegates to it | **Ported through a proxy.** `engine.processor("ascii_composer", …)` constructs the gear without handing the script the engine. |
 | sbsrf `selector` | stock `selector` cannot condition on the input, so it constructs one and swaps the select keys around each call | **Ported through a proxy**, same shape; `schema.selectKeys` is writable. |
@@ -388,7 +388,7 @@ functions and getter named in their rows.
 | --- | --- | --- |
 | A correction table rewrites a reading | change display only, keep identity | `with({comment})` is enough; no `get_genuine`-style write-through |
 | Promotion into a fixed position | lookahead and a permutation | a generator plus buffers is enough; no ordering primitive |
-| Hide a marked word, across restarts | suppression and persistence | yielding nothing suppresses; `std` plus `JSON` persists; no store or delete API |
+| Hide a marked word, across restarts | suppression and persistence | yielding nothing suppresses; `std` plus `JSON` persists (the port uses `store`); no delete API |
 | Route a schema binding to a key sequence | condition on the input, parse rime's key syntax | `parseKey`, `parseSequence`, `engine.processKey`, and a map read |
 | Make a confirmed segment editable again | find the accepted prefix, write a segment status | `confirmedPos` and `setStatus` |
 

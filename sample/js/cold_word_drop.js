@@ -12,17 +12,7 @@ const HIDE = "hide";
 const REDUCE = "reduce";
 
 function read(store, name, fallback) {
-    const text = store.get(name);
-    if (!text) return fallback;
-    try {
-        return JSON.parse(text);
-    } catch {
-        return fallback;
-    }
-}
-
-function write(store, name, value) {
-    store.set(name, JSON.stringify(value));
+    return store.get(name) ?? fallback;
 }
 
 function add(list, value) {
@@ -68,13 +58,13 @@ export function create({ engine, name, kind }) {
                 if (action === "drop") {
                     const words = read(values, DROP, []);
                     add(words, word);
-                    write(values, DROP, words);
+                    values.set(DROP, words);
                 } else {
                     const words = read(values, action, {});
                     const codes = words[word] ?? [];
                     add(codes, code);
                     words[word] = codes;
-                    write(values, action, words);
+                    values.set(action, words);
                 }
                 context.refreshNonConfirmedComposition();
                 return "accepted";

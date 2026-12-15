@@ -45,7 +45,8 @@ Two smaller choices follow from the same corpus:
   `func`; one Lua module is shared by every engine in the process, so two
   schemas with the same filter interfere. Module top-level state remains
   process-wide here too, but the documented place for per-component state is
-  the closure.
+  the closure, and for state one engine's components share it is
+  `engine.shared`.
 
 ## Data and lifetime
 
@@ -66,10 +67,10 @@ index: two typed arrays plus one packed string. That keeps the loaded table at
 about 2 MB resident, peaking near 6 MB while it is built, instead of the ~15 MB
 a `Map` of code arrays costs. It still needs no host API.
 
-`store` is not a large-table mechanism. It reads the whole file into a C++ map
-and `entries()` copies the map back to JavaScript, so using it for a dictionary
-recreates the heap cost and adds an eager read. It is for state measured in
-rows, not megabytes.
+`store` is not a large-table mechanism. It reads the whole JSON file into a
+C++ map of serialised values and `entries()` parses the map back to JavaScript,
+so using it for a dictionary recreates the heap cost and adds an eager read. It
+is for state measured in rows, not megabytes.
 
 `LevelDb` is the backend `UserDb` selects through `db_class`/`db_type`, not a
 general key-value store. It carries metadata, recovery and transactions for a
@@ -468,6 +469,10 @@ not the dictionary's. Order the filters in the schema with that in mind.
 - `{ ...candidate, comment }` becomes `candidate.with({ comment })`. The old
   form fails loudly and names the fix.
 - `type` keeps its meaning; `source` is added beside it.
+- `store` holds JSON values instead of strings and gains `keys()`; `entries()`
+  returns parsed values in an object with no prototype.
+- `engine.shared` lives as long as any component of its engine, is dropped with
+  the last component, and has no prototype.
 - `processKey` injects a synthetic key, so it is not recorded in commit
   history. No shipped sample uses this entry point.
 - New reads and actions on `Context`, `pageDownCycle`, nested config reads,

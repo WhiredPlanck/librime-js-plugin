@@ -202,8 +202,9 @@ both without a name map.
 
 Everything else hangs off the engine, which carries `engine.context`,
 `engine.schema` and `engine.shared`. There are no aliases for the first two:
-one handle, one way to reach the rest. `engine.shared` is a plain object scoped
-to that engine, for the state components of one engine need to share:
+one handle, one way to reach the rest. `engine.shared` is an object with no
+prototype, scoped to that engine, for the state its components need to share. It
+lives while any component of the engine does and is never persisted:
 
 ```js
 // One component writes; another reads.
@@ -767,7 +768,7 @@ subscribe outside a component.
 
 | Member | Result |
 | --- | --- |
-| `context`, `schema`, `shared` | the engine's context, schema and per-engine shared object |
+| `context`, `schema`, `shared` | the engine's context, schema and the object its components share |
 | `applySchema(id)` | switches to another schema |
 | `commitText(text)` | commits text directly |
 | `processKey(repr)` | boolean, feeds a key back into the engine |
@@ -929,22 +930,28 @@ p.apply("123");   // null
 
 `store(name)` opens a small persistent key/value store under the user data
 directory for state that belongs to the component, not to rime's learning.
-Values are strings; writing is immediate, so the next process sees the same
-entries. For data that ships with the schema, use a compiled `dictionary` or
-`reverse`; for learned words, use `userDictionary()`. A store
-keeps every value in memory, so it is not a place for a dictionary-sized table. One store per name
-is shared by every handle in the process: a component that opens it sees what
-another one wrote, which is how a processor and its filter share learned data.
-It is a handle bound to the component that opened it: open it in `create()` and
-use that handle from the handlers. A handle opened inside a callback is leased
-to that call and expires with it. `name` is a plain file name, not a path.
+Values are JSON: everything `JSON.stringify` can represent. A value it cannot
+represent, such as a function or a cycle, throws when it is set. `get()` and
+`entries()` return fresh copies; changing one does not write the store.
+
+Writing is immediate, so the next process sees the same entries. For data that
+ships with the schema, use a compiled `dictionary` or `reverse`; for learned
+words, use `userDictionary()`. A store keeps every value in memory and rewrites
+one JSON file on each change, so it is not a place for a dictionary-sized table.
+One store per name is shared by every handle in the process: a component that
+opens it sees what another one wrote, which is how a processor and its filter
+share learned data. It is a handle bound to the component that opened it: open
+it in `create()` and use that handle from the handlers. A handle opened inside a
+callback is leased to that call and expires with it. `name` is a plain file
+name, not a path.
 
 | Method | Result |
 | --- | --- |
-| `get(key)` | the value, or `undefined` |
-| `set(key, value)` | writes a string |
+| `get(key)` | the parsed value, or `undefined` |
+| `set(key, value)` | writes a JSON value |
 | `delete(key)` | boolean, true when the key existed |
-| `entries()` | a plain object of all entries |
+| `keys()` | the keys, without their values |
+| `entries()` | a plain object of parsed values, with no prototype |
 | `clear()` | removes every entry |
 
 ## Errors
@@ -972,7 +979,8 @@ session. Two consequences:
 - **Module top-level state is process-wide.** A `let` at module scope is shared
   by every schema and every user session in that process. Per-component state
   belongs in the `create` closure; state shared by the components of one engine
-  belongs in `engine.shared`.
+  belongs in `engine.shared`, which is dropped with the engine's last component
+  and never written to disk.
 - **Components live as long as the engine that created them.** They are
   destroyed on reload or shutdown, which is when `dispose()` runs.
 

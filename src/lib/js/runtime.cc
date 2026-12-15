@@ -194,7 +194,7 @@ Runtime::~Runtime() {
     modules_.clear();
     if (context_) {
         for (auto& entry : shared_objects_) {
-            JS_FreeValue(context_, entry.second);
+            JS_FreeValue(context_, entry.second.object);
         }
     }
     shared_objects_.clear();
@@ -217,17 +217,38 @@ Runtime::~Runtime() {
     }
 }
 
+uint64_t Runtime::RetainShared(Engine* engine) {
+    auto found = shared_objects_.find(engine);
+    if (found == shared_objects_.end()) {
+        Value object = NewNullObject(context_);
+        SharedState state;
+        state.object = object.get();
+        state.token = next_shared_token_++;
+        found = shared_objects_.emplace(engine, state).first;
+        object.release();
+    }
+    ++found->second.refs;
+    return found->second.token;
+}
+
 JSValue Runtime::SharedObject(Engine* engine) {
     auto found = shared_objects_.find(engine);
-    if (found != shared_objects_.end()) {
-        return JS_DupValue(context_, found->second);
-    }
-    JSValue object = JS_NewObject(context_);
-    if (JS_IsException(object)) {
+    if (found == shared_objects_.end()) {
+        JS_ThrowInternalError(context_, "engine.shared has no owner");
         ThrowPending(context_);
     }
-    shared_objects_.emplace(engine, object);
-    return JS_DupValue(context_, object);
+    return JS_DupValue(context_, found->second.object);
+}
+
+void Runtime::ReleaseShared(Engine* engine, uint64_t token) {
+    auto found = shared_objects_.find(engine);
+    if (found == shared_objects_.end() || found->second.token != token) {
+        return;
+    }
+    if (--found->second.refs == 0) {
+        JS_FreeValue(context_, found->second.object);
+        shared_objects_.erase(found);
+    }
 }
 
 Runtime* Runtime::From(JSContext* ctx) {

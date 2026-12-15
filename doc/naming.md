@@ -59,7 +59,7 @@ is not a second name.
 `store` is not a rename of `LevelDb`. `LevelDb` is the backend `UserDb`
 selects through `db_class`, carries user-dictionary metadata and transactions,
 and is not exported; the script surface stops at `userDictionary()`. `store` is
-a component-local map with no rime counterpart.
+a component-local JSON store with no rime counterpart.
 
 `dictionary` and `reverse` are the static lifetime: schema data, read-only and
 shared by every user. `userDictionary` is the learned lifetime, and `store` is

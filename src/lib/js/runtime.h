@@ -3,6 +3,7 @@
 #include <quickjs.h>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <mutex>
@@ -97,9 +98,15 @@ public:
     // The calls in progress; host wrappers resolve their permissions here.
     CallStack& calls() { return calls_; }
 
-    // The object behind engine.shared: one per engine, so components of the
-    // same engine share it and nothing leaks between engines.
+    // The object behind engine.shared. Every component of an engine retains
+    // it while it loads and releases it when it is destroyed, so the object
+    // lives exactly as long as the engine still has components. The token
+    // returned here tells a late release from an engine whose address was
+    // reused.
+    uint64_t RetainShared(Engine* engine);
+    // The object of a retained engine. The caller owns the reference.
     JSValue SharedObject(Engine* engine);
+    void ReleaseShared(Engine* engine, uint64_t token);
 
     // Runs a full GC and reports how many bytes the runtime holds afterwards.
     // Used to check that component lifecycles release what they take.
@@ -141,7 +148,13 @@ private:
     JSAtom iterator_atom_ = JS_ATOM_NULL;
     JSAtom dispose_atom_ = JS_ATOM_NULL;
     std::vector<std::filesystem::path> search_paths_;
-    std::map<Engine*, JSValue> shared_objects_;
+    struct SharedState {
+        JSValue object = JS_UNDEFINED;
+        uint64_t token = 0;
+        size_t refs = 0;
+    };
+    std::map<Engine*, SharedState> shared_objects_;
+    uint64_t next_shared_token_ = 1;
     const Classes* bindings_ = nullptr;
     std::map<std::string, Value> modules_;
     Value shared_namespace_;

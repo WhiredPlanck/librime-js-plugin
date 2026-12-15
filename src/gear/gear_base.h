@@ -3,6 +3,7 @@
 #include <rime/common.h>
 #include <rime/ticket.h>
 
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <string>
@@ -87,6 +88,10 @@ private:
     std::string identity_;
     EntryKind entry_kind_ = EntryKind::setup;
     std::string role_;
+    // The engine that owns the component, and the shared object the component
+    // keeps alive while it exists.
+    Engine* shared_engine_ = nullptr;
+    uint64_t shared_token_ = 0;
     // Handed to every wrapper the component sees, so a handle kept past the
     // component's life is refused instead of pointing at a dead engine.
     SharedLease component_lease_ = std::make_shared<Lease>();

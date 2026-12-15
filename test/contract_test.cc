@@ -1018,22 +1018,30 @@ TEST_F(GearTest, TranslatorCanSubscribeWhileItRuns) {
 }
 
 TEST_F(GearTest, AKeptSubscriptionStopsWithItsComponent) {
+    // Module state is process-wide, so the counter outlives the component that
+    // subscribes; the subscription itself must still stop with it.
+    WriteModule("subscription_counter", R"(
+export const counter = { hits: 0 };
+)");
     WriteModule("kept_subscriber", R"(
-        export function create({ engine }) {
-            engine.shared.hits = 0;
-            engine.shared.subscription = engine.context.on("optionUpdate", () => {
-                engine.shared.hits += 1;
-            });
-            return {};
-        })");
+import { counter } from "./subscription_counter.js";
+export function create({ engine }) {
+    counter.subscription = engine.context.on("optionUpdate", () => {
+        counter.hits += 1;
+    });
+    return {};
+}
+)");
     WriteModule("hit_reader", R"(
-        export function create({ engine }) {
-            return {
-                *translate() {
-                    yield { text: String(engine.shared.hits ?? 0) };
-                },
-            };
-        })");
+import { counter } from "./subscription_counter.js";
+export function create() {
+    return {
+        *translate() {
+            yield { text: String(counter.hits) };
+        },
+    };
+}
+)");
     {
         JsProcessor processor(TicketFor("kept_subscriber"), host_);
         engine_->context()->set_option("first", true);
@@ -1209,17 +1217,17 @@ export function create({ engine }) {
               (std::vector<std::string>{"b/bi/0-1/null/null"}));
 }
 
-TEST_F(GearTest, StoreKeepsStringsAcrossComponents) {
+TEST_F(GearTest, StoreKeepsValuesAcrossComponents) {
     WriteModule("store_writer", R"(
 import { store } from "rime";
 export function create() {
     return {
         *translate() {
             const values = store("contract_store");
-            values.set("word", "remembered");
-            values.set("other", "second");
+            values.set("word", { text: "remembered", count: 2 });
+            values.set("other", [1, null, true]);
             values.delete("other");
-            yield { text: `${values.get("word")}/${values.get("other")}` };
+            yield { text: `${values.get("word").count}/${values.get("other")}` };
         },
     };
 }
@@ -1231,17 +1239,78 @@ export function create() {
         *translate() {
             const values = store("contract_store");
             const entries = values.entries();
-            yield { text: `${values.get("word")}/${Object.keys(entries).sort().join(",")}` };
+            yield {
+                text: `${values.get("word").text}/` +
+                    `${values.keys().join(",")}/` +
+                    `${Object.getPrototypeOf(entries) === null}`,
+            };
         },
     };
 }
 )");
     JsTranslator writer(TicketFor("store_writer"), host_);
     EXPECT_EQ(Texts(writer.Query("x", Segment(0, 1))),
-              (std::vector<std::string>{"remembered/undefined"}));
+              (std::vector<std::string>{"2/undefined"}));
     JsTranslator reader(TicketFor("store_reader"), host_);
     EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
-              (std::vector<std::string>{"remembered/word"}));
+              (std::vector<std::string>{"remembered/word/true"}));
+}
+
+TEST_F(GearTest, StoreRejectsValuesThatAreNotJson) {
+    WriteModule("store_strict", R"(
+import { store } from "rime";
+export function create() {
+    return {
+        *translate() {
+            const values = store("strict_store");
+            let functionRejected = false;
+            try {
+                values.set("function", () => 1);
+            } catch {
+                functionRejected = true;
+            }
+            const cycle = {};
+            cycle.self = cycle;
+            let cycleRejected = false;
+            try {
+                values.set("cycle", cycle);
+            } catch {
+                cycleRejected = true;
+            }
+            yield {
+                text: `${functionRejected}/${cycleRejected}/` +
+                    `${values.get("function") === undefined}`,
+            };
+        },
+    };
+}
+)");
+    JsTranslator translator(TicketFor("store_strict"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true/true/true"}));
+}
+
+TEST_F(GearTest, StoreEntriesArePrototypeFree) {
+    WriteModule("store_proto", R"(
+import { store } from "rime";
+export function create() {
+    return {
+        *translate() {
+            const values = store("proto_store");
+            values.set("__proto__", { polluted: true });
+            const entries = values.entries();
+            yield {
+                text: `${Object.getPrototypeOf(entries) === null}/` +
+                    `${({}).polluted === undefined}/` +
+                    `${entries["__proto__"].polluted}`,
+            };
+        },
+    };
+}
+)");
+    JsTranslator translator(TicketFor("store_proto"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true/true/true"}));
 }
 
 TEST_F(GearTest, StoreHandlesOpenedTogetherShareTheData) {
@@ -1286,6 +1355,71 @@ export function create({ engine }) {
               (std::vector<std::string>{"writer"}));
     EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
               (std::vector<std::string>{"seen"}));
+}
+
+TEST_F(GearTest, SharedStateHasNoPrototype) {
+    WriteModule("sharing_proto", R"(
+export function create({ engine }) {
+    engine.shared["__proto__"] = { marker: "value" };
+    return {
+        *translate() {
+            yield {
+                text: `${Object.getPrototypeOf(engine.shared) === null}/` +
+                    `${engine.shared.marker === undefined}/` +
+                    `${engine.shared["__proto__"].marker}`,
+            };
+        },
+    };
+}
+)");
+    JsTranslator translator(TicketFor("sharing_proto"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true/true/value"}));
+}
+
+TEST_F(GearTest, SharedStateGoesAwayWithTheLastComponent) {
+    WriteModule("sharing_writer", R"(
+export function create({ engine }) {
+    engine.shared.marker = "seen";
+    return { *translate() { yield "writer"; } };
+}
+)");
+    {
+        JsTranslator writer(TicketFor("sharing_writer"), host_);
+        EXPECT_EQ(Texts(writer.Query("x", Segment(0, 1))),
+                  (std::vector<std::string>{"writer"}));
+    }
+    WriteModule("sharing_reader", R"(
+export function create({ engine }) {
+    const marker = engine.shared.marker;
+    return { *translate() { yield String(marker ?? "missing"); } };
+}
+)");
+    JsTranslator reader(TicketFor("sharing_reader"), host_);
+    EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"missing"}));
+}
+
+TEST_F(GearTest, EnginesDoNotShareState) {
+    WriteModule("sharing_writer", R"(
+export function create({ engine }) {
+    engine.shared.marker = "seen";
+    return { *translate() { yield "writer"; } };
+}
+)");
+    WriteModule("sharing_reader", R"(
+export function create({ engine }) {
+    const marker = engine.shared.marker;
+    return { *translate() { yield String(marker ?? "missing"); } };
+}
+)");
+    the<Engine> other(Engine::Create());
+    JsTranslator writer(Ticket(engine_.get(), "sharing_writer"), host_);
+    JsTranslator reader(Ticket(other.get(), "sharing_reader"), host_);
+    EXPECT_EQ(Texts(writer.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"writer"}));
+    EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"missing"}));
 }
 
 TEST_F(GearTest, AFactoryLearnsItsKindAndRole) {

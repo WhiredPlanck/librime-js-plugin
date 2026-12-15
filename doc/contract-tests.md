@@ -125,8 +125,9 @@ learn, lookup, forget, and lookup again, against a temporary user database.
 | CT-17c | `TranslatorCanSubscribeWhileItRuns` | a subscription made by a translation body is kept, and still fires |
 | CT-18 | `EveryEventNameCanBeSubscribed` | every documented event name is accepted, `on()` returns an `off()`, and an unknown name throws |
 | CT-19 | `OffsetsAreStringIndicesNotBytes`, `CandidateOffsetsAreStringIndices` | CJK input and candidate ranges use JS string indices |
-| CT-20 | `ComponentsOfOneEngineShareState` | components of one engine see the same `engine.shared` object |
-| CT-21 | `StoreKeepsStringsAcrossComponents` | a store write is visible to a later component and a delete sticks |
+| CT-20 | `ComponentsOfOneEngineShareState`, `SharedStateHasNoPrototype`, `SharedStateGoesAwayWithTheLastComponent`, `EnginesDoNotShareState` | the components of one engine share one `engine.shared`, which has no prototype, is dropped with the last of them, and stays invisible to another engine |
+| CT-21 | `StoreKeepsValuesAcrossComponents`, `StoreHandlesOpenedTogetherShareTheData` | a store write is visible to a later component, a delete sticks, and JSON values and keys survive |
+| CT-21b | `StoreRejectsValuesThatAreNotJson`, `StoreEntriesArePrototypeFree` | a function or a cycle throws when it is set; `entries()` has no prototype and treats `__proto__` as data |
 | CT-22 | `EventCallbackCanRefreshComposition`, `UpdateCallbackCannotRefreshComposition` | an option callback can refresh, while an update callback and a translator get the boundary error |
 | CT-23 | `CompositionViewReadsTheSegmentation` | `context.composition` reports its empty flag, segment count, back segment, and current range without exposing mutation |
 | CT-23b | `CandidateSyllablesComeFromTheSyllabifier`, `CandidateSyllablesSurviveAShadow`, `CompositionSyllablesUnionTheSelectedCandidates` | a `Phrase` reports its syllabifier's vertices, a shadow keeps them, a `Phrase` without one is `null`, and a composition unions the selected candidates with the segment bounds |
@@ -219,8 +220,9 @@ tests landed; the last two when the surface was locked.
 | SL-02 | add `saveToFile` to `Config` |
 | SL-05 | make the prototype fields enumerable, or drop the freeze |
 | CT-19 | report candidate or segment offsets as UTF-8 bytes |
-| CT-20 | give each component a fresh `engine.shared` object |
+| CT-20 | give each component a fresh `engine.shared` object, or keep one after its last component is gone |
 | CT-21 | skip the store write, or keep a deleted key |
+| CT-21b | accept a function or a cycle as a store value, or build `entries()` on `Object.prototype` |
 | CT-22 | make a translator refresh the composition, or let an update callback do it |
 | CT-23 | return the context's last segment instead of the composition's back segment |
 

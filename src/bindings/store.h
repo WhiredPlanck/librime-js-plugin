@@ -14,7 +14,7 @@ struct Classes;
 void RegisterStore(JSContext* ctx, JSClassID* class_id);
 
 // Opens a component-owned key/value store under the user data directory. The
-// store keeps strings and is written through on every change, so a restart
+// store keeps JSON values and is written through on every change, so a restart
 // sees the same entries.
 JSValue MakeStore(JSContext* ctx,
                   const Classes& classes,

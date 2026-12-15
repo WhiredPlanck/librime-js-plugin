@@ -105,6 +105,9 @@ bool ToBool(JSContext* ctx, JSValueConst value);
 // Construction and access helpers. Each throws instead of returning
 // JS_EXCEPTION, so callers never have to check.
 Value NewObject(JSContext* ctx);
+// An object with no prototype, for maps whose keys come from a script: a key
+// such as "__proto__" is then ordinary data instead of a mutation.
+Value NewNullObject(JSContext* ctx);
 Value NewArray(JSContext* ctx);
 Value NewString(JSContext* ctx, const std::string& value);
 Value NewNumber(JSContext* ctx, double value);
@@ -121,6 +124,11 @@ size_t GetSizeProperty(JSContext* ctx,
 void SetProperty(JSContext* ctx,
                  JSValueConst object,
                  const char* name,
+                 JSValue value);
+// For names that may contain a NUL byte, which the char* form would cut.
+void SetProperty(JSContext* ctx,
+                 JSValueConst object,
+                 const std::string& name,
                  JSValue value);
 void SetElement(JSContext* ctx,
                 JSValueConst object,

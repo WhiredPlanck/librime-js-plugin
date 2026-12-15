@@ -170,6 +170,11 @@ void GearBase::Load(const Ticket& ticket) {
     JSContext* ctx = context();
     const Classes& classes = host_->classes();
 
+    shared_engine_ = ticket.engine;
+    if (shared_engine_) {
+        shared_token_ = runtime()->RetainShared(shared_engine_);
+    }
+
     // What a component cannot derive for itself: the engine that owns it, and
     // the name the schema gave it. Everything else hangs off the engine; there
     // are no aliases, so there is one way to reach the context and the schema.
@@ -217,10 +222,10 @@ void GearBase::Load(const Ticket& ticket) {
 }
 
 void GearBase::Dispose() {
+    Runtime::Access access(runtime());
+    Runtime::ComponentScope scope(runtime(), identity_);
+    JSContext* ctx = access.context();
     if (!handlers_.empty()) {
-        Runtime::Access access(runtime());
-        Runtime::ComponentScope scope(runtime(), identity_);
-        JSContext* ctx = access.context();
         try {
             Frame frame(*this, EntryKind::setup, {}, component_lease_);
             // A plain dispose() wins; Symbol.dispose is the other accepted
@@ -244,6 +249,10 @@ void GearBase::Dispose() {
     ClearSubscriptions();
     handlers_.Reset();
     component_lease_->Revoke();
+    // The dispose handler above still sees engine.shared; only after it has run
+    // does this component stop keeping the object alive.
+    runtime()->ReleaseShared(shared_engine_, shared_token_);
+    shared_token_ = 0;
 }
 
 bool GearBase::HasHandler(const char* name) const {

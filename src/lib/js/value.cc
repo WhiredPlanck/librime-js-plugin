@@ -86,6 +86,14 @@ Value NewObject(JSContext* ctx) {
     return Value(ctx, value);
 }
 
+Value NewNullObject(JSContext* ctx) {
+    JSValue value = JS_NewObjectProto(ctx, JS_NULL);
+    if (JS_IsException(value)) {
+        ThrowPending(ctx);
+    }
+    return Value(ctx, value);
+}
+
 Value NewArray(JSContext* ctx) {
     JSValue value = JS_NewArray(ctx);
     if (JS_IsException(value)) {
@@ -155,6 +163,23 @@ void SetProperty(JSContext* ctx,
     if (JS_SetPropertyStr(ctx, object, name, copy) < 0) {
         ThrowPending(ctx);
     }
+}
+
+void SetProperty(JSContext* ctx,
+                 JSValueConst object,
+                 const std::string& name,
+                 JSValue value) {
+    JSAtom atom = JS_NewAtomLen(ctx, name.c_str(), name.size());
+    if (atom == JS_ATOM_NULL) {
+        ThrowPending(ctx);
+    }
+    // JS_SetProperty takes ownership only when it succeeds.
+    JSValue copy = JS_DupValue(ctx, value);
+    if (JS_SetProperty(ctx, object, atom, copy) < 0) {
+        JS_FreeAtom(ctx, atom);
+        ThrowPending(ctx);
+    }
+    JS_FreeAtom(ctx, atom);
 }
 
 void SetElement(JSContext* ctx,

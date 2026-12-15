@@ -2,9 +2,10 @@
 
 #include <rime/service.h>
 
-#include <cstdio>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -19,8 +20,15 @@ namespace rime {
 namespace js {
 namespace {
 
+// The file is a JSON object carrying this version, so a later format can
+// migrate instead of guessing what it found.
+constexpr int32_t kFormatVersion = 1;
+
 struct StoreState {
     std::filesystem::path path;
+    // JSON text per key. Keeping text rather than a JSValue lets the state
+    // outlive the runtime, and a value JSON cannot represent is rejected when
+    // it is set rather than when the file is written.
     std::map<std::string, std::string> values;
 };
 
@@ -35,77 +43,133 @@ std::map<std::string, std::weak_ptr<StoreState>>& Registry() {
     return registry;
 }
 
-std::string Escape(const std::string& text) {
-    std::string result;
-    result.reserve(text.size());
-    for (char ch : text) {
-        switch (ch) {
-            case '\\':
-                result += "\\\\";
-                break;
-            case '\n':
-                result += "\\n";
-                break;
-            case '\t':
-                result += "\\t";
-                break;
-            default:
-                result += ch;
-                break;
-        }
+Value ParseJson(JSContext* ctx,
+                const std::string& text,
+                const std::filesystem::path& path) {
+    JSValue value =
+        JS_ParseJSON(ctx, text.c_str(), text.size(), path.string().c_str());
+    if (JS_IsException(value)) {
+        ThrowPending(ctx);
     }
+    return Value(ctx, value);
+}
+
+Value Stringify(JSContext* ctx, JSValueConst value) {
+    JSValue text = JS_JSONStringify(ctx, value, JS_UNDEFINED, JS_UNDEFINED);
+    if (JS_IsException(text)) {
+        ThrowPending(ctx);
+    }
+    return Value(ctx, text);
+}
+
+std::string AtomText(JSContext* ctx, JSAtom atom) {
+    size_t length = 0;
+    const char* text = JS_AtomToCStringLen(ctx, &length, atom);
+    if (!text) {
+        ThrowPending(ctx);
+    }
+    std::string result(text, length);
+    JS_FreeCString(ctx, text);
     return result;
 }
 
-std::string Unescape(const std::string& text) {
-    std::string result;
-    result.reserve(text.size());
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (text[i] != '\\' || i + 1 == text.size()) {
-            result += text[i];
-            continue;
+// Owns the property table GetOwnPropertyNames fills, so a conversion that
+// throws halfway does not leak its atoms.
+struct PropertyNames {
+    explicit PropertyNames(JSContext* context) : ctx(context) {}
+    ~PropertyNames() {
+        if (!names) {
+            return;
         }
-        ++i;
-        switch (text[i]) {
-            case 'n':
-                result += '\n';
-                break;
-            case 't':
-                result += '\t';
-                break;
-            default:
-                result += text[i];
-                break;
+        for (uint32_t i = 0; i < count; ++i) {
+            JS_FreeAtom(ctx, names[i].atom);
         }
+        js_free(ctx, names);
     }
-    return result;
+
+    JSContext* ctx;
+    JSPropertyEnum* names = nullptr;
+    uint32_t count = 0;
+};
+
+void Load(JSContext* ctx, StoreState* store) {
+    std::ifstream input(store->path, std::ios::binary);
+    if (!input) {
+        std::error_code error;
+        if (!std::filesystem::exists(store->path, error)) {
+            return;  // no file yet
+        }
+        throw Exception("cannot read the store '" + store->path.string() + "'",
+                        "");
+    }
+    const std::string text((std::istreambuf_iterator<char>(input)),
+                           std::istreambuf_iterator<char>());
+    if (text.empty()) {
+        return;
+    }
+
+    Value document;
+    try {
+        document = ParseJson(ctx, text, store->path);
+    } catch (const Exception& error) {
+        throw Exception("cannot read the store '" + store->path.string() +
+                            "': " + error.what(),
+                        error.stack());
+    }
+    if (!JS_IsObject(document.get())) {
+        throw Exception(
+            "the store '" + store->path.string() + "' is not an object", "");
+    }
+    Value version = GetProperty(ctx, document.get(), "version");
+    if (ToInt32(ctx, version.get()) != kFormatVersion) {
+        throw Exception("the store '" + store->path.string() +
+                            "' has an unsupported version",
+                        "");
+    }
+    Value values = GetProperty(ctx, document.get(), "values");
+    if (!JS_IsObject(values.get())) {
+        throw Exception(
+            "the store '" + store->path.string() + "' has no values", "");
+    }
+
+    PropertyNames names(ctx);
+    if (JS_GetOwnPropertyNames(ctx, &names.names, &names.count, values.get(),
+                               JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
+        ThrowPending(ctx);
+    }
+    for (uint32_t i = 0; i < names.count; ++i) {
+        const std::string key = AtomText(ctx, names.names[i].atom);
+        Value value = GetProperty(ctx, values.get(), names.names[i].atom);
+        store->values[key] = ToString(ctx, Stringify(ctx, value.get()).get());
+    }
 }
 
-void Load(StoreState* store) {
-    std::ifstream input(store->path);
-    std::string line;
-    while (std::getline(input, line)) {
-        const size_t tab = line.find('\t');
-        if (tab == std::string::npos) {
-            continue;
-        }
-        store->values[Unescape(line.substr(0, tab))] =
-            Unescape(line.substr(tab + 1));
+void Save(JSContext* ctx, const StoreState* store) {
+    Value document = NewObject(ctx);
+    SetProperty(ctx, document.get(), "version",
+                NewNumber(ctx, kFormatVersion).get());
+    Value values = NewNullObject(ctx);
+    for (const auto& [key, text] : store->values) {
+        Value value = ParseJson(ctx, text, store->path);
+        SetProperty(ctx, values.get(), key, value.get());
     }
-}
+    SetProperty(ctx, document.get(), "values", values.get());
+    const std::string text =
+        ToString(ctx, Stringify(ctx, document.get()).get());
 
-void Save(const StoreState* store) {
     std::error_code error;
     std::filesystem::create_directories(store->path.parent_path(), error);
     const std::filesystem::path temporary = store->path.string() + ".tmp";
     {
-        std::ofstream output(temporary, std::ios::trunc);
+        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
         if (!output) {
             throw Exception(
                 "cannot write the store '" + store->path.string() + "'", "");
         }
-        for (const auto& [key, value] : store->values) {
-            output << Escape(key) << '\t' << Escape(value) << '\n';
+        output << text << '\n';
+        if (!output) {
+            throw Exception(
+                "cannot write the store '" + store->path.string() + "'", "");
         }
     }
     std::filesystem::rename(temporary, store->path, error);
@@ -133,7 +197,8 @@ JSValue Get(JSContext* ctx,
         if (found == store->values.end()) {
             return JS_UNDEFINED;
         }
-        return NewString(ctx, found->second).release();
+        // A copy: changing the result does not write the store.
+        return ParseJson(ctx, found->second, store->path).release();
     });
 }
 
@@ -146,8 +211,15 @@ JSValue Set(JSContext* ctx,
             return JS_ThrowTypeError(ctx, "set requires a key and a value");
         }
         const Store store = Self(ctx, self);
-        store->values[ToString(ctx, argv[0])] = ToString(ctx, argv[1]);
-        Save(store.get());
+        const std::string key = ToString(ctx, argv[0]);
+        Value text = Stringify(ctx, argv[1]);
+        if (JS_IsUndefined(text.get())) {
+            JS_ThrowTypeError(ctx,
+                              "a store value must be representable as JSON");
+            ThrowPending(ctx);
+        }
+        store->values[key] = ToString(ctx, text.get());
+        Save(ctx, store.get());
         return JS_UNDEFINED;
     });
 }
@@ -163,9 +235,24 @@ JSValue Delete(JSContext* ctx,
         const Store store = Self(ctx, self);
         const bool erased = store->values.erase(ToString(ctx, argv[0])) != 0;
         if (erased) {
-            Save(store.get());
+            Save(ctx, store.get());
         }
         return JS_NewBool(ctx, erased);
+    });
+}
+
+JSValue Keys(JSContext* ctx,
+             JSValueConst self,
+             int /*argc*/,
+             JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx, [&] {
+        Value result = NewArray(ctx);
+        uint32_t index = 0;
+        for (const auto& entry : Self(ctx, self)->values) {
+            Value value = NewString(ctx, entry.first);
+            SetElement(ctx, result.get(), index++, value.get());
+        }
+        return result.release();
     });
 }
 
@@ -174,10 +261,11 @@ JSValue Entries(JSContext* ctx,
                 int /*argc*/,
                 JSValueConst* /*argv*/) noexcept {
     return Guard(ctx, [&] {
-        Value result = NewObject(ctx);
-        for (const auto& [key, value] : Self(ctx, self)->values) {
-            SetProperty(ctx, result.get(), key.c_str(),
-                        NewString(ctx, value).get());
+        const Store store = Self(ctx, self);
+        Value result = NewNullObject(ctx);
+        for (const auto& [key, text] : store->values) {
+            Value value = ParseJson(ctx, text, store->path);
+            SetProperty(ctx, result.get(), key, value.get());
         }
         return result.release();
     });
@@ -190,7 +278,7 @@ JSValue Clear(JSContext* ctx,
     return Guard(ctx, [&] {
         const Store store = Self(ctx, self);
         store->values.clear();
-        Save(store.get());
+        Save(ctx, store.get());
         return JS_UNDEFINED;
     });
 }
@@ -204,8 +292,8 @@ void DestroyStore(JSRuntime* runtime, JSValue value) {
 
 void RegisterStore(JSContext* ctx, JSClassID* class_id) {
     static const Method kMethods[] = {
-        {"get", Get, 1},         {"set", Set, 2},     {"delete", Delete, 1},
-        {"entries", Entries, 0}, {"clear", Clear, 0},
+        {"get", Get, 1},   {"set", Set, 2},         {"delete", Delete, 1},
+        {"keys", Keys, 0}, {"entries", Entries, 0}, {"clear", Clear, 0},
     };
     DefineClass(ctx, "Store", class_id, kMethods,
                 sizeof(kMethods) / sizeof(kMethods[0]), DestroyStore);
@@ -220,16 +308,17 @@ JSValue MakeStore(JSContext* ctx,
     }
     const std::filesystem::path path =
         Service::instance().deployer().user_data_dir / "js-store" /
-        (name + ".txt");
+        (name + ".json");
 
     Store store;
     auto& registry = Registry();
     const auto found = registry.find(path.string());
-    if (found != registry.end()) store = found->second.lock();
+    if (found != registry.end())
+        store = found->second.lock();
     if (!store) {
         store = std::make_shared<StoreState>();
         store->path = path;
-        Load(store.get());
+        Load(ctx, store.get());
         registry[path.string()] = store;
     }
     return WrapHandle(ctx, classes.store, store,
