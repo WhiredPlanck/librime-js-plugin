@@ -2,7 +2,6 @@
 #include <rime/candidate.h>
 #include <rime/config.h>
 #include <rime/context.h>
-#include <rime/dict/compact_entries.h>
 #include <rime/dict/prism.h>
 #include <rime/dict/reverse_lookup_dictionary.h>
 #include <rime/dict/table.h>
@@ -30,16 +29,16 @@ namespace test {
 namespace {
 
 // A one-word reverse dictionary, so the file factory has a real file to read.
+// Built from a Vocabulary rather than the compact entries the compiler uses,
+// because that path survives the compact-vocabulary rework.
 void WriteReverseDb(const std::filesystem::path& file) {
     const path location(file);
     ReverseDb reverse(location);
     Syllabary syllables{"ni"};
-    ReverseEntryList entries;
-    entries.text = "\xe4\xbd\xa0";
-    entries.entries.push_back(
-        {0, static_cast<uint32_t>(entries.text.size()), 0, 1.0});
+    Vocabulary vocabulary;
+    vocabulary[0].entries.push_back({"\xe4\xbd\xa0", Code{}, 1.0});
     ReverseLookupTable stems;
-    ASSERT_TRUE(reverse.Build(nullptr, syllables, entries, stems, 0));
+    ASSERT_TRUE(reverse.Build(nullptr, syllables, vocabulary, stems, 0));
     ASSERT_TRUE(reverse.Save());
 }
 
