@@ -9,6 +9,7 @@ import * as coldWordDrop from "../../sample/js/cold_word_drop.js";
 import * as dateSegmentor from "../../sample/js/date_segmentor.js";
 import * as dateTranslator from "../../sample/js/date_translator.js";
 import * as forceUpperAux from "../../sample/js/force_upper_aux.js";
+import * as numpadSelect from "../../sample/js/numpad_select.js";
 import * as partialCommit from "../../sample/js/partial_commit.js";
 
 test("date_translator answers its own input", () => {
@@ -201,4 +202,36 @@ test("force_upper_aux starts the shorter lock from the earlier word", () => {
     assert.equal(host.context.input, "niNUhcHA");
     assert.equal(processor.process("Tab"), "accepted");
     assert.equal(host.context.input, "niNIhc");
+});
+
+test("numpad_select maps the keypad onto the current page", () => {
+    const host = createHost({ config: { keypad_select: { page_size: 5 } } });
+    const segment = host.addSegment({
+        start: 0,
+        end: 1,
+        status: "guess",
+        candidates: Array.from({ length: 8 }, (_, i) => ({ text: String(i) })),
+    });
+    const processor = host.processor(numpadSelect, { name: "numpad_select" });
+
+    assert.equal(processor.process("KP_2"), "accepted");
+    assert.equal(segment.selectedIndex, 1);
+    assert.equal(processor.process("KP_9"), "noop");
+    assert.equal(host.context.select(5), true);
+    assert.equal(processor.process("KP_2"), "accepted");
+    assert.equal(segment.selectedIndex, 6);
+    assert.equal(processor.process("2"), "noop");
+});
+
+test("numpad_select clamps the last key to the menu", () => {
+    const host = createHost({ config: { keypad_select: { page_size: 10 } } });
+    const segment = host.addSegment({
+        start: 0,
+        end: 1,
+        candidates: [{ text: "a" }, { text: "b" }, { text: "c" }],
+    });
+    const processor = host.processor(numpadSelect, { name: "numpad_select" });
+
+    assert.equal(processor.process("KP_9"), "accepted");
+    assert.equal(segment.selectedIndex, 2);
 });

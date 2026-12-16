@@ -231,6 +231,42 @@ TEST_F(ProcessorTest, ForceUpperAuxLeavesAWordWithoutAnAuxiliaryCode) {
     EXPECT_EQ(context->input(), "ma");
 }
 
+TEST_F(ProcessorTest, NumpadSelectConsumesTheKeypadOnly) {
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetInt("keypad_select/page_size", 5));
+
+    Context* context = engine_->context();
+    context->set_input("ab");
+    auto add_menu = [&]() {
+        Segment segment(0, 1);
+        segment.status = Segment::kGuess;
+        segment.menu = New<Menu>();
+        auto source = New<FifoTranslation>();
+        for (int i = 0; i < 8; i++) {
+            source->Append(
+                New<SimpleCandidate>("phrase", 0, 1, std::to_string(i)));
+        }
+        segment.menu->AddTranslation(source);
+        ASSERT_TRUE(context->composition().AddSegment(segment));
+        ASSERT_TRUE(context->HasMenu());
+    };
+    add_menu();
+
+    JsProcessor processor(TicketFor("numpad_select"), host_);
+
+    // The selection moves the composition on, as any selection does.
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent(0xffb2, 0)), kAccepted);
+    // The ninth key is past a five-key page, and the digit row is not ours.
+    context->Clear();
+    context->set_input("ab");
+    add_menu();
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent(0xffb9, 0)), kNoop);
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("2")), kNoop);
+    // With no menu the keypad falls through.
+    context->Clear();
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent(0xffb1, 0)), kNoop);
+}
+
 TEST_F(ProcessorTest, PairsCommitTheClosingSymbol) {
     JsProcessor processor(TicketFor("pairs"), host_);
     Context* context = engine_->context();

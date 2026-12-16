@@ -43,6 +43,7 @@ const NAMED_KEYS = new Map([
     ["slash", 0x2f],
 ]);
 for (let i = 1; i <= 12; i++) NAMED_KEYS.set(`F${i}`, 0xffbd + i);
+for (let i = 0; i <= 9; i++) NAMED_KEYS.set(`KP_${i}`, 0xffb0 + i);
 
 const MASKS = __host.keyMasks;
 const MODIFIERS = new Map([

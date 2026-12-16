@@ -40,12 +40,20 @@ component, not per file — one file can register as several gears.
 | --- | --- | --- | --- |
 | rime-ice | date, number and calculator translators; autocap, spacer, corrector, reducer, t9, uuid and selection filters; lunar | the same components against real dictionaries and reverse databases | `force_gc` (packaging) |
 | sbsrf | number and datetime helpers, select-key comments | datetime, number and select-key; postpone, stroke, radical, emoji, fixed-phrase and stroke-lookup filters; the two back-fill processors; key binder; hint; auto_length; selector, ascii_composer and popping | `utils/calculator` (`eval`) |
-| Wanxiang | number, random, Unicode and English-case samples | number conversion, random tools, Unicode, key binder, scheme switcher, candidate and charset filters, symbol tables, super_english, custom_phrase, super_comment_preedit, auto_phrase, context_reorder, input_statistics, super_sequence, unicode_conversion | two syllable-bound ported, two expressible and pending, two build-time tables, three port decisions (below) |
+| Wanxiang | number, random, Unicode and English-case samples | number conversion, random tools, Unicode, key binder, scheme switcher, candidate and charset filters, symbol tables, super_english, custom_phrase, super_comment_preedit, auto_phrase, context_reorder, input_statistics, super_sequence, unicode_conversion | two syllable-bound ported, two `super_` scripts analyzed and partly extracted, two build-time tables, three port decisions (below) |
 
 Porting is closed at this point. What remains is not an unfinished backlog: each
-entry below has a reason that will not change by writing more JavaScript. The
-exception is the two syllable-bound components, which the spans now make
-expressible; they are unwritten, not blocked.
+entry below has a reason that will not change by writing more JavaScript.
+
+Wanxiang's `super_processor` and `super_lookup` were analyzed rather than ported.
+Both are built around one schema: a mobile keyboard, a fixed double-pinyin
+table, tone digits and a specific spelling algebra. Only the part that does not
+depend on that schema was taken.
+
+| Script | What was taken | What stays with the schema |
+| --- | --- | --- |
+| `super_processor` | the keypad map, the page arithmetic and the menu guard: `sample/js/numpad_select.js` | letter selection duplicates `key_binder`; quick symbols, the repeat and backspace limits, and the even-code aux boundary encode Wanxiang's mobile and double-pinyin rules |
+| `super_lookup` | the shape of the problem: split the input on `composition.syllables`, then match a candidate's reverse code, as `force_upper_aux` does for its lock | tone digits, `charset_filter`, the `speller/algebra` projections and the correction scan assume Wanxiang's schema and data; a sample would be a Wanxiang emulator, not a demonstration |
 
 ## rime-frost
 
@@ -154,8 +162,6 @@ row instead of re-reading a corpus.
 
 | Component | Needs | Why it stays out |
 | --- | --- | --- |
-| Wanxiang `super_lookup` | align a candidate with syllable offsets | expressible now; port pending |
-| Wanxiang `super_processor` | compare a candidate's character count with its syllable count | expressible now; port pending |
 | Wanxiang `super_tips` | compile text files into a tips table, then follow the selection | build-time data; `store` is for small records |
 | Wanxiang `super_replacer` | compile 1730 lines of replacement tables | same, at a larger size |
 | Wanxiang `super_calculator` | evaluate a Lua-like expression | would be a parser, not a host capability |

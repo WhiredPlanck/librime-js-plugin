@@ -42,6 +42,7 @@ Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 | `js/confirmed_prefix.js` | processor | keeping a built sentence editable, and finding its accepted prefix |
 | `js/partial_commit.js` | processor | cutting the input at a syllable and keeping the rest |
 | `js/force_upper_aux.js` | processor | locking auxiliary codes onto the input, and a subscription that remembers the first candidate |
+| `js/numpad_select.js` | processor | selecting from the numeric keypad, page-aware, while the digit row keeps typing |
 
 The original `gaboolic/rime-frost` master is a Lua schema, and
 `aux_lookup_filter` follows its `char=code` table. `pairs` and
@@ -80,6 +81,8 @@ Most samples need no configuration. The ones that do:
   turns that off. Its `[`/`]` half is `select_character` above.
 - `force_upper_aux` handles `force_upper_aux/hotkey`, default `Tab`, and reads
   `translator/dictionary`; its reverse table supplies the auxiliary codes.
+- `numpad_select` reads `keypad_select/page_size`, default 5. The digit row and
+  the main keyboard are untouched; only the keypad is consumed.
 - `aux_lookup_filter` is the original rime-frost shape: it reads
   `aux_lookup_filter/file`, relative to the user data directory and then the
   shared one; the default is `/lua/aux_code/moqi_aux_code.txt` (`char=code`).
@@ -147,6 +150,7 @@ patch:
     - js_processor@confirmed_prefix
     - js_processor@partial_commit
     - js_processor@force_upper_aux
+    - js_processor@numpad_select
 ```
 
 `aux_lookup_filter` also needs `lua/aux_code/moqi_aux_code.txt` in the user or

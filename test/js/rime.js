@@ -736,7 +736,12 @@ class Context {
 
     select(index) {
         const segment = this.#segments.at(-1);
-        if (!segment || !segment[SELECT](index)) return false;
+        if (!segment) return false;
+        const count = segment[CANDIDATES].length;
+        if (count === 0) return false;
+        // rime prepares index + 1 entries and clamps to the last one.
+        const at = Math.min(Math.max(0, Math.trunc(index)), count - 1);
+        if (!segment[SELECT](at)) return false;
         segment.setStatus("selected");
         this.#fire("select");
         return true;
@@ -744,7 +749,11 @@ class Context {
 
     highlight(index) {
         const segment = this.#segments.at(-1);
-        if (!segment || !segment[SELECT](index)) return false;
+        if (!segment) return false;
+        const count = segment[CANDIDATES].length;
+        if (count === 0) return false;
+        const at = Math.min(Math.max(0, Math.trunc(index)), count - 1);
+        if (!segment[SELECT](at)) return false;
         this.#fire("select");
         return true;
     }
