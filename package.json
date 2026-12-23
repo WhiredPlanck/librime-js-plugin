@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --import ./test/js/register.js --test test/js"
+    "test": "node --import ./test/js/register.js --test test/js/*.test.js"
   },
   "license": "Apache-2.0"
 }
