@@ -60,6 +60,7 @@ named exports.
 | [`contrib/rime.d.ts`](contrib/rime.d.ts) | the `rime` module's types, for editors and `tsc --checkJs` |
 | [`contrib/jsconfig.json`](contrib/jsconfig.json) | a starting point for type-checking components under `<user data>/js/` |
 | [`doc/windows-abi.md`](doc/windows-abi.md) | which librime symbols a Windows plugin cannot link, and what this one does instead |
+| [`AGENTS.md`](AGENTS.md) | commands, boundaries and the doc map for agents and new contributors |
 | [`llms.txt`](llms.txt) | a compact index of these documents for LLM tools |
 | [`.opencode/skills/librime-js/SKILL.md`](.opencode/skills/librime-js/SKILL.md) | an OpenCode skill for writing or reviewing a component |
 

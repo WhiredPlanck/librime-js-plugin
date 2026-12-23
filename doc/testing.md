@@ -40,6 +40,11 @@ exactly as it does in librime. `register.js` falls back to the older
 asynchronous `module.register` on Node 22.14 and earlier, where the same command
 works but prints a deprecation warning.
 
+A component that lives outside the checkout can still use the host: import the
+component by its path and point Node at `register.js` from the plugin checkout.
+Keep the test beside the component or in `test/js/`; either way the import of
+`"rime"` comes from the host, not from a `node_modules` package.
+
 Bun and Deno can load the same host if they are told where `rime` is: a
 `tsconfig.json` `paths` entry for Bun, an import map for Deno. The test suite
 itself uses `node:test`, so `npm test` is Node-only.

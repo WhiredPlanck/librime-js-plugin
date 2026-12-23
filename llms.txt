@@ -2,12 +2,15 @@
 
 > A librime plugin that adds `js_translator`, `js_filter`, `js_processor` and
 > `js_segmentor` components to RIME. Components are ES modules and receive
-> plain data, not librime objects. The script contract is API version 1.
+> plain data, not librime objects. The script contract is API version 2.
 >
 > Repository: https://github.com/WhiredPlanck/librime-js-plugin
 
 The authoritative component contract is `doc/js-api.md`. The samples under
 `sample/js/` are complete, tested components and the best place to start.
+
+For an agent or a new contributor, read `AGENTS.md` for the repository workflow
+and `.opencode/skills/librime-js/SKILL.md` for the component checklist.
 
 ## Reference
 
@@ -24,10 +27,16 @@ The authoritative component contract is `doc/js-api.md`. The samples under
 - [Testing without librime](doc/testing.md): the JavaScript test host, its harness, what it models, and what stays a C++ test.
 - [Windows ABI](doc/windows-abi.md): which librime symbols a Windows plugin cannot link, and the workarounds this plugin uses.
 
+## Project
+
+- [Agent workflow](AGENTS.md): commands, boundaries, what to update, and the doc map.
+- [Component checklist](.opencode/skills/librime-js/SKILL.md): a compact workflow for writing, reviewing or porting a component.
+- [Changelog](CHANGELOG.md): the current release and its breaking changes.
+- [License](LICENSE): Apache-2.0 for the core; `sample/js/` is GPL-3.0-only.
+
 ## Optional
 
 - [Benchmark](doc/benchmark.md): the opt-in load, latency and RSS baseline, the case list, and how to check a change against its budgets.
 - [Type definitions](contrib/rime.d.ts): the `rime` module for editors and `tsc --checkJs`; [jsconfig](contrib/jsconfig.json) is a starting point.
 - [Repository README](README.md): build, install and test the plugin.
-- [OpenCode skill](.opencode/skills/librime-js/SKILL.md): a compact workflow for writing or reviewing a component.
 - [Single-file layout](sample/rime.js): several components exported from one `rime.js`.

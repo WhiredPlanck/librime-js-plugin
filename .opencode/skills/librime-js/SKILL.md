@@ -5,10 +5,10 @@ description: Write, review, or port a JavaScript component for the librime-js RI
 
 # Writing a librime-js component
 
-The full contract is `doc/js-api.md`. This page is the working checklist; the
-files in `sample/js/` are complete, tested examples of the same rules. Paths
-here are relative to the librime-js repository root, not to this skill
-directory.
+The full contract is `doc/js-api.md`; `AGENTS.md` covers the repository
+workflow. This page is the working checklist, and the files in `sample/js/`
+are complete, tested examples of the same rules. Paths here are relative to
+the librime-js repository root, not to this skill directory.
 
 ## 1. Choose the component type
 
@@ -180,8 +180,9 @@ translator), and `context.segments` lists all of them. A segment has `start`,
 `removeTag`, `setPrompt`, `setStatus` and `getCandidateAt(index)`. The
 finished-composition predicate is `context.composition.hasFinishedComposition()`.
 
-`start`, `end` and `caretPos` are byte offsets into `input`; JavaScript string
-lengths are UTF-16 units.
+`start`, `end`, `caretPos` and the syllable spans are JavaScript string
+indices into `context.input`, so `.length`, `.slice()` and `.indexOf()` line
+up with them. rime's byte offsets are converted at the boundary.
 
 To keep a confirmed segment editable, set its status back to `selected`:
 
@@ -245,11 +246,27 @@ own injected keys.
   librime symbols the plugin does not export; those are outside the contract.
 - Use `console.warn`/`console.error` for diagnostics; `console` writes to
   rime's log, not stdout.
-- Check `rime.apiVersion` if a component depends on a newer contract.
+- `rime.apiVersion` is the contract revision (currently 2); check it if a
+  component depends on a newer one.
 
-## 9. Verify
+## 9. Porting a Lua component
+
+1. Read the Lua and write down what it observes, decides, emits and keeps
+   between rounds. Do not start from its code structure.
+2. Map each need to a member in `doc/js-api.md`. A raw database, `eval`,
+   config writing, dictionary entries, or async handlers are out of scope;
+   `doc/porting.md` records the decisions for the known corpora.
+3. Write the JavaScript against the test host first and add a case in
+   `test/js/samples.test.js`; see `doc/testing.md` for the harness.
+4. Add a C++ test only when the behaviour needs a real dictionary, deployment
+   or key routing.
+5. Compare behaviour with the original, not code shape. Note any deliberate
+   difference in the component header or the porting table.
+
+## 10. Verify
 
 - `node --check <file>` catches syntax errors.
+- `npm test` runs the host and the sample tests without building librime.
 - Enable the component in a schema patch and run the plugin tests with
   `ctest --test-dir build -R rime-js`.
 - On load, the log lists the handlers the component provides:
@@ -258,7 +275,7 @@ own injected keys.
 - A source that needs no engine can be exercised by importing it in Node only
   if it does not import `rime`; otherwise use a sample test.
 
-## 10. Where to read more
+## 11. Where to read more
 
 - `doc/js-api.md` — complete contract, including `Schema`, `Engine`, events and
   lifetime.

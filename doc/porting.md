@@ -12,6 +12,21 @@ and their tests live in `lua-ports/` beside the corpora; this repository keeps
 one representative sample per capability. The rules that decide an addition are
 in [`design.md`](design.md).
 
+## Porting one component
+
+1. Read the Lua and write the specification: what it observes, decides, emits,
+   and keeps between rounds. That list, not the Lua structure, is the input.
+2. Match each need to a member in [`js-api.md`](js-api.md). If it needs a raw
+   database, `eval`, config writing, dictionary entries or async handlers,
+   check [`design.md`](design.md) before working around it.
+3. Write the JavaScript against the test host and add a case in
+   `test/js/samples.test.js`; see [`testing.md`](testing.md).
+4. Add a C++ test only when the behaviour needs a real dictionary, deployment
+   or key routing.
+5. Compare behaviour with the original. Record a deliberate difference in the
+   header or the table below.
+6. Update `sample/README.md` and this page's corpus table.
+
 ## Method
 
 1. **Write the specification, not the implementation.** For each component:
