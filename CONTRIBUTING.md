@@ -20,6 +20,12 @@ On Windows build merged (`-DBUILD_MERGED_PLUGINS=ON
 -DENABLE_EXTERNAL_PLUGINS=OFF`); `doc/windows-abi.md` explains why. The
 JavaScript tests need no librime: `npm test` from this repository.
 
+Prerequisites: CMake 3.25, a C++17 compiler, librime's own Boost dependency,
+Node 22 for `npm test`, Python 3 for the api-coverage test, and `clang-format`.
+CI builds against librime `master`; the minimum is 1.19.0, so keep the code and
+tests compiling against both. A change that only works on one of them is not
+done.
+
 ## Source map
 
 | Path | What lives there |
@@ -62,8 +68,18 @@ need a new one; check `doc/design.md` for the rejected shapes.
 
 Keep the call in `src/compat/`. A new symbol must be exported by librime 1.19.0
 in both build modes; inline members and exported symbols are the exception, not
-an invitation to include gear internals. Run the Windows symbol check when
-touching this layer; the merged build hides the problem.
+an invitation to include gear internals.
+
+After building, check the layer against the Windows exports:
+
+```bash
+tools/check-windows-abi.sh /path/to/librime/build
+```
+
+The manifest in `tools/windows-exports.txt` comes from the 1.19.0 MSVC x64
+`rime.dll`; regenerate it with `windows-abi-check.py --write-exports` when the
+baseline changes. The merged build hides this problem, so the check is the
+guard.
 
 ## Tests
 
@@ -78,6 +94,13 @@ Fix the layer that owns the behaviour: a conversion or lifetime bug belongs in
 `contract_test.cc`, a gear loop in its own test file, a sample regression in
 `sample_test.cc`. A test that passes with the behaviour removed is not useful.
 
+Run one binary or one case while iterating:
+
+```bash
+./build/plugins/js-plugin/test/rime-js-gear-test --gtest_filter='ProcessorTest.*'
+ctest --test-dir build -R rime-js-api-coverage
+```
+
 ## Style
 
 - `clang-format -i` on touched C++ files; the config is in the repository.
@@ -85,6 +108,15 @@ Fix the layer that owns the behaviour: a conversion or lifetime bug belongs in
 - Prefer the existing patterns: `an<T>`/`New<T>`, `Guard`, `Value`, leases.
 - Commit messages are imperative and cover one concern; PRs should say what
   changed and what was run.
+
+## Licensing of contributions
+
+Contributions are accepted under the license of the directory they change:
+Apache-2.0 for the core, GPL-3.0-only for `sample/js/`. By opening a pull
+request you confirm you can license the change that way. There is no CLA.
+
+Do not copy GPL-3.0 code into `src/`, and do not add a dependency that the
+plugin has to ship; the core must stay usable by every frontend.
 
 ## Release
 

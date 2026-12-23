@@ -35,7 +35,9 @@ On Windows the plugin is built merged (`-DBUILD_MERGED_PLUGINS=ON
 explains the symbol limit.
 
 Format touched C++ with `clang-format -i`; the repository's `.clang-format`
-decides the style.
+decides the style. After a C++ build, run `tools/check-windows-abi.sh <librime>/build` if
+the change touches librime calls. CI builds librime `master`; the declared
+minimum is 1.19.0, so keep both working.
 
 ## Boundaries
 
