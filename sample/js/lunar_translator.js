@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's lunar translator. It answers the configured prefix (today)
 // and dates tagged by a recognizer, e.g. N20240101. The lunar arithmetic is in
 // utils/lunar.js; this component only parses the config and formats candidates.

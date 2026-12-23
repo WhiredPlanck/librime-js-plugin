@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's pin_cand_filter: while a candidate's code matches a list
 // from the schema, that candidate is moved to the front of the menu.
 //

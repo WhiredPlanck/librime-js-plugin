@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of sbsrf's postpone filter: remembers which candidate was preferred at
 // each shorter code length, and pushes those words back when the input grows,
 // so a longer code is not spent on a word already offered earlier.

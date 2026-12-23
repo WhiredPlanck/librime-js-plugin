@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of the qjs set's sort_by_pinyin: the comment carries the reading, so a
 // candidate whose reading matches the typed code better can be moved ahead of
 // its neighbours. Only the first hundred candidates are touched, and only the

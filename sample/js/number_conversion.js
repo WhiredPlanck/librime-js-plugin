@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of Wanxiang's number conversion translator: after the trigger, a number
 // becomes Chinese numerals, an uppercase amount, a grouped number, scientific
 // and engineering notation, and other bases.

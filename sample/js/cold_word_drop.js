@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's cold_word_drop filter and processor. One module serves
 // both roles: the schema names it once in processors and once in filters.
 //

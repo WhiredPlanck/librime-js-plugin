@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Keeps a composition that is about to be committed re-editable, and finds
 // where its confirmed prefix ends.
 //

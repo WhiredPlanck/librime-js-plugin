@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of Wanxiang's random tools: UUID v4/v7, ULID and passwords. The
 // original hashes a seed so that two runs differ; Math.random is the only
 // source here, which is enough for identifiers and throwaway passwords.

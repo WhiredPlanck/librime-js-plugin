@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-frost's current aux_lookup_filter: a character's Moqi auxiliary
 // code comes from `char=code` data. A candidate survives when one of its
 // characters has a code starting with the typed auxiliary code; a two-letter

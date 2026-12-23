@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to the plugin. The package version, the git tag and
+`rime.apiVersion` are separate: `apiVersion` changes only when a script written
+for the previous contract breaks.
+
+## [Unreleased]
+
+Planned as 0.4.0. Requires librime 1.19.0 or newer on every platform.
+
+### Added
+
+- `candidate.syllables` and `composition.syllables`: half-open ranges in the
+  same coordinates as `candidate.start`/`end`, built from `Spans::vertices()`.
+- `reverse()` and `reverseFile()` open `ReverseDb` from the schema's staging or
+  prebuilt directory; `reverse().lookup(text)` and `lookupStems(text)`.
+- `dictionary(engine, { namespace })` and
+  `userDictionary(engine, { namespace })` reach the dictionaries of a named
+  namespace.
+- `engine.processor(name, { namespace })` and
+  `engine.translator(name, { namespace })` compose a built-in gear.
+- `segment.selectedCandidate` reads the selected candidate of any segment.
+- `store(name)` keeps JSON values, has `keys()`, one store per name, a versioned
+  file and an atomic write.
+- `engine.shared`: one prototype-free object per engine, retained by each
+  component and dropped with the last one.
+- A JavaScript test host (`test/js/`) that implements the documented `rime`
+  module, so components can be tested with `npm test` without building librime.
+- Sample ports `partial_commit`, `force_upper_aux` and `numpad_select`, plus the
+  rime-frost auxiliary-code filter.
+- An opt-in load, latency and memory benchmark.
+
+### Changed
+
+- Minimum librime is 1.19.0; `Spans::vertices()` and the `ReverseDb` exports
+  ship in that release.
+- `store` rejects values that are not JSON and no longer treats `undefined` as
+  delete; `entries()` returns a prototype-free object.
+- `engine.shared` is released with the last component of the engine, so state
+  no longer outlives the components that used it.
+
+### Removed
+
+- `rime.time`; use the component's own timing or `Date`.
+
+### Breaking
+
+- `apiVersion` is now `2`. A script written for version 1 must:
+  - call `store.delete(key)` instead of `store.set(key, undefined)`;
+  - keep only JSON values in a store;
+  - not rely on `engine.shared` surviving every component.

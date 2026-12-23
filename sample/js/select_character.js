@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's select_character. Two keys, normally the brackets, take
 // one character out of the selected candidate: the first or the last. What is
 // left of the composition stays in the input, so taking a character from the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's uuid translator: the configured prefix yields a version 4
 // UUID. Math.random is the engine's only source; this is an identifier, not a
 // secret.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's is_in_user_dict: a star marks the candidates that are (or
 // are not) already in the user dictionary. rime reports that through the
 // candidate type, so this needs no dictionary handle of its own.

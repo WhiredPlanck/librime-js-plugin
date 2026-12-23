@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // A calculator translator after the fashion of rime-ice's, which evaluates the
 // text following a prefix. That one hands the expression to Lua's load(); this
 // parses it instead, so no eval is involved and a typo cannot become code.

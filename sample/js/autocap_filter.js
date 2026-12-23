@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's autocap_filter. English dictionaries keep their words in
 // lower case, so the case of what the user typed decides the case of the
 // candidate: "hello" stays, "Hello" is titled, "HEllo" is shouted. A candidate

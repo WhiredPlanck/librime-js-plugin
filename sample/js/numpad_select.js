@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of the keypad half of Wanxiang's super_processor: the numeric keypad
 // selects a candidate on the current page, while the digit row keeps going to
 // the speller. Rime's selector already handles the digit row, so the keypad

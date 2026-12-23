@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of the single-letter part of Wanxiang's super_english translator.
 //
 // When the user types one ASCII letter, both cases are offered: the one typed

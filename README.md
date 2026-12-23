@@ -226,3 +226,13 @@ target runtime but not in this quickjs-ng build; feature-detect or use `Date`.
 `console` writes to rime's log; `dispose()` and `Symbol.dispose` are both in
 the ES2026 baseline, and `using` works inside a script. See
 [`doc/js-api.md`](doc/js-api.md#runtime) for what to use instead.
+
+## License
+
+The plugin core is Apache-2.0; see [`LICENSE`](LICENSE). The example components
+in [`sample/js`](sample/js) are GPL-3.0-only (see
+[`sample/js/LICENSE`](sample/js/LICENSE)), because several are derived from
+GPL-3.0 schemes; a frontend that does not ship the examples is unaffected.
+Third-party components and the schemes the samples were written from are listed
+in [`THIRD_PARTY.md`](THIRD_PARTY.md); user-visible changes are in
+[`CHANGELOG.md`](CHANGELOG.md).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's long_word_filter: holds short candidates back for a few
 // places so a longer word can rise above its single-character readings.
 //

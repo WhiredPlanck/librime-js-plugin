@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Recognises a literal date such as "2026-01-31" as one segment tagged
 // "date", so the date translator can act on the whole input at once.
 

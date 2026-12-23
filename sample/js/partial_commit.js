@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of Wanxiang's partial_commit: Ctrl+digit commits the first N characters
 // of the selection and keeps the rest of the input, so the user can carry on
 // from where the accepted part ended. It is the counterpart to a full commit

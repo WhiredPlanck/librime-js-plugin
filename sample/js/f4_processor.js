@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // F4 toggles simplified Chinese, the same trick many rime.lua setups use.
 
 export function create({ engine }) {

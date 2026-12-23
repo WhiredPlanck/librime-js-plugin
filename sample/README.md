@@ -1,5 +1,8 @@
 # Sample components
 
+The files under `js/` are licensed GPL-3.0-only; see `js/LICENSE`. The
+rest of this directory and the plugin core are Apache-2.0.
+
 Copy `js/` and `rime.js` into your rime user directory (the same one that holds
 `default.custom.yaml`), then enable the components in a schema patch.
 

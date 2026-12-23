@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's reduce_english_filter: some short English readings are
 // common words but rare candidates, so they are lowered past the first few
 // places. The list and its modes come from the original.

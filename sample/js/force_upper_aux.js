@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of Wanxiang's force_upper_aux: Tab applies the auxiliary code of the
 // selected word to the syllables it covers, so the next lookup is exact.
 //

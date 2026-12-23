@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of sbsrf's datetime translator. It answers five short codes with
 // several date, time, weekday and lunar forms.
 

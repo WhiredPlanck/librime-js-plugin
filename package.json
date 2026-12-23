@@ -8,5 +8,6 @@
   },
   "scripts": {
     "test": "node --import ./test/js/register.js --test test/js"
-  }
+  },
+  "license": "Apache-2.0"
 }

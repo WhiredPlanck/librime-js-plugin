@@ -1,0 +1,6 @@
+librime-js
+Copyright 2026 WhiredPlanck
+
+This distribution includes quickjs-ng, licensed under the MIT License, and
+example components under GPL-3.0-only. See THIRD_PARTY.md for the notices.
+The plugin core is licensed under the Apache License, Version 2.0.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's unicode translator: "U62fc" gives 拼.
 //
 // The segment must carry the "unicode" tag, which a recognizer pattern adds:

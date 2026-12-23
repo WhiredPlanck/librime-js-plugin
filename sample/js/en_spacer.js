@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's en_spacer: after an English word, a following English
 // candidate starts with a space, so two words do not run together.
 

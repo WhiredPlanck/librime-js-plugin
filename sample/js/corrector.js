@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's corrector: when a candidate's comment carries its pinyin
 // in fullwidth brackets, a known misreading or misspelling gets the right one.
 //

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's v_filter: in a two-letter v-mode code, one-character
 // candidates come before longer words.
 

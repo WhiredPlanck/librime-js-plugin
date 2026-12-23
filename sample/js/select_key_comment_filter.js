@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of sbsrf's select_key_to_comment: each candidate's comment starts with
 // the key that selects it, so a user can pick by key without counting rows.
 //

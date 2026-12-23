@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Key bindings that can look at the input as well as the key.
 //
 // rime's own key_binder matches a key to an action, but not "this key while the

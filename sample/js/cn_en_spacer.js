@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of rime-ice's cn_en_spacer: a candidate that mixes Chinese and ASCII
 // gets a space at each seam, so "VIP中P" reads as "VIP 中 P".
 

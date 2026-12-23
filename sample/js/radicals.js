@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of sbsrf's radical filter: while the segment carries a reverse lookup
 // tag, every candidate gets its radical appended, and a fly-code comment has
 // the code itself and its repeats removed first.

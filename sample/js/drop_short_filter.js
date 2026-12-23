@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Drops single-character candidates from the abc segment and marks the rest,
 // consuming the upstream translation lazily instead of copying it.
 

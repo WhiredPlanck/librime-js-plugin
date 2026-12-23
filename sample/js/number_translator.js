@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import { numberToChinese } from "./utils/chinese-number.js";
 
 export function create() {

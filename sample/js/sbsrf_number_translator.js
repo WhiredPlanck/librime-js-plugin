@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 // Port of sbsrf's number translator: "o" followed by digits gives the number
 // in lower and upper Chinese, and a code like "o2026n1y1r" spells the
 // characters one by one.
