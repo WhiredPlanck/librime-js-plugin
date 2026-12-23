@@ -41,7 +41,7 @@ export const userDataDir = path.resolve(configuredDataDir ?? temporaryDataDir);
 export const sharedDataDir = path.join(userDataDir, "shared");
 export const syncDir = path.join(userDataDir, "sync");
 export const userId = "test";
-export const apiVersion = 1;
+export const apiVersion = 2;
 export const version = "1.18.0-test";
 export const distribution = Object.freeze({ name: "Rime", codeName: "Test", version });
 

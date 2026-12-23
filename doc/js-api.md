@@ -2,7 +2,7 @@
 
 A component is an ES module that rime loads when a schema names it. This
 document is its contract: what the host passes in, what it expects back, and
-what a script can rely on. It describes API version 1, the value of
+what a script can rely on. It describes API version 2, the value of
 `rime.apiVersion`. [`contrib/rime.d.ts`](../contrib/rime.d.ts) declares the same
 surface for editors, and [`doc/naming.md`](naming.md) records why each name is
 spelled as it is.
@@ -550,7 +550,7 @@ from a script, because the host owns every instance. The module also exports
 
 | Export | Type | Meaning |
 | --- | --- | --- |
-| `apiVersion` | number | the contract revision described here; currently `1` |
+| `apiVersion` | number | the contract revision described here; currently `2` |
 | `version` | string | librime's version |
 | `userDataDir`, `sharedDataDir` | string | the directories rime is using |
 | `userId`, `syncDir` | string | the user id and sync directory rime is using |

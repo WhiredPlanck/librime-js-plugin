@@ -78,7 +78,7 @@ camelCase: `commit`, `pushInput`, `getOption`, `segment.status`.
 
 ## The declaration file
 
-`contrib/rime.d.ts` records the contract at `apiVersion` 1. A member's comment
+`contrib/rime.d.ts` records the contract at `apiVersion` 2. A member's comment
 names the rime concept where one exists. A deprecated name gets one
 `@deprecated` line.
 

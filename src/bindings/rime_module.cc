@@ -131,7 +131,7 @@ bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
         JS_FreeValue(ctx, distribution);
         return false;
     }
-    return ExportValue(ctx, module, "apiVersion", JS_NewInt32(ctx, 1)) &&
+    return ExportValue(ctx, module, "apiVersion", JS_NewInt32(ctx, 2)) &&
            ExportString(ctx, module, "version", RIME_VERSION) &&
            ExportString(ctx, module, "userDataDir",
                         deployer.user_data_dir.string()) &&

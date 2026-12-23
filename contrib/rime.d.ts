@@ -1,6 +1,6 @@
 // Type definitions for the librime-js component API.
 //
-// API version: 1 (see `apiVersion` below). The runtime module is `rime`.
+// API version: 2 (see `apiVersion` below). The runtime module is `rime`.
 // Names are chosen by doc/naming.md: a concept that rime already names keeps
 // that name in camelCase, a value is a property, and a host facade gets a new
 // name with a mapping in the comment.
@@ -489,7 +489,7 @@ declare module "rime" {
   // ---------------------------------------------------------------------------
 
   /** The contract revision. Independent of the package version. */
-  export const apiVersion: 1;
+  export const apiVersion: 2;
 
   /** librime's version string. */
   export const version: string;

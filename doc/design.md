@@ -470,7 +470,8 @@ not the dictionary's. Order the filters in the schema with that in mind.
   form fails loudly and names the fix.
 - `type` keeps its meaning; `source` is added beside it.
 - `store` holds JSON values instead of strings and gains `keys()`; `entries()`
-  returns parsed values in an object with no prototype.
+  returns parsed values in an object with no prototype. `set(key, undefined)`
+  no longer deletes; `delete(key)` is the only removal.
 - `engine.shared` lives as long as any component of its engine, is dropped with
   the last component, and has no prototype.
 - `processKey` injects a synthetic key, so it is not recorded in commit
@@ -478,7 +479,7 @@ not the dictionary's. Order the filters in the schema with that in mind.
 - New reads and actions on `Context`, `pageDownCycle`, nested config reads,
   events, `userDictionary`, `projection`, `reverseFile`, and
   `apiVersion`/`version`/data directories on `rime`: additions only.
-- `apiVersion` is the contract revision (`1`); it is independent of the package
+- `apiVersion` is the contract revision (`2`); it is independent of the package
   version and only changes with an incompatible contract change.
 - `create({ name })` receives the identity, not the raw specifier. For a plain
   name they are the same string, so only `*name` and path specifiers change.
