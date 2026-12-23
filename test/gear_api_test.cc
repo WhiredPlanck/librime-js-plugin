@@ -29,14 +29,13 @@ namespace test {
 namespace {
 
 // A one-word reverse dictionary, so the file factory has a real file to read.
-// Built from a Vocabulary rather than the compact entries the compiler uses,
-// because that path survives the compact-vocabulary rework.
 void WriteReverseDb(const std::filesystem::path& file) {
     const path location(file);
     ReverseDb reverse(location);
     Syllabary syllables{"ni"};
     Vocabulary vocabulary;
-    vocabulary[0].entries.push_back({"\xe4\xbd\xa0", Code{}, 1.0});
+    const SyllableId code = 0;
+    ASSERT_TRUE(vocabulary.AddEntry("\xe4\xbd\xa0", &code, 1, 1.0));
     ReverseLookupTable stems;
     ASSERT_TRUE(reverse.Build(nullptr, syllables, vocabulary, stems, 0));
     ASSERT_TRUE(reverse.Save());
@@ -62,9 +61,7 @@ void WriteTable(const std::filesystem::path& directory,
     const auto id =
         static_cast<SyllableId>(std::distance(syllabary.begin(), found));
     Vocabulary vocabulary;
-    Code code;
-    code.push_back(id);
-    vocabulary[id].entries.push_back({text, code, 1.0});
+    ASSERT_TRUE(vocabulary.AddEntry(text, &id, 1, 1.0));
     Table table(directory / (name + ".table.bin"));
     ASSERT_TRUE(table.Build(syllabary, vocabulary, 1));
     ASSERT_TRUE(table.Save());
@@ -109,7 +106,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
                   "absent bool");
             check(engine.schema.config.isNull("missing/key"), "absent is null");
 
-            check(apiVersion === 1, "api version");
+            check(apiVersion === 2, "api version");
             check(typeof version === "string", "rime version");
             check(typeof userDataDir === "string", "user data dir");
             check(typeof sharedDataDir === "string", "shared data dir");

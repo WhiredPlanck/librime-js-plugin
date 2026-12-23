@@ -73,8 +73,10 @@ void WriteAuxReverse(const std::string& name) {
     Syllabary syllables{"ni", "hao"};
     Vocabulary vocabulary;
     // Syllabary is a set, so "hao" is index 0 and "ni" is index 1.
-    vocabulary[0].entries.push_back({"\xe5\xa5\xbd", Code{}, 1.0});
-    vocabulary[1].entries.push_back({"\xe4\xbd\xa0", Code{}, 1.0});
+    const SyllableId hao = 0;
+    const SyllableId ni = 1;
+    ASSERT_TRUE(vocabulary.AddEntry("\xe5\xa5\xbd", &hao, 1, 1.0));
+    ASSERT_TRUE(vocabulary.AddEntry("\xe4\xbd\xa0", &ni, 1, 1.0));
     ReverseLookupTable stems;
     ASSERT_TRUE(reverse.Build(nullptr, syllables, vocabulary, stems, 0));
     ASSERT_TRUE(reverse.Save());
