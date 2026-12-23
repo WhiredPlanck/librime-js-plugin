@@ -30,6 +30,7 @@ and `.opencode/skills/librime-js/SKILL.md` for the component checklist.
 ## Project
 
 - [Agent workflow](AGENTS.md): commands, boundaries, what to update, and the doc map.
+- [Contributing code](CONTRIBUTING.md): source map, adding a binding member, test layers, release checks.
 - [Component checklist](.opencode/skills/librime-js/SKILL.md): a compact workflow for writing, reviewing or porting a component.
 - [Changelog](CHANGELOG.md): the current release and its breaking changes.
 - [License](LICENSE): Apache-2.0 for the core; `sample/js/` is GPL-3.0-only.

@@ -7,7 +7,9 @@ current `rime.apiVersion` is 2.
 
 If the task is writing, reviewing or porting a component, read
 [`.opencode/skills/librime-js/SKILL.md`](.opencode/skills/librime-js/SKILL.md)
-first. It is the working checklist; this page covers the repository around it.
+first. For work on the runtime, bindings or tests, read
+[`CONTRIBUTING.md`](CONTRIBUTING.md). This page covers the repository around
+both.
 
 ## Commands
 
@@ -62,6 +64,8 @@ dictionaries, deployment and the gear proxies. A release also needs
 
 ## Documentation
 
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — source map, adding a binding member,
+  test layers and the release check.
 - [`doc/js-api.md`](doc/js-api.md) — the contract.
 - [`sample/README.md`](sample/README.md) — what each sample shows and the
   settings it reads.
