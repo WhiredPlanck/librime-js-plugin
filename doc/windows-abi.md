@@ -3,8 +3,9 @@
 These notes were collected while adding a Windows CI job. They are kept here so
 the findings are not lost; they are not filed upstream yet.
 
-Everything was measured against librime 1.18.0 with MSVC 14.52 and MinGW-w64
-16.2, and reproduced on GitHub Actions (`windows-latest`, `windows-11-arm`).
+The audit was measured against librime 1.18.0 with MSVC 14.52 and MinGW-w64
+16.2; the 1.19.0 baseline below records what changed. The classes listed as
+unexported here are still unexported in 1.19.0.
 
 ## The boundary
 
@@ -143,10 +144,10 @@ Those are the gaps this plugin works around.
 - `syncDir` is `sync_dir / user_id` from the public `Deployer` fields.
 - The private dictionaries build a default `Ticket` and fill its public fields,
   instead of calling the unexported `Ticket(Schema*, ...)` constructor.
-- `applySchema` needs `Schema(const string&)`, which rime.dll does not export at
-  1.18. It is available in the merged Windows plugin, which is compiled without
-  `RIME_IMPORTS`; a separately linked Windows test gets a clear runtime error
-  instead of a link failure.
+- `applySchema` needs `Schema(const string&)`, which rime.dll does not export in
+  1.19.0 either. It is available in the merged Windows plugin, which is compiled
+  without `RIME_IMPORTS`; a separately linked Windows test gets a clear runtime
+  error instead of a link failure.
 - The sample test records history with the inherited `list::push_back`, not
   `CommitHistory::Push`.
 
@@ -187,25 +188,31 @@ for these helpers. The request is to mark `TagMatching`, the `Config` and
 `ModuleManager` with `RIME_DLL`. The export set already exists for this purpose;
 these are omissions inside it, not new ABI.
 
-## The 1.18.0 compatibility baseline
+## The 1.19.0 compatibility baseline
 
-The plugin now keeps its librime calls in `src/compat`. The minimum source
-baseline is **librime 1.18.0**. The formal cross-platform baseline is the
-**merged plugin build** at 1.18.0: Windows builds merged by default, so the
-plugin shares `rime.dll`'s internal symbols and `applySchema` works even though
-1.18.0 does not export `Schema`.
+The plugin keeps its librime calls in `src/compat`. The minimum source baseline
+is **librime 1.19.0**, on every platform and in both build modes. 1.19.0 is the
+first release with `Spans::vertices()` and with the `ReverseDb` exports, so
+`candidate.syllables`, `composition.syllables`, `reverse()` and `reverseFile()`
+need no version-dependent path and no extra export request.
+
+The formal cross-platform baseline is the **merged plugin build** at 1.19.0:
+Windows builds merged by default, so the plugin shares `rime.dll`'s internal
+symbols and `applySchema` works even though 1.19.0 does not export `Schema`.
 
 For an external plugin:
 
-- 1.18.0 exports `UserDictionary::LookupWords/UpdateEntry/Reload` and
+- 1.19.0 exports `ReverseDb`'s constructor, `Load` and `Lookup`, so `reverse`
+  and `reverseFile` work; 1.18.0 did not export them;
+- 1.19.0 exports `UserDictionary::LookupWords/UpdateEntry/Reload` and
   `Projection::Load/Apply`, so `userDictionary` and `projection` can work;
 - the component factories are entered through the virtual `Create(Ticket)`
   interface with a small private schema, not the unexported
   `Create(string, ...)` overloads;
-- `Schema` is exported only after 1.18.0 (`eac2a8ad`), so `engine.applySchema`
-  is a capability of the merged build or a newer external build;
-- `ReverseLookupDictionary` methods, `Memory`, `UserDb` and `LevelDb` are not
-  exported, so those remain optional or unavailable in an external plugin.
+- `Schema` is still not exported, so `engine.applySchema` remains a capability
+  of the merged build or a newer external build;
+- `ReverseLookupDictionary`, `Memory`, `UserDb` and `LevelDb` members are still
+  not exported, so those remain optional or unavailable in an external plugin.
 
 `dictionary`, `reverse` and `userDictionary` are bound to the component that
 opened them; after the component is destroyed their handles report the defined
