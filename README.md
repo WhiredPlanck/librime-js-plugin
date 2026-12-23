@@ -139,16 +139,18 @@ The plugin is built as part of a librime tree:
 git clone --recurse-submodules https://github.com/WhiredPlanck/librime-js-plugin
 ln -s "$(pwd)/librime-js-plugin" /path/to/librime/plugins/js-plugin
 cd /path/to/librime
-cmake -B build -DENABLE_EXTERNAL_PLUGINS=ON
+cmake -B build -DBUILD_MERGED_PLUGINS=OFF -DENABLE_EXTERNAL_PLUGINS=ON
 cmake --build build
 ```
 
+librime merges plugins by default, so the external build has to turn that off.
 The result is `build/lib/rime-plugins/librime-js.so`, with the JavaScript
-engine inside it; nothing else has to be installed.
+engine inside it.
 
-On Windows, build with `-DBUILD_MERGED_PLUGINS=ON -DENABLE_EXTERNAL_PLUGINS=OFF`
-instead. Rime cannot load external plugin libraries on Windows yet, so the
-plugin is compiled into `rime.dll` and there is no separate file to install.
+A merged build (`-DBUILD_MERGED_PLUGINS=ON -DENABLE_EXTERNAL_PLUGINS=OFF`) works
+on every platform and produces no separate file; the plugin is part of
+`librime`. On Windows this is the only mode, because Rime cannot load external
+plugin libraries there yet.
 That mode also means a plugin test has to link the plugin's objects against
 `rime.lib`; [`doc/windows-abi.md`](doc/windows-abi.md) records what rime does
 not export and how this plugin avoids it.
@@ -157,7 +159,8 @@ not export and how this plugin avoids it.
 
 `cmake --install build` copies the plugin to `<libdir>/rime-plugins/`, the
 directory rime scans at startup, and installs `rime.d.ts` with `jsconfig.json`
-under `<prefix>/share/rime-js/` on Unix. To update an installed copy, replace
+under `<prefix>/share/rime-js/` on Unix. A merged build has no plugin file to
+install; it ships as part of the librime library. To update an installed copy, replace
 the file and restart the input method; scripts under `<user data>/js/` are read
 at deploy time and need no reinstall.
 

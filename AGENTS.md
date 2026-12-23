@@ -25,7 +25,7 @@ The C++ side is built inside a librime tree. Link this checkout as
 
 ```bash
 cmake -S <librime> -B <librime>/build \
-  -DENABLE_EXTERNAL_PLUGINS=ON -DBUILD_TEST=ON
+  -DBUILD_MERGED_PLUGINS=OFF -DENABLE_EXTERNAL_PLUGINS=ON -DBUILD_TEST=ON
 cmake --build <librime>/build
 ctest --test-dir <librime>/build -R rime-js
 ```

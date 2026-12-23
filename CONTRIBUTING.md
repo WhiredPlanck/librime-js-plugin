@@ -11,7 +11,7 @@ The plugin is built as a subdirectory of a librime checkout:
 ```bash
 ln -s "$(pwd)" /path/to/librime/plugins/js-plugin
 cmake -S /path/to/librime -B /path/to/librime/build \
-  -DENABLE_EXTERNAL_PLUGINS=ON -DBUILD_TEST=ON
+  -DBUILD_MERGED_PLUGINS=OFF -DENABLE_EXTERNAL_PLUGINS=ON -DBUILD_TEST=ON
 cmake --build /path/to/librime/build
 ctest --test-dir /path/to/librime/build -R rime-js
 ```
