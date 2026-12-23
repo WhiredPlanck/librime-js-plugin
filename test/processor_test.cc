@@ -195,7 +195,7 @@ TEST_F(ProcessorTest, ForceUpperAuxAppliesTheAuxiliaryCode) {
     const std::string dictionary = "force_upper_aux_test";
     WriteAuxReverse(dictionary);
     Config* config = engine_->schema()->config();
-    ASSERT_TRUE(config->SetString("translator/dictionary", dictionary));
+    ASSERT_TRUE(config->SetString("translator/dictionary", dictionary.c_str()));
     ASSERT_TRUE(config->SetString("force_upper_aux/hotkey", "Tab"));
 
     Context* context = engine_->context();
@@ -222,7 +222,7 @@ TEST_F(ProcessorTest, ForceUpperAuxLeavesAWordWithoutAnAuxiliaryCode) {
     const std::string dictionary = "force_upper_aux_test";
     WriteAuxReverse(dictionary);
     Config* config = engine_->schema()->config();
-    ASSERT_TRUE(config->SetString("translator/dictionary", dictionary));
+    ASSERT_TRUE(config->SetString("translator/dictionary", dictionary.c_str()));
 
     Context* context = engine_->context();
     context->set_input("ma");
