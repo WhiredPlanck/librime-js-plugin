@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -62,9 +63,14 @@ protected:
     // the gear's name in the message ("processor", "filter", ...).
     void ReportFailure(const char* role, const std::exception& error) const;
 
-    // The identity derived from the ticket's specifier, which names the config
-    // section and defaults each candidate's type.
+    // The identity of the resolved module, derived from the specifier or the
+    // schema-scoped path. It names the module, the log label and the default
+    // candidate type; an explicit alias names the config section instead.
     const std::string& identity() const { return identity_; }
+
+    // The config section: the explicit alias, or the identity when there is
+    // none.
+    const std::string& config_namespace() const { return namespace_; }
 
     // Keeps a subscription alive until the component or the last translation
     // that still carries its registry is gone.
@@ -83,9 +89,11 @@ private:
         std::vector<std::shared_ptr<Subscription>> list;
     };
 
+    // The module specifier after the role suffix is removed.
     std::string name_;
     std::string namespace_;
     std::string identity_;
+    std::filesystem::path module_file_;
     EntryKind entry_kind_ = EntryKind::setup;
     std::string role_;
     // The engine that owns the component, and the shared object the component

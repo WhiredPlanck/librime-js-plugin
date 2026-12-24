@@ -116,7 +116,7 @@ learn, lookup, forget, and lookup again, against a temporary user database.
 | CT-13d | `ParseSequenceUsesRimeSyntax` | `parseSequence` expands bare characters, braced names and chords, and rejects a bad name |
 | CT-14 | `EveryContextMemberHasTheDocumentedType` | every documented read, action and config member exists and returns its documented type |
 | CT-14b | `ProcessorOnlyMembersAreGated`, `ProcessorReachesEveryGatedMember` | the same member throws from a translator and runs from a processor; refresh/clear also run from an option callback |
-| CT-15 | `IdentityComesFromTheSpecifier` | five spellings give the documented identities, in config, `type` and `create({ name })` |
+| CT-15 | `IdentityComesFromTheResolvedPath` | explicit and nested spellings give the documented identities, in config, `type` and `create({ name })` |
 | CT-16 | `SegmentViewWritesThrough` | a tag added to `context.segment` is on the segment afterwards |
 | CT-16b | `GetCandidateAtReadsTheMenu` | `segment.getCandidateAt(i)` returns the candidate at `i` and `null` past the end |
 | CT-16c | `CompositionOwnsHasFinishedComposition` | the predicate is on the composition view and agrees with the segment statuses |
@@ -131,6 +131,9 @@ learn, lookup, forget, and lookup again, against a temporary user database.
 | CT-22 | `EventCallbackCanRefreshComposition`, `UpdateCallbackCannotRefreshComposition` | an option callback can refresh, while an update callback and a translator get the boundary error |
 | CT-23 | `CompositionViewReadsTheSegmentation` | `context.composition` reports its empty flag, segment count, back segment, and current range without exposing mutation |
 | CT-23b | `CandidateSyllablesComeFromTheSyllabifier`, `CandidateSyllablesSurviveAShadow`, `CompositionSyllablesUnionTheSelectedCandidates` | a `Phrase` reports its syllabifier's vertices, a shadow keeps them, a `Phrase` without one is `null`, and a composition unions the selected candidates with the segment bounds |
+| CT-24 | `BareNameResolvesInTheSchemaDirectory`, `SchemaScopeOutranksTheUserRoot`, `UserFileOverridesTheSharedFileAtTheSameScope` | a bare name resolves in the schema directory first, scope beats root, and a user file overrides a shared file at the same scope |
+| CT-24b | `ExplicitPathCanReachAnotherSchemaDirectory`, `AliasReplacesTheDefaultConfigNamespace`, `AliasNamesTheFilterTagsSection` | an explicit path is root-relative and can borrow another schema's file; an alias replaces the config namespace used by `create` and by the filter tags |
+| CT-24c | `LeadingStarIsNotACompatibilityPrefix` | a leading `*` is part of the name, not a Lua compatibility prefix, and produces no warning |
 
 Notes:
 
@@ -156,8 +159,8 @@ Notes:
   whether the check works.
 - **CT-22** covers the one boundary where `refreshNonConfirmedComposition` is
   allowed outside a processor: an option/property callback.
-- **CT-15** checks three consumers at once, because the bug it prevents is the
-  identity leaking into config, `type` and logs independently.
+- **CT-15** checks the consumers at once, because the bug it prevents is the
+  identity leaking into `type` and logs, or the namespace into config.
 - **CT-17/17b** cover the promise that subscriptions die with the component and
   cannot throw into rime. **CT-17c** covers the other half: a handler body that
   runs later than the call that started it can still subscribe.
@@ -210,7 +213,7 @@ tests landed; the last two when the surface was locked.
 | CT-13d | split a sequence on `{`/`}` in the plugin instead of asking rime |
 | CT-14 | add `menu`, `setComposition` or `confirmPreviousSelection` to `Context` |
 | CT-14b | drop the entry-kind check from processor-only methods |
-| CT-15 | use `ticket.name_space` raw, as version 1 does |
+| CT-15 | derive the identity from the raw specifier instead of the resolved path |
 | CT-16 | hand the handler a copy of the segment instead of the live one |
 | CT-16b | read the selected candidate instead of the requested index |
 | CT-16c | compute the predicate from the last segment without skipping the trailing zero-length one |

@@ -52,6 +52,20 @@ public:
     // matches, without reading anything.
     std::filesystem::path Resolve(const std::string& specifier) const;
 
+    // A component's resolved file. `scoped` says the file came from the
+    // schema directory, so the caller must prefix the identity with the schema
+    // id.
+    struct ComponentFile {
+        std::filesystem::path file;
+        bool scoped = false;
+    };
+
+    // Resolves a component specifier. A bare name (no path separator) is
+    // looked up under <root>/<schema id>/ first, then under <root>. An
+    // explicit path is resolved as before and is never schema-scoped.
+    ComponentFile ResolveComponent(const std::string& specifier,
+                                   const std::string& schema_id) const;
+
     // Evaluates a module file once and returns its namespace. Throws on any
     // script error, including an error thrown while the body runs.
     Value EvaluateModule(const std::filesystem::path& file);

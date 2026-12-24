@@ -24,14 +24,9 @@ function removeSpaces(text) {
     return text.replace(/ /g, "");
 }
 
-function cleanName(name) {
-    return name.replace(/^\*/, "");
-}
-
-export function create({ engine, name, kind }) {
+export function create({ engine, kind }) {
     const context = engine.context;
     const config = engine.schema.config;
-    const section = cleanName(name);
     const values = store("cold_word_drop");
 
     if (kind === "processor") {

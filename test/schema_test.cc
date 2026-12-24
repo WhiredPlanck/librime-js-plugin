@@ -109,7 +109,7 @@ protected:
                {"js_segmentor@./schema_segmentor.js"});
         Append(config, "engine/translators",
                {"js_translator@./schema_translator.js",
-                "js_translator@*schema_extra"});
+                "js_translator@schema_extra"});
         Append(config, "engine/filters", {"js_filter@./schema_filter.js"});
         Append(config, "ice_filter/tags", {"abc"});
         config->SetString("schema_extra/enabled", "true");
@@ -150,8 +150,7 @@ TEST_F(SchemaTest, ComposesThroughEveryComponentType) {
         EXPECT_EQ(candidate->comment().rfind("schema_filter:", 0), 0U);
     }
 
-    // Both translators contributed: the plain one, and the one named with a
-    // leading '*', which resolved and read its config as if it had none.
+    // Both translators contributed.
     EXPECT_NE(std::find(texts.begin(), texts.end(), "额外"), texts.end());
 }
 
@@ -163,10 +162,6 @@ TEST_F(SchemaTest, CandidateTypeIsTheComponentName) {
     const CandidateList candidates = Candidates(segment.menu.get(), 1);
     ASSERT_GE(candidates.size(), 1U);
     EXPECT_EQ(candidates[0]->type(), "schema_translator");
-}
-
-TEST_F(SchemaTest, StarredPrescriptionIsWarnedAbout) {
-    EXPECT_TRUE(LogHas("ignoring the '*'"));
 }
 
 TEST_F(SchemaTest, SelectingCommitsTheChosenCandidate) {

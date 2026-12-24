@@ -11,10 +11,10 @@
 //     prefix: "="
 //     showPrefix: false   # keep the typed expression in the preedit
 
-export function create({ engine, name }) {
+export function create({ engine, namespace }) {
     const config = engine.schema.config;
-    const prefix = config.getString(`${name}/prefix`) ?? "=";
-    const showPrefix = config.getBool(`${name}/showPrefix`) ?? false;
+    const prefix = config.getString(`${namespace}/prefix`) ?? "=";
+    const showPrefix = config.getBool(`${namespace}/showPrefix`) ?? false;
 
     // Recursive descent: expression := term (('+'|'-') term)*, term := factor
     // (('*'|'/'|'%') factor)*, factor := number | '(' expression ')' | '-' factor

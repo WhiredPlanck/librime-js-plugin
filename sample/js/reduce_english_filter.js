@@ -48,13 +48,9 @@ const COMMON = [
     "cs", "ak", "ps", "cd", "cn", "hk", "bt", "pk", "ml",
 ];
 
-function cleanName(name) {
-    return name.replace(/^\*/, "");
-}
-
-export function create({ engine, name }) {
+export function create({ engine, namespace }) {
     const config = engine.schema.config;
-    const section = cleanName(name);
+    const section = namespace;
     const index = config.getInt(section + "/idx") ?? 0;
     const custom = new Set(config.get(section + "/words") ?? []);
     const mode = config.getString(section + "/mode") ?? "all";

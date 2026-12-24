@@ -16,9 +16,8 @@ function uuid4() {
         `${text.slice(16, 20)}-${text.slice(20)}`;
 }
 
-export function create({ engine, name }) {
-    const section = name.replace(/^\*/, "");
-    const trigger = engine.schema.config.getString(section) ?? "uuid";
+export function create({ engine, namespace }) {
+    const trigger = engine.schema.config.getString(namespace) ?? "uuid";
     return {
         *translate(input) {
             if (input !== trigger) return;

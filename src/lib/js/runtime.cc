@@ -106,6 +106,21 @@ std::filesystem::path CanonicalPath(const std::filesystem::path& path) {
     return error ? normalized : canonical;
 }
 
+// Finds one module under a root: the exact name, then ".js", then an index.js
+// inside a directory. Returns an empty path when none is a regular file.
+std::filesystem::path FindModuleInRoot(const std::filesystem::path& root,
+                                       const std::string& specifier) {
+    std::error_code error;
+    for (const std::filesystem::path& candidate :
+         {root / specifier, root / (specifier + ".js"),
+          root / specifier / "index.js"}) {
+        if (std::filesystem::is_regular_file(candidate, error)) {
+            return CanonicalPath(candidate);
+        }
+    }
+    return {};
+}
+
 // Reads a positive count from an environment variable, returning 0 for unset.
 //
 // A value that is not a positive integer is reported and treated as unset,
@@ -284,18 +299,36 @@ std::filesystem::path Runtime::Resolve(const std::string& specifier) const {
     }
 
     for (const auto& root : search_paths_) {
-        std::vector<std::filesystem::path> candidates{
-            root / specifier,
-            root / (specifier + ".js"),
-            root / specifier / "index.js",
-        };
-        for (const auto& candidate : candidates) {
-            if (std::filesystem::is_regular_file(candidate, error)) {
-                return CanonicalPath(candidate);
-            }
+        if (auto file = FindModuleInRoot(root, specifier); !file.empty()) {
+            return file;
         }
     }
     return {};
+}
+
+Runtime::ComponentFile Runtime::ResolveComponent(
+    const std::string& specifier,
+    const std::string& schema_id) const {
+    ComponentFile result;
+    if (specifier.empty()) {
+        return result;
+    }
+    // Schema scope applies to a bare name only. A specifier with a separator
+    // is an explicit path from the search root, as it has always been.
+    const bool bare = specifier.find('/') == std::string::npos &&
+                      specifier.find('\\') == std::string::npos;
+    if (bare && !schema_id.empty()) {
+        const std::string scoped = schema_id + "/" + specifier;
+        for (const auto& root : search_paths_) {
+            if (auto file = FindModuleInRoot(root, scoped); !file.empty()) {
+                result.file = std::move(file);
+                result.scoped = true;
+                return result;
+            }
+        }
+    }
+    result.file = Resolve(specifier);
+    return result;
 }
 
 JSModuleDef* Runtime::ModuleLoader(JSContext* ctx,

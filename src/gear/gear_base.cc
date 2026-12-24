@@ -1,6 +1,7 @@
 #include "gear/gear_base.h"
 
 #include <rime/common.h>
+#include <rime/schema.h>
 
 #include <filesystem>
 #include <system_error>
@@ -59,16 +60,6 @@ bool EndsWith(const std::string& text, const std::string& suffix) {
                0;
 }
 
-// Lua namespaces start with '*'; a ticket copied from a Lua config keeps it.
-std::string StripStar(const std::string& specifier) {
-    if (specifier.empty() || specifier.front() != '*') {
-        return specifier;
-    }
-    LOG(WARNING) << "js: ignoring the '*' in '" << specifier
-                 << "'; it is a Lua convention and has no effect here";
-    return specifier.substr(1);
-}
-
 const char* KindName(EntryKind kind) {
     switch (kind) {
         case EntryKind::translator:
@@ -119,6 +110,25 @@ std::string DeriveIdentity(const std::string& specifier) {
     return identity;
 }
 
+// Splits a component ticket into the module specifier and the optional
+// instance alias. The component factory rewrites rime's ticket into
+// klass=module, name_space=alias. A ticket built directly in a test has klass
+// empty and carries "module[@alias]" in name_space instead.
+void SplitSpecifier(const Ticket& ticket,
+                    std::string* module,
+                    std::string* alias) {
+    if (!ticket.klass.empty()) {
+        *module = ticket.klass;
+        *alias = ticket.name_space;
+        return;
+    }
+    std::string specifier = ticket.name_space;
+    const size_t separator = specifier.find('@');
+    *module = specifier.substr(0, separator);
+    *alias = separator == std::string::npos ? std::string()
+                                            : specifier.substr(separator + 1);
+}
+
 }  // namespace
 
 GearBase::Frame::Frame(GearBase& gear,
@@ -132,13 +142,25 @@ GearBase::Frame::Frame(GearBase& gear,
              std::move(lease)) {}
 
 GearBase::GearBase(const Ticket& ticket, an<Host> host, EntryKind kind)
-    : host_(std::move(host)),
-      name_(StripStar(ticket.klass.empty() ? ticket.name_space : ticket.klass)),
-      namespace_(ticket.name_space.empty() ? StripStar(ticket.klass)
-                                           : ticket.name_space),
-      entry_kind_(kind) {
+    : host_(std::move(host)), entry_kind_(kind) {
+    std::string alias;
+    SplitSpecifier(ticket, &name_, &alias);
     SplitRole(&name_, &role_);
+
+    const std::string schema_id =
+        ticket.schema ? ticket.schema->schema_id() : std::string();
+    const Runtime::ComponentFile resolved =
+        runtime()->ResolveComponent(name_, schema_id);
+    module_file_ = resolved.file;
     identity_ = DeriveIdentity(name_);
+    if (resolved.scoped) {
+        identity_ = schema_id + "/" + identity_;
+    }
+    // An explicit alias is the rime config namespace; without one the
+    // schema-scoped identity is the default, so two schemas do not share a
+    // config section by accident.
+    namespace_ = alias.empty() ? identity_ : alias;
+
     Runtime::Access access(runtime());
     Runtime::ComponentScope scope(runtime(), identity_);
     try {
@@ -183,8 +205,7 @@ void GearBase::Load(const Ticket& ticket) {
                                  LeaseRef(component_lease_)));
     SetProperty(ctx, info.get(), "engine", engine.get());
     SetProperty(ctx, info.get(), "name", NewString(ctx, identity_).get());
-    SetProperty(ctx, info.get(), "namespace",
-                NewString(ctx, namespace_).get());
+    SetProperty(ctx, info.get(), "namespace", NewString(ctx, namespace_).get());
     SetProperty(ctx, info.get(), "kind",
                 NewString(ctx, KindName(entry_kind_)).get());
     SetProperty(ctx, info.get(), "role",
@@ -192,9 +213,8 @@ void GearBase::Load(const Ticket& ticket) {
 
     Frame frame(*this, EntryKind::setup, {}, component_lease_);
     Value namespace_value;
-    const auto file = runtime()->Resolve(name_);
-    if (!file.empty()) {
-        namespace_value = runtime()->EvaluateModule(file);
+    if (!module_file_.empty()) {
+        namespace_value = runtime()->EvaluateModule(module_file_);
     } else {
         // A name that matches no file may still be an export of rime.js.
         namespace_value = runtime()->GetSharedExport(name_);

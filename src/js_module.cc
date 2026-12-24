@@ -26,10 +26,17 @@ public:
 
     T* Create(const Ticket& ticket) override {
         // Rime hands the component the rest of the prescription as the name
-        // space, so "module@alias" still has to be split. Do it the way the
-        // Lua plugin does: the first part names the module and the second
-        // becomes the namespace the script reads.
-        Ticket namespaced(ticket.engine, ticket.name_space, ticket.name_space);
+        // space, so "module@alias" still has to be split. The module is the
+        // first part; the optional second part is the instance alias, the way
+        // a native gear's alias becomes its config section.
+        std::string module = ticket.name_space;
+        std::string alias;
+        const size_t separator = module.find('@');
+        if (separator != std::string::npos) {
+            alias = module.substr(separator + 1);
+            module.resize(separator);
+        }
+        Ticket namespaced(ticket.engine, alias, module);
         return new T(namespaced, host_);
     }
 

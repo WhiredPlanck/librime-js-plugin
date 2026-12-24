@@ -11,9 +11,9 @@
 // "ni hao" matches "nih", and "zhi chi" matches "zhic" and "zhich" as well,
 // unless a short form is listed on its own line, which wins.
 
-export function create({ engine, name }) {
+export function create({ engine, namespace }) {
     const config = engine.schema.config;
-    const entries = config.get(name) ?? [];
+    const entries = config.get(namespace) ?? [];
 
     const parse = (entry) => {
         if (typeof entry !== "string") return null;

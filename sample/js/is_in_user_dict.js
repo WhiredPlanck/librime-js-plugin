@@ -3,13 +3,8 @@
 // are not) already in the user dictionary. rime reports that through the
 // candidate type, so this needs no dictionary handle of its own.
 
-function cleanName(name) {
-    return name.replace(/^\*/, "");
-}
-
-export function create({ engine, name }) {
-    const section = cleanName(name);
-    const marked = engine.schema.config.getBool(section) ?? false;
+export function create({ engine, namespace }) {
+    const marked = engine.schema.config.getBool(namespace) ?? false;
     const userTypes = new Set(["user_table", "user_phrase"]);
 
     return {

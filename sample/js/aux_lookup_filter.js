@@ -175,9 +175,9 @@ function matchesPositions(item, aux, positions) {
     return aux.length > 1 && matchesSubsequence(selected, aux);
 }
 
-export function create({ engine, name }) {
+export function create({ engine, namespace }) {
     const { context, schema } = engine;
-    const file = schema.config.getString(name + "/file") ?? "/lua/aux_code/moqi_aux_code.txt";
+    const file = schema.config.getString(namespace + "/file") ?? "/lua/aux_code/moqi_aux_code.txt";
     const trigger = schema.config.getString("frost_aux_filter/trigger_key") ?? "`";
     let codes = null;
 

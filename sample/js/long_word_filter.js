@@ -12,10 +12,10 @@
 //     count: 2   # how many words to promote
 //     idx: 4     # leave the first idx-1 candidates in place
 
-export function create({ engine, name }) {
+export function create({ engine, namespace }) {
     const config = engine.schema.config;
-    const count = config.getInt(`${name}/count`) ?? 2;
-    const index = config.getInt(`${name}/idx`) ?? 4;
+    const count = config.getInt(`${namespace}/count`) ?? 2;
+    const index = config.getInt(`${namespace}/idx`) ?? 4;
 
     // Count code points, not UTF-16 units, so a surrogate pair is one character.
     const length = (text) => Array.from(text).length;

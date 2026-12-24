@@ -164,12 +164,12 @@ TEST_F(GearTest, FactoryReceivesThePrescriptionNamespace) {
             };
         })");
 
-    // 'js_processor@*module@alias': the star is a Lua convention on the
-    // module, and the alias becomes the namespace. The engine splits the
-    // prescription once and the component factory splits it again.
+    // 'js_processor@module@alias': the alias becomes the namespace. The
+    // engine splits the prescription once and the component factory splits it
+    // again.
     Config* config = engine_->schema()->config();
     auto processors = New<ConfigList>();
-    processors->Append(New<ConfigValue>("js_processor@*namespace_probe@alias"));
+    processors->Append(New<ConfigValue>("js_processor@namespace_probe@alias"));
     ASSERT_TRUE(config->SetItem("engine/processors", processors));
     engine_->ApplySchema(engine_->schema());
 

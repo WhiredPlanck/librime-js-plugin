@@ -48,44 +48,45 @@ and `async` handlers do not work.
 
 ## Loading a component
 
-A schema names a component as `<class>@<specifier>`, for example
-`js_translator@date_translator`. Two values are kept apart:
+A schema names a component as `<class>@<specifier>`. The specifier is a bare
+name, an explicit path, or `module@alias`.
 
-- the **specifier** is what the schema wrote; it may be a path or a name;
-- the **identity** is a clean name derived from it. It is `name` in
-  `create({ name })`, the prefix of the component's config keys, and the
-  default candidate `type`.
+A **bare name** is resolved in the current schema's scope first:
 
-The specifier is resolved in this order:
-
-1. An absolute path, used as is.
-2. `./path` or `../path`: that file if it exists; otherwise the search roots.
-3. `<user data>/js/<specifier>`, then the same with `.js`, then `/index.js`.
+1. `<user data>/js/<schema id>/<specifier>`, then `.js`, then `/index.js`.
+2. The same three forms under `<shared data>/js/`.
+3. `<user data>/js/<specifier>`, then `.js`, then `/index.js`.
 4. The same three forms under `<shared data>/js/`.
-5. If no file matches, the export called `<specifier>` in `rime.js`, taken from
-   the user data directory first and then the shared one. A specifier with `/`
-   has no matching export, so `sub/name` stops at the file search.
 
-The identity drops a leading `*`, then a leading `./`, then a trailing `.js`,
-then a trailing `/index`. For `../…` or an absolute path only the file name is
-kept, because a path that escapes the search root must not become a config key.
+An **explicit path** (contains `/`) is resolved from the js root and is never
+schema-scoped: an absolute path as is, `./`/`../` against the process directory
+then the roots, otherwise the roots. If a bare name matches no file, the export
+called `<specifier>` in `rime.js` is used, user data first; an explicit path does
+not fall back to exports.
 
-| Specifier | Identity | Config key | Default `type` |
+Two values come out of the resolution:
+
+- the **identity** is the resolved path relative to the js root: a schema file
+  keeps the schema prefix, a flat file keeps its name, and an explicit path
+  keeps its root-relative spelling without `./`, `.js` or `/index`. A path that
+  escapes the root keeps only the file name. It is `name` in
+  `create({ name })`, the default candidate `type`, and the log label;
+- the **namespace** is the explicit alias, or the identity when there is none.
+  It is `namespace` in `create({ namespace })` and the config prefix.
+
+| Specifier in schema `luna_pinyin` | Resolved file | Identity (`name`) | Namespace |
 | --- | --- | --- | --- |
-| `date_translator` | `date_translator` | `date_translator/…` | `date_translator` |
-| `*date_translator` | `date_translator` | `date_translator/…` | `date_translator` |
-| `sub/date` | `sub/date` | `sub/date/…` | `sub/date` |
-| `./date.js` | `date` | `date/…` | `date` |
-| `./sub/index.js` | `sub` | `sub/…` | `sub` |
-| `../shared/date.js` | `date` | `date/…` | `date` |
+| `date_translator` | `js/luna_pinyin/date_translator.js` | `luna_pinyin/date_translator` | same |
+| `date_translator` (flat only) | `js/date_translator.js` | `date_translator` | same |
+| `other/date_translator` | `js/other/date_translator.js` | `other/date_translator` | same |
+| `date_translator@luna_date` | `js/luna_pinyin/date_translator.js` | `luna_pinyin/date_translator` | `luna_date` |
+| `./date.js` | `js/date.js` | `date` | same |
 
-`*` is accepted only because a ported Lua config carries it. It changes
-nothing, and the first use per component is logged so the user learns it is not
-needed:
-
-```
-js: ignoring the '*' in '*date_translator'; it is a Lua convention and has no effect here
-```
+A second `@` fills rime's alias slot, which the plugin reads as the instance
+alias; a literal `@` in a module path is not supported. `/` separates path
+segments and a dot is part of a file name. Lua's dotted `require` names,
+`*foo*bar` tables and leading `*` are not carried over; remove a leading `*`
+when porting a schema.
 
 A relative import inside a module, such as `./utils/date.js`, is resolved
 against the file that imports it. Module names are canonical, so two spellings
@@ -162,7 +163,7 @@ depends on the handler:
 | `create` | The module namespace itself is the handler object. |
 | `translate` | No candidates; the next translator is asked. |
 | `filter` | The upstream translation passes through unchanged. |
-| `tagsMatch` | The schema's `<identity>/tags` list decides; with no list, every segment. |
+| `tagsMatch` | The schema's `<namespace>/tags` list decides; with no list, every segment. |
 | `process` | `"noop"`: the key goes on to later processors. |
 | `segment` | The segmentor chain continues. |
 | `dispose` / `[Symbol.dispose]` | Nothing is released on the host's behalf. |
@@ -184,21 +185,31 @@ and is never called by the host.
 
 ```js
 {
-  engine: Engine,             // owns this component; see "rime module"
-  name: "date_translator",    // the module identity; names its config section
-  namespace: "date_translator", // the alias after a second '@', verbatim
-  kind: "translator",         // translator, filter, segmentor or processor
-  role: "T",                  // from a *T/*F/*P suffix, otherwise null
+  engine: Engine,               // owns this component; see "rime module"
+  name: "luna_pinyin/date",     // the module identity; log label and type
+  namespace: "luna_date",       // the config section; the alias or the identity
+  kind: "translator",           // translator, filter, segmentor or processor
+  role: "T",                    // from a *T/*F/*P suffix, otherwise null
 }
 ```
 
 A prescription may carry a second name after `@`, as in
 `js_filter@search@radical_pinyin`. The first name is the module; the second is
-the namespace, and it is what `namespace` holds. The host passes it verbatim,
-including a leading `*`, because a port may use that marker. Without a second
-name it is the specifier the schema wrote, which is normally the module name.
-`name` keeps naming the module and its config section, so a component can use
-both without a name map.
+the instance alias, and it is what `namespace` holds. The host passes it
+verbatim. Without a second name, `namespace` is the module identity.
+
+`name` names the module; `namespace` names the config section. A component that
+reads its own settings builds the key from `namespace`:
+
+```js
+export function create({ engine, namespace }) {
+    const config = engine.schema.config;
+    const prefix = config.getString(`${namespace}/prefix`) ?? "=";
+}
+```
+
+With no alias the two are equal. With an alias two instances of one module can
+keep separate settings while sharing the module and its top-level state.
 
 Everything else hangs off the engine, which carries `engine.context`,
 `engine.schema` and `engine.shared`. There are no aliases for the first two:
@@ -384,7 +395,7 @@ export function create() {
 }
 ```
 
-- `tagsMatch(segment)` is optional. Without it the schema's `<identity>/tags`
+- `tagsMatch(segment)` is optional. Without it the schema's `<namespace>/tags`
   list decides, and a filter with no list applies to every segment. The list is
   read once, when the component is created.
 - `filter(translation)` receives the upstream translation as an iterable of

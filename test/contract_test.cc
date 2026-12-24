@@ -925,7 +925,7 @@ TEST_F(GearTest, SegmentViewWritesThrough) {
     EXPECT_TRUE(segment.HasTag("lively"));
 }
 
-TEST_F(GearTest, IdentityComesFromTheSpecifier) {
+TEST_F(GearTest, IdentityComesFromTheResolvedPath) {
     const char* source = R"(
         export function create({ engine, name }) {
             const label = engine.schema.config.getString(`${name}/label`);
@@ -947,8 +947,7 @@ TEST_F(GearTest, IdentityComesFromTheSpecifier) {
         const char* label;
     };
     for (const Case& item :
-         {Case{"*marked_translator", "marked_translator", "A"},
-          Case{"./marked_translator.js", "marked_translator", "A"},
+         {Case{"./marked_translator.js", "marked_translator", "A"},
           Case{"sub/marked_translator", "sub/marked_translator", "B"}}) {
         JsTranslator translator(TicketFor(item.specifier), host_);
         an<Translation> translation = translator.Query("x", Segment(0, 1));
@@ -958,7 +957,137 @@ TEST_F(GearTest, IdentityComesFromTheSpecifier) {
                   std::string(item.identity) + ":" + item.label);
         EXPECT_EQ(translation->Peek()->type(), item.identity);
     }
-    EXPECT_TRUE(LogHas("ignoring the '*'"));
+}
+
+TEST_F(GearTest, BareNameResolvesInTheSchemaDirectory) {
+    WriteModule("scoped_translator", R"(
+        export function create() {
+            return { *translate() { yield { text: "flat" }; } };
+        })");
+    WriteModule(".default/scoped_translator", R"(
+        export function create({ name, namespace }) {
+            return {
+                *translate() {
+                    yield { text: `${name}|${namespace}` };
+                },
+            };
+        })");
+
+    // The schema directory wins over the flat file; the identity and the
+    // default namespace carry the schema id.
+    JsTranslator translator(TicketFor("scoped_translator"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    EXPECT_EQ(Texts(translation),
+              (std::vector<std::string>{
+                  ".default/scoped_translator|.default/scoped_translator"}));
+}
+
+TEST_F(GearTest, ExplicitPathCanReachAnotherSchemaDirectory) {
+    WriteModule("other/scoped_translator", R"(
+        export function create({ name, namespace }) {
+            return {
+                *translate() {
+                    yield { text: `${name}|${namespace}` };
+                },
+            };
+        })");
+
+    // A specifier with a separator is a path from the js root, not a name in
+    // the current schema's directory.
+    JsTranslator translator(TicketFor("other/scoped_translator"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    EXPECT_EQ(Texts(translation),
+              (std::vector<std::string>{
+                  "other/scoped_translator|other/scoped_translator"}));
+}
+
+TEST_F(GearTest, AliasReplacesTheDefaultConfigNamespace) {
+    WriteModule(".default/aliased_translator", R"(
+        export function create({ name, namespace }) {
+            return {
+                *translate() {
+                    yield { text: `${name}|${namespace}` };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("aliased_translator@luna_alias"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    EXPECT_EQ(
+        Texts(translation),
+        (std::vector<std::string>{".default/aliased_translator|luna_alias"}));
+}
+
+TEST_F(GearTest, AliasNamesTheFilterTagsSection) {
+    WriteModule(".default/tagged_filter", R"(
+        export function create() { return {}; })");
+    auto tags = New<ConfigList>();
+    tags->Append(New<ConfigValue>("radical"));
+    ASSERT_TRUE(engine_->schema()->config()->SetItem("luna_alias/tags", tags));
+
+    JsFilter filter(TicketFor("tagged_filter@luna_alias"), host_);
+    Segment radical(0, 1);
+    radical.tags.insert("radical");
+    EXPECT_TRUE(filter.AppliesToSegment(&radical));
+    Segment plain(0, 1);
+    plain.tags.insert("plain");
+    EXPECT_FALSE(filter.AppliesToSegment(&plain));
+}
+
+TEST_F(GearTest, SchemaScopeOutranksTheUserRoot) {
+    const auto user = directory_ / "user";
+    const auto shared = directory_ / "shared";
+    WriteFile(user / "js" / "scoped_translator.js", R"(
+        export function create() {
+            return { *translate() { yield { text: "user flat" }; } };
+        })");
+    WriteFile(shared / "js" / ".default" / "scoped_translator.js", R"(
+        export function create() {
+            return { *translate() { yield { text: "shared scoped" }; } };
+        })");
+    host_->runtime()->SetSearchPaths({user / "js", shared / "js"});
+
+    // Scope is decided before the root: a shared schema file beats a user flat
+    // file, because replacing it at the flat scope would change its identity.
+    JsTranslator translator(TicketFor("scoped_translator"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    EXPECT_EQ(Texts(translation), (std::vector<std::string>{"shared scoped"}));
+}
+
+TEST_F(GearTest, UserFileOverridesTheSharedFileAtTheSameScope) {
+    const auto user = directory_ / "user";
+    const auto shared = directory_ / "shared";
+    WriteFile(user / "js" / ".default" / "scoped_translator.js", R"(
+        export function create() {
+            return { *translate() { yield { text: "user scoped" }; } };
+        })");
+    WriteFile(shared / "js" / ".default" / "scoped_translator.js", R"(
+        export function create() {
+            return { *translate() { yield { text: "shared scoped" }; } };
+        })");
+    host_->runtime()->SetSearchPaths({user / "js", shared / "js"});
+
+    JsTranslator translator(TicketFor("scoped_translator"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    EXPECT_EQ(Texts(translation), (std::vector<std::string>{"user scoped"}));
+}
+
+TEST_F(GearTest, LeadingStarIsNotACompatibilityPrefix) {
+    WriteModule("star_translator", R"(
+        export function create() {
+            return { *translate() { yield { text: "loaded" }; } };
+        })");
+
+    // Lua's '*' selected require in Lua; here it is part of the name, so the
+    // component does not resolve and no compatibility warning is emitted.
+    JsTranslator translator(TicketFor("*star_translator"), host_);
+    EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
+    EXPECT_FALSE(LogHas("ignoring the '*'"));
 }
 
 TEST_F(GearTest, SubscriptionsDieWithTheComponent) {

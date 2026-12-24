@@ -5,18 +5,14 @@
 
 import { formatLunar, solarToLunar, templateFields } from "./utils/lunar.js";
 
-function cleanName(name) {
-    return name.replace(/^\*/, "");
-}
-
 function today() {
     const now = new Date();
     return [now.getFullYear(), now.getMonth() + 1, now.getDate()];
 }
 
-export function create({ engine, name }) {
+export function create({ engine, namespace }) {
     const config = engine.schema.config;
-    const section = cleanName(name);
+    const section = namespace;
     const prefix = config.getString(section) ?? "lunar";
     const template =
         config.getString(section + "_template") ??

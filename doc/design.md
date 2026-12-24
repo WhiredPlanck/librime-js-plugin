@@ -88,31 +88,40 @@ table measured in megabytes still belongs in the schema, not in a script.
 
 ## Naming
 
-A schema names a component as `<class>@<specifier>`. Rime splits on `@` and
-keeps the rest verbatim, and in version 1 that one string served four jobs: find
-the module, build the config path, default the candidate `type`, and label the
-component in logs. Those jobs disagree as soon as the specifier contains path
-syntax. In the Lua corpus, `*name` means "load this file through `require`" in
-419 of 429 references, and nine places in those scripts strip it by hand before
-building a config path.
+A schema names a component as `<class>@<specifier>`, with an optional second
+`@` for an instance alias. The schema file supplies the scope; the specifier
+does not repeat it:
 
-Version 2 therefore separates:
+- **resolution**: a bare name is looked up under
+  `js/<schema id>/` first, then flat; an explicit path is resolved from the js
+  root and is never schema-scoped.
+- the **identity** is the resolved path relative to the js root. It is `name`
+  in `create({ name })`, the default `type` and the log label.
+- the **namespace** is the explicit alias, or the identity when there is none.
+  It is `namespace` in `create({ namespace })` and the config section.
 
-- the **specifier**, what the schema wrote, which may be a path or a name;
-- the **identity**, a clean name derived from it, used for the config key, the
-  default `type`, log labels and `create({ name })`.
+The search order is scope-major: user schema, shared schema, user flat, shared
+flat. A user override belongs at the same scope as the file it replaces, so its
+identity and config keys stay the same. A flat file is a deliberately global
+component, not a shadow of a schema file. An explicit path can reach another
+schema's directory, but that couples the two schemas and is meant for a family
+released together.
 
-No sigil is needed: the resolver has one fixed order, so a name and a path
-cannot be confused. `*` is still accepted because a ported config carries it;
-it is stripped, changes nothing, and is logged once per component so the author
-learns it is unnecessary. The full resolution order and identity rules are in
-[`doc/js-api.md`](js-api.md#loading-a-component).
+An explicit alias follows rime exactly: it overrides the config namespace and
+is global. Without one, the schema-scoped identity is the default, so two
+schemas that ship a file with the same short name do not read each other's
+settings. Two instances of one module use two aliases and get two config
+sections while sharing the module and its top-level state.
 
-Keeping `sub/` in the identity is deliberate: two files called `date` in
-different directories must not read each other's config. Paths that escape the
-search root keep only the file name, because they cannot be spelled as a config
-key. The module cache is keyed by the canonical path, so two specifiers that
-reach one file share one module instance.
+`/` separates path segments, `@` separates the module from an instance alias,
+and a dot is part of a file name. Lua's dotted `require` names, `*` tables and
+leading `*` are not carried over; a leading `*` must be removed when porting.
+The full rules are in [`doc/js-api.md`](js-api.md#loading-a-component).
+
+Paths that escape the search root keep only the file name, because they cannot
+be spelled as a config key. The module cache is keyed by the canonical path, so
+two specifiers that reach one file share one module instance; two schema-local
+copies are distinct files and distinct module instances.
 
 ES modules replace `require`. `key_binder` is independently implemented in both
 sbsrf and Wanxiang, and helper libraries are copied between projects; relative
@@ -481,11 +490,11 @@ not the dictionary's. Order the filters in the schema with that in mind.
   `apiVersion`/`version`/data directories on `rime`: additions only.
 - `apiVersion` is the contract revision (`2`); it is independent of the package
   version and only changes with an incompatible contract change.
-- `create({ name })` receives the identity, not the raw specifier. For a plain
-  name they are the same string, so only `*name` and path specifiers change.
-- `create({ name, namespace })` adds the alias after a second `@`, passed
-  verbatim so a port can follow its Lua namespace; `name` stays the module
-  identity.
+- `create({ name })` receives the identity, not the raw specifier. A bare name
+  in a schema directory gains the schema prefix; a flat name is unchanged.
+- `create({ name, namespace })` adds the alias after a second `@` and makes it
+  the config section, as rime does for native gears. Without an alias the
+  namespace is the schema-scoped identity, so config is isolated by default.
 - A malformed `RIME_JS_*` value is ignored with a warning.
 
 ## Out of scope

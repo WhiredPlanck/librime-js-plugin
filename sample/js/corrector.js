@@ -243,14 +243,9 @@ const CORRECTIONS = {
     "you mai cai": { text: "油麦菜", comment: "莜麦菜" },
 };
 
-function cleanName(name) {
-    return name.replace(/^\*/, "");
-}
-
-export function create({ engine, name }) {
+export function create({ engine, namespace }) {
     const config = engine.schema.config;
-    const section = cleanName(name);
-    const style = config.getString(section) ?? "{comment}";
+    const style = config.getString(namespace) ?? "{comment}";
     const keepComment = config.getBool("translator/keep_comments") ?? false;
     let delimiter = "";
     const configured = config.getString("speller/delimiter");

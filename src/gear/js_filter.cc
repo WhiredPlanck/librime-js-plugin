@@ -30,18 +30,18 @@ CandidateDefaults DefaultsFrom(const an<Translation>& translation,
     return {0, 0, identity};
 }
 
-// The tags a filter is limited to, read once from "<identity>/tags" in the
-// schema. rime has the same logic in TagMatching, but does not export it from a
-// shared library, so a plugin that has to resolve it through rime.dll on
+// The tags a filter is limited to, read once from "<config namespace>/tags"
+// in the schema. rime has the same logic in TagMatching, but does not export it
+// from a shared library, so a plugin that has to resolve it through rime.dll on
 // Windows carries its own copy.
 std::vector<std::string> TagsFromSchema(const Ticket& ticket,
-                                        const std::string& identity) {
+                                        const std::string& config_namespace) {
     std::vector<std::string> tags;
     if (!ticket.schema) {
         return tags;
     }
     if (an<ConfigList> list =
-            ticket.schema->config()->GetList(identity + "/tags")) {
+            ticket.schema->config()->GetList(config_namespace + "/tags")) {
         // size() and GetAt() are exported; begin()/end() are not, so the list
         // is walked by index.
         tags.reserve(list->size());
@@ -59,7 +59,7 @@ std::vector<std::string> TagsFromSchema(const Ticket& ticket,
 JsFilter::JsFilter(const Ticket& ticket, an<Host> host)
     : Filter(ticket),
       GearBase(ticket, std::move(host), EntryKind::filter),
-      tags_(TagsFromSchema(ticket, identity())) {}
+      tags_(TagsFromSchema(ticket, config_namespace())) {}
 
 bool JsFilter::TagsMatch(Segment* segment) const {
     if (!segment) {

@@ -10,7 +10,7 @@ JavaScript string offsets, and the `rime` module adds `dictionary`, `reverse`,
 component state:
 
 ```js
-// js/date_translator.js
+// js/luna_pinyin/date_translator.js
 import { isoDate } from "./utils/date.js";
 
 export function create() {
@@ -39,11 +39,19 @@ patch:
 | `js_processor` | `process(key)` | handles raw key events |
 | `js_segmentor` | `segment(segmentation)` | recognises segments |
 
-The part after `@` is a module specifier: a bare name resolves under
-`<user data>/js/` and then `<shared data>/js/`, while `./name.js`, `sub/name`
-and `../shared/name` name a file directly. A leading `*`, as Lua scripts write
-it, is accepted and ignored. `rime.js` can still hold several components as
-named exports.
+The part after `@` is a module specifier. A bare name is looked up in the
+current schema's directory first: `<user data>/js/<schema id>/<name>.js`, then
+the same under the shared data directory, then the flat
+`<user data>/js/<name>.js` and its shared counterpart. A schema therefore
+writes `js_translator@date_translator` and keeps the file at
+`js/<schema id>/date_translator.js`; the directory supplies the scope.
+
+An explicit path (`./name.js`, `sub/name`, `../shared/name`) is resolved from
+the js root and is never schema-scoped, so one schema can name another schema's
+file. A second `@` names an instance alias, which becomes the config section;
+without one the section is the module identity. `rime.js` can still hold
+several components as named exports. Lua's leading `*` is not supported; drop it
+when porting a schema.
 
 ## Documentation
 
