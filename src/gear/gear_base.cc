@@ -97,25 +97,6 @@ std::string DeriveIdentity(const std::string& specifier) {
     return identity;
 }
 
-// Splits a component ticket into the module specifier and the optional
-// instance alias. The component factory rewrites rime's ticket into
-// klass=module, name_space=alias. A ticket built directly in a test has klass
-// empty and carries "module[@alias]" in name_space instead.
-void SplitSpecifier(const Ticket& ticket,
-                    std::string* module,
-                    std::string* alias) {
-    if (!ticket.klass.empty()) {
-        *module = ticket.klass;
-        *alias = ticket.name_space;
-        return;
-    }
-    std::string specifier = ticket.name_space;
-    const size_t separator = specifier.find('@');
-    *module = specifier.substr(0, separator);
-    *alias = separator == std::string::npos ? std::string()
-                                            : specifier.substr(separator + 1);
-}
-
 }  // namespace
 
 GearBase::Frame::Frame(GearBase& gear,
@@ -130,9 +111,8 @@ GearBase::Frame::Frame(GearBase& gear,
 
 GearBase::GearBase(const Ticket& ticket, an<Host> host, EntryKind kind)
     : host_(std::move(host)), entry_kind_(kind) {
-    std::string alias;
-    SplitSpecifier(ticket, &name_, &alias);
-
+    name_ = ticket.klass;
+    const std::string alias = ticket.name_space;
     const std::string schema_id =
         ticket.schema ? ticket.schema->schema_id() : std::string();
     const Runtime::ComponentFile resolved =

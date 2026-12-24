@@ -89,7 +89,7 @@ private:
         std::vector<std::shared_ptr<Subscription>> list;
     };
 
-    // The module specifier from the ticket.
+    // The module specifier and instance alias from rime's ticket.
     std::string name_;
     std::string namespace_;
     std::string identity_;

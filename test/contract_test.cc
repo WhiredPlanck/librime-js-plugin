@@ -1543,8 +1543,8 @@ export function create({ engine }) {
 }
 )");
     the<Engine> other(Engine::Create());
-    JsTranslator writer(Ticket(engine_.get(), "sharing_writer"), host_);
-    JsTranslator reader(Ticket(other.get(), "sharing_reader"), host_);
+    JsTranslator writer(Ticket(engine_.get(), "", "sharing_writer"), host_);
+    JsTranslator reader(Ticket(other.get(), "", "sharing_reader"), host_);
     EXPECT_EQ(Texts(writer.Query("x", Segment(0, 1))),
               (std::vector<std::string>{"writer"}));
     EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),

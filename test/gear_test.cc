@@ -530,7 +530,7 @@ std::string AllocationTextUnderMemoryLimit(Engine* engine,
     EnvironmentVariable limit("RIME_JS_MEMORY_MB", megabytes);
     an<Host> host = std::make_shared<Host>();
     host->runtime()->SetSearchPaths({modules});
-    JsTranslator translator(Ticket(engine, "allocating_translator"), host);
+    JsTranslator translator(Ticket(engine, "", "allocating_translator"), host);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     if (!translation || !translation->Peek()) {
         return std::string();

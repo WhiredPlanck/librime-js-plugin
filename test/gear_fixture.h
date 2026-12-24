@@ -59,7 +59,8 @@ protected:
     }
 
     Ticket TicketFor(const std::string& name) const {
-        return Ticket(engine_.get(), name);
+        // Let rime split "module[@alias]" the same way it does for a schema.
+        return Ticket(engine_.get(), "", name);
     }
 
     the<Engine> engine_;
