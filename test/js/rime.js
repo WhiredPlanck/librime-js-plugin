@@ -29,7 +29,21 @@ const LOCK = 1 << 1;
 const CONTROL = 1 << 2;
 const ALT = 1 << 3;
 const SUPER = 1 << 26;
+const HYPER = 1 << 27;
+const META = 1 << 28;
 const RELEASE = 1 << 30;
+
+/** rime's modifier bits, with the names a KeyInfo exposes. */
+export const KeyModifier = Object.freeze({
+    Shift: SHIFT,
+    Lock: LOCK,
+    Control: CONTROL,
+    Alt: ALT,
+    Super: SUPER,
+    Hyper: HYPER,
+    Meta: META,
+    Release: RELEASE,
+});
 
 // ---------------------------------------------------------------------------
 // Process-wide values
@@ -1263,5 +1277,14 @@ export const __host = Object.freeze({
     makeCandidate,
     makeSegment,
     registerReverse,
-    keyMasks: Object.freeze({ SHIFT, LOCK, CONTROL, ALT, SUPER, RELEASE }),
+    keyMasks: Object.freeze({
+        SHIFT,
+        LOCK,
+        CONTROL,
+        ALT,
+        SUPER,
+        HYPER,
+        META,
+        RELEASE,
+    }),
 });

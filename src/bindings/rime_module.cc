@@ -1,5 +1,6 @@
 #include "bindings/rime_module.h"
 
+#include <rime/key_table.h>
 #include <rime/service.h>
 
 #include "bindings/input_spec.h"
@@ -111,6 +112,41 @@ bool ExportParseFunctions(JSContext* ctx, JSModuleDef* module) {
            ExportValue(ctx, module, "parseSequence", parse_sequence);
 }
 
+bool ExportKeyModifier(JSContext* ctx, JSModuleDef* module) {
+    // rime's modifier bits, in the names rime's key syntax uses. Lock is Caps
+    // Lock; a KeyInfo also reports the same bit as `caps`.
+    static const struct {
+        const char* name;
+        int mask;
+    } kFlags[] = {
+        {"Shift", kShiftMask},     {"Lock", kLockMask},
+        {"Control", kControlMask}, {"Alt", kAltMask},
+        {"Super", kSuperMask},     {"Hyper", kHyperMask},
+        {"Meta", kMetaMask},       {"Release", kReleaseMask},
+    };
+    JSValue table = JS_NewObject(ctx);
+    if (JS_IsException(table)) {
+        return false;
+    }
+    for (const auto& flag : kFlags) {
+        JSValue value = JS_NewInt32(ctx, flag.mask);
+        if (JS_IsException(value)) {
+            JS_FreeValue(ctx, table);
+            return false;
+        }
+        if (JS_SetPropertyStr(ctx, table, flag.name, value) < 0) {
+            JS_FreeValue(ctx, value);
+            JS_FreeValue(ctx, table);
+            return false;
+        }
+    }
+    if (JS_FreezeObject(ctx, table) < 0) {
+        JS_FreeValue(ctx, table);
+        return false;
+    }
+    return ExportValue(ctx, module, "KeyModifier", table);
+}
+
 bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
     const Deployer& deployer = Service::instance().deployer();
     JSValue distribution = JS_NewObject(ctx);
@@ -198,6 +234,9 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     if (status == 0 && !ExportSettings(ctx, module)) {
         status = -1;
     }
+    if (status == 0 && !ExportKeyModifier(ctx, module)) {
+        status = -1;
+    }
     if (status == 0 && !ExportParseFunctions(ctx, module)) {
         status = -1;
     }
@@ -267,8 +306,8 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     }
     for (const char* name :
          {"apiVersion", "version", "userDataDir", "sharedDataDir", "userId",
-          "syncDir", "distribution", "parseKey", "parseSequence", "reverse",
-          "reverseFile", "store", "dictionary", "userDictionary",
+          "syncDir", "distribution", "KeyModifier", "parseKey", "parseSequence",
+          "reverse", "reverseFile", "store", "dictionary", "userDictionary",
           "projection"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);

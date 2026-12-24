@@ -72,7 +72,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
         import {
             Context, Config, Schema, Engine, Candidate, Segment, Composition,
             Subscription, Dictionary, Reverse, Store, UserDictionary, Projection,
-            apiVersion,
+            KeyModifier, apiVersion, parseKey,
             version, userDataDir, sharedDataDir, userId, syncDir, distribution,
             reverse, reverseFile, store, dictionary, userDictionary,
             projection,
@@ -107,6 +107,18 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(engine.schema.config.isNull("missing/key"), "absent is null");
 
             check(apiVersion === 2, "api version");
+            check(KeyModifier.Shift === 1, "shift modifier");
+            check(KeyModifier.Control === 4, "control modifier");
+            check(KeyModifier.Lock === 2, "lock modifier");
+            check(KeyModifier.Alt === 8, "alt modifier");
+            check(KeyModifier.Super === 1 << 26, "super modifier");
+            check(KeyModifier.Hyper === 1 << 27, "hyper modifier");
+            check(KeyModifier.Meta === 1 << 28, "meta modifier");
+            check(KeyModifier.Release === 1 << 30, "release modifier");
+            check(Object.isFrozen(KeyModifier), "modifier table is frozen");
+            const control = parseKey("Control+j");
+            check(control && (control.modifier & KeyModifier.Control) !== 0,
+                  "modifier table matches a parsed key");
             check(typeof version === "string", "rime version");
             check(typeof userDataDir === "string", "user data dir");
             check(typeof sharedDataDir === "string", "shared data dir");
@@ -846,8 +858,8 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
             "Candidate", "Composition", "Config", "Context", "Engine", "Schema",
             "Segment", "Dictionary", "Projection", "Reverse",
             "Store", "Processor", "Translator", "Subscription",
-            "UserDictionary", "apiVersion", "dictionary", "distribution",
-            "parseKey", "parseSequence", "projection", "reverse",
+            "UserDictionary", "KeyModifier", "apiVersion", "dictionary",
+            "distribution", "parseKey", "parseSequence", "projection", "reverse",
             "reverseFile", "sharedDataDir", "store", "syncDir",
             "userDataDir", "userDictionary", "userId", "version",
         ];

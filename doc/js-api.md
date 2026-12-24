@@ -536,10 +536,25 @@ is a copy; a script never holds rime's `Spans` or `Phrase`.
 ```js
 KeyInfo = {
   repr,                         // e.g. "F4", "Shift+space"
-  keycode, modifier,            // raw values from rime
+  keycode, modifier,            // raw values from rime; modifier is a bitmask
   shift, ctrl, alt, caps, super, release,   // booleans
 }
 ```
+
+`KeyModifier` names the bits in `modifier`:
+
+| Flag | Value | Meaning |
+| --- | --- | --- |
+| `Shift` | `1` | Shift |
+| `Lock` | `2` | Caps Lock; the same bit as `key.caps` |
+| `Control` | `4` | Control |
+| `Alt` | `8` | Alt |
+| `Super` | `67108864` | Super (`1 << 26`) |
+| `Hyper` | `134217728` | Hyper (`1 << 27`) |
+| `Meta` | `268435456` | Meta (`1 << 28`) |
+| `Release` | `1073741824` | key-release event (`1 << 30`) |
+
+The object is frozen and its values are the same in both build modes.
 
 `getPreedit()` and `getCandidatePreview()` return plain objects:
 
@@ -566,6 +581,7 @@ from a script, because the host owns every instance. The module also exports
 | `userDataDir`, `sharedDataDir` | string | the directories rime is using |
 | `userId`, `syncDir` | string | the user id and sync directory rime is using |
 | `distribution` | `{ name, codeName, version }` | the running distribution |
+| `KeyModifier` | `{ Shift, Lock, Control, Alt, Super, Hyper, Meta, Release }` | rime's modifier bits for `KeyInfo.modifier` |
 | `parseKey(text)` | `KeyInfo` or `null` | parses a key name the way rime does |
 | `parseSequence(text)` | `KeyInfo[]` or `null` | parses a key sequence the way rime does |
 | `reverse(name)` | `Reverse` | opens a reverse lookup dictionary |
@@ -586,6 +602,12 @@ so `parseKey("`")` and `parseKey("grave")` give the same key, and comparing
 const wanted = parseKey(binding.accept);   // "Control+j", "space", "`", ...
 if (wanted && key.keycode === wanted.keycode &&
     key.modifier === wanted.modifier) { /* ... */ }
+```
+
+For a flag test rather than an exact chord, mask the bit:
+
+```js
+if ((key.modifier & KeyModifier.Control) !== 0) { /* Ctrl is held */ }
 ```
 
 `repr` is rime's canonical spelling, which is not always what the schema wrote:

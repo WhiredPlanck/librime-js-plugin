@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { Candidate, dictionary, parseKey, reverse, store, userDataDir } from "rime";
+import { Candidate, KeyModifier, dictionary, parseKey, reverse, store, userDataDir } from "rime";
 import { createHost, key } from "./harness.js";
 
 test("a candidate is a view with no own fields", () => {
@@ -224,6 +224,8 @@ test("keys carry the modifiers a processor reads", () => {
     assert.equal(key("bracketleft").keycode, 0x5b);
     assert.equal(key("Return").keycode, 0xff0d);
     assert.equal(key("Control+d", { release: true }).release, true);
+    assert.equal(control.modifier & KeyModifier.Control, KeyModifier.Control);
+    assert.equal(Object.isFrozen(KeyModifier), true);
 });
 
 test("a component can be given a schema to switch to", () => {

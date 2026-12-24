@@ -27,11 +27,27 @@ declare module "rime" {
     | JsonValue[]
     | { [key: string]: JsonValue };
 
+  /** rime's modifier bits, for `KeyInfo.modifier`. Combine with `|`. */
+  export const KeyModifier: {
+    readonly Shift: 1;
+    /** Caps Lock. `KeyInfo.caps` reports the same bit. */
+    readonly Lock: 2;
+    readonly Control: 4;
+    readonly Alt: 8;
+    readonly Super: 67108864;
+    readonly Hyper: 134217728;
+    readonly Meta: 268435456;
+    readonly Release: 1073741824;
+  };
+
+  export type KeyModifier = (typeof KeyModifier)[keyof typeof KeyModifier];
+
   /** A key event or a parsed key binding. rime's `KeyEvent` and key table. */
   export interface KeyInfo {
     /** rime's canonical spelling, e.g. `space`, `Control+j`, `grave`. */
     readonly repr: string;
     readonly keycode: number;
+    /** A bitmask of `KeyModifier` values. */
     readonly modifier: number;
     readonly shift: boolean;
     readonly ctrl: boolean;
