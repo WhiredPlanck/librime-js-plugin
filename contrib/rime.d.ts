@@ -291,6 +291,21 @@ declare module "rime" {
     readonly config: Config;
   }
 
+  /** The callback signature for each event `Context.on()` accepts. */
+  export interface ContextEventMap {
+    commit: () => void;
+    update: () => void;
+    select: () => void;
+    delete: () => void;
+    abort: () => void;
+    optionUpdate: (name: string) => void;
+    propertyUpdate: (name: string) => void;
+    unhandledKey: (key: KeyInfo) => void;
+  }
+
+  /** An event name, derived from `ContextEventMap`. */
+  export type ContextEvent = keyof ContextEventMap;
+
   /** rime: `Context`. Reads are values or copies, actions are methods. */
   export interface Context {
     readonly input: string;
@@ -351,9 +366,7 @@ declare module "rime" {
 
     // rime's notifiers, as named subscriptions. The subscription dies with
     // the component even when `off()` is never called.
-    on(event: "commit" | "update" | "select" | "delete" | "abort", callback: () => void): Subscription;
-    on(event: "optionUpdate" | "propertyUpdate", callback: (name: string) => void): Subscription;
-    on(event: "unhandledKey", callback: (key: KeyInfo) => void): Subscription;
+    on: <E extends ContextEvent>(event: E, callback: ContextEventMap[E]) => Subscription;
   }
 
   /** The result of `context.on()`. rime: a `boost::signals2` connection. */

@@ -789,6 +789,24 @@ subscription.off();
 | `optionUpdate`, `propertyUpdate` | the option or property name |
 | `unhandledKey` | `KeyInfo` |
 
+`ContextEventMap` gives each event its callback signature, and `ContextEvent`
+is its key union. Both are type-only exports: at runtime an event is still a
+string. They let a helper keep the payload type of the event it subscribes to:
+
+```ts
+import type { Context, ContextEvent, ContextEventMap } from "rime";
+
+function once<E extends ContextEvent>(
+  context: Context,
+  event: E,
+  callback: ContextEventMap[E],
+) {
+  const subscription = context.on(event, callback);
+  // release it later
+  return subscription;
+}
+```
+
 A subscription is dropped when the component is destroyed, whether or not
 `off()` was called. It may be made in `create()` or in any handler, including
 one that runs while a translation is being read. An unknown event name throws.
