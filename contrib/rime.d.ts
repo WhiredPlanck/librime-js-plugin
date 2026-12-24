@@ -118,9 +118,9 @@ declare module "rime" {
   /** What `create()` receives. rime: `Ticket` plus the resolved identity. */
   export interface ComponentInfo {
     readonly engine: Engine;
-    /** The module identity: config section, default candidate type, log label. */
+    /** The module identity: default candidate type and log label. */
     readonly name: string;
-    /** The alias after a second `@`, or the specifier. Passed verbatim. */
+    /** The config section: the alias after a second `@`, or the identity. */
     readonly namespace: string;
     readonly kind: ComponentKind;
     /** `T`, `F` or `P` from a `*T`/`*F`/`*P` suffix, otherwise `null`. */
