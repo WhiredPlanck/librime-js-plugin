@@ -49,7 +49,9 @@ in [`design.md`](design.md).
 
 The three corpora register 57 components: 47 product components, 7 that work
 around a host gap, and 3 that are packaging or logging. Ports are per registered
-component, not per file — one file can register as several gears.
+component, not per file — one file can register as several gears by branching on
+`kind`. Lua role suffixes (`*T`, `*F`, `*P`) are not part of the JavaScript
+contract; drop them from the prescription.
 
 | Corpus | Representative sample here | Full ports in `lua-ports/` | Left out |
 | --- | --- | --- | --- |

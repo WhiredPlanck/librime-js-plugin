@@ -59,9 +59,9 @@ protected:
     // means the handler is absent.
     Value CallHandler(const char* name, int argc, JSValueConst* argv);
 
-    // Logs a handler failure with the component that produced it. The role is
-    // the gear's name in the message ("processor", "filter", ...).
-    void ReportFailure(const char* role, const std::exception& error) const;
+    // Logs a handler failure with the label of the gear that produced it
+    // ("processor", "filter", ...).
+    void ReportFailure(const char* label, const std::exception& error) const;
 
     // The identity of the resolved module, derived from the specifier or the
     // schema-scoped path. It names the module, the log label and the default
@@ -89,13 +89,12 @@ private:
         std::vector<std::shared_ptr<Subscription>> list;
     };
 
-    // The module specifier after the role suffix is removed.
+    // The module specifier from the ticket.
     std::string name_;
     std::string namespace_;
     std::string identity_;
     std::filesystem::path module_file_;
     EntryKind entry_kind_ = EntryKind::setup;
-    std::string role_;
     // The engine that owns the component, and the shared object the component
     // keeps alive while it exists.
     Engine* shared_engine_ = nullptr;

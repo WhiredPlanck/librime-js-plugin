@@ -123,8 +123,6 @@ declare module "rime" {
     /** The config section: the alias after a second `@`, or the identity. */
     readonly namespace: string;
     readonly kind: ComponentKind;
-    /** `T`, `F` or `P` from a `*T`/`*F`/`*P` suffix, otherwise `null`. */
-    readonly role: "T" | "F" | "P" | null;
   }
 
   /** Lookup options shared by `dictionary()` and `userDictionary()`. */

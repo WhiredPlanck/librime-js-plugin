@@ -1551,15 +1551,15 @@ export function create({ engine }) {
               (std::vector<std::string>{"missing"}));
 }
 
-TEST_F(GearTest, AFactoryLearnsItsKindAndRole) {
-    WriteModule("role_probe", R"(
-export function create({ name, kind, role }) {
-    return { *translate() { yield `${name}/${kind}/${role}`; } };
+TEST_F(GearTest, AFactoryLearnsItsKind) {
+    WriteModule("kind_probe", R"(
+export function create({ name, kind }) {
+    return { *translate() { yield `${name}/${kind}`; } };
 }
 )");
-    JsTranslator translator(TicketFor("role_probe*T"), host_);
+    JsTranslator translator(TicketFor("kind_probe"), host_);
     EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
-              (std::vector<std::string>{"role_probe/translator/T"}));
+              (std::vector<std::string>{"kind_probe/translator"}));
 }
 
 TEST_F(GearTest, OffsetsAreStringIndicesNotBytes) {

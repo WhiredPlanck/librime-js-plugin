@@ -157,8 +157,8 @@ export function createHost(options = {}) {
         },
 
         /** A translator handler loaded from `module`. */
-        translator(module, { name = "translator", namespace = name, role = null } = {}) {
-            const info = Object.freeze({ engine, name, namespace, kind: "translator", role });
+        translator(module, { name = "translator", namespace = name } = {}) {
+            const info = Object.freeze({ engine, name, namespace, kind: "translator" });
             const component = makeComponent(host, module, info);
             return {
                 ...component,
@@ -183,8 +183,8 @@ export function createHost(options = {}) {
         },
 
         /** A filter handler loaded from `module`; `apply()` returns an array. */
-        filter(module, { name = "filter", namespace = name, role = null } = {}) {
-            const info = Object.freeze({ engine, name, namespace, kind: "filter", role });
+        filter(module, { name = "filter", namespace = name } = {}) {
+            const info = Object.freeze({ engine, name, namespace, kind: "filter" });
             const component = makeComponent(host, module, info);
             return {
                 ...component,
@@ -209,8 +209,8 @@ export function createHost(options = {}) {
         },
 
         /** A processor handler loaded from `module`; `process()` takes a repr or a KeyInfo. */
-        processor(module, { name = "processor", namespace = name, role = null } = {}) {
-            const info = Object.freeze({ engine, name, namespace, kind: "processor", role });
+        processor(module, { name = "processor", namespace = name } = {}) {
+            const info = Object.freeze({ engine, name, namespace, kind: "processor" });
             const component = makeComponent(host, module, info);
             return {
                 ...component,
@@ -233,8 +233,8 @@ export function createHost(options = {}) {
         },
 
         /** A segmentor handler loaded from `module`. */
-        segmentor(module, { name = "segmentor", namespace = name, role = null } = {}) {
-            const info = Object.freeze({ engine, name, namespace, kind: "segmentor", role });
+        segmentor(module, { name = "segmentor", namespace = name } = {}) {
+            const info = Object.freeze({ engine, name, namespace, kind: "segmentor" });
             const component = makeComponent(host, module, info);
             return {
                 ...component,

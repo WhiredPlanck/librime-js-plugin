@@ -61,7 +61,7 @@ const host = createHost({
 ```
 
 The host has a loader per gear kind. Each calls the module's `create()` with the
-same info the plugin passes (`engine`, `name`, `namespace`, `kind`, `role`) and
+same info the plugin passes (`engine`, `name`, `namespace`, `kind`) and
 returns the handler object plus a driver:
 
 | Loader | Driver | Returns |
@@ -71,8 +71,8 @@ returns the handler object plus a driver:
 | `host.processor(module, info)` | `process(reprOrKey)` | `"accepted"`, `"rejected"` or `"noop"` |
 | `host.segmentor(module, info)` | `segment()` | the handler's result |
 
-`info` defaults to the gear kind as the name. Pass `{ name, namespace, role }`
-when the component reads them, as `sample/js/calculator_translator.js` does with
+`info` defaults to the gear kind as the name. Pass `{ name, namespace }` when
+the component reads them, as `sample/js/calculator_translator.js` does with
 `name`.
 
 The composition is set through `host.compose()`; a candidate spec may carry the

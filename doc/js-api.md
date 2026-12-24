@@ -85,8 +85,9 @@ Two values come out of the resolution:
 A second `@` fills rime's alias slot, which the plugin reads as the instance
 alias; a literal `@` in a module path is not supported. `/` separates path
 segments and a dot is part of a file name. Lua's dotted `require` names,
-`*foo*bar` tables and leading `*` are not carried over; remove a leading `*`
-when porting a schema.
+`*foo*bar` tables, leading `*` and the `*T`/`*F`/`*P` role suffixes are not
+carried over; remove them when porting a schema. `kind` already says whether a
+component is a translator, filter, segmentor or processor.
 
 A relative import inside a module, such as `./utils/date.js`, is resolved
 against the file that imports it. Module names are canonical, so two spellings
@@ -189,7 +190,6 @@ and is never called by the host.
   name: "luna_pinyin/date",     // the module identity; log label and type
   namespace: "luna_date",       // the config section; the alias or the identity
   kind: "translator",           // translator, filter, segmentor or processor
-  role: "T",                    // from a *T/*F/*P suffix, otherwise null
 }
 ```
 

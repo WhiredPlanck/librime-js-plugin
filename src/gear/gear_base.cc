@@ -76,19 +76,6 @@ const char* KindName(EntryKind kind) {
     return "setup";
 }
 
-// Wanxiang registers one file as a translator, filter and processor by adding
-// *T, *F or *P to the prescription. The suffix says which role this instance
-// plays; it is not part of the module name or the config path.
-void SplitRole(std::string* name, std::string* role) {
-    for (const char* suffix : {"*T", "*F", "*P"}) {
-        if (EndsWith(*name, suffix)) {
-            *role = suffix + 1;
-            name->resize(name->size() - 2);
-            break;
-        }
-    }
-}
-
 // The short name a specifier stands for, used for the config section, the
 // default candidate type and log labels.
 std::string DeriveIdentity(const std::string& specifier) {
@@ -145,7 +132,6 @@ GearBase::GearBase(const Ticket& ticket, an<Host> host, EntryKind kind)
     : host_(std::move(host)), entry_kind_(kind) {
     std::string alias;
     SplitSpecifier(ticket, &name_, &alias);
-    SplitRole(&name_, &role_);
 
     const std::string schema_id =
         ticket.schema ? ticket.schema->schema_id() : std::string();
@@ -208,8 +194,6 @@ void GearBase::Load(const Ticket& ticket) {
     SetProperty(ctx, info.get(), "namespace", NewString(ctx, namespace_).get());
     SetProperty(ctx, info.get(), "kind",
                 NewString(ctx, KindName(entry_kind_)).get());
-    SetProperty(ctx, info.get(), "role",
-                role_.empty() ? JS_NULL : NewString(ctx, role_).get());
 
     Frame frame(*this, EntryKind::setup, {}, component_lease_);
     Value namespace_value;
@@ -314,9 +298,9 @@ CallStack::KeepFunction GearBase::Keeper() const {
     };
 }
 
-void GearBase::ReportFailure(const char* role,
+void GearBase::ReportFailure(const char* label,
                              const std::exception& error) const {
-    LOG(ERROR) << "js: " << role << " '" << identity_
+    LOG(ERROR) << "js: " << label << " '" << identity_
                << "' failed: " << error.what() << ErrorStack(error);
 }
 
