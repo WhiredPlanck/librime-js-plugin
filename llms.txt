@@ -8,24 +8,26 @@
 
 The authoritative component contract is `doc/js-api.md`. The samples under
 `sample/js/` are complete, tested components and the best place to start.
+User-facing guides also have Simplified Chinese versions; English remains the
+source of truth for repository rules and code.
 
 For an agent or a new contributor, read `AGENTS.md` for the repository workflow
 and `.opencode/skills/librime-js/SKILL.md` for the component checklist.
 
 ## Reference
 
-- [JavaScript component API](doc/js-api.md): loading, handlers, candidates, the `rime` module (`dictionary`, `reverse`, `userDictionary`, `projection`, `store`), `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
-- [Sample components](sample/README.md): what each sample demonstrates, the settings it reads, and a schema patch that enables all of them.
+- [JavaScript component API](doc/js-api.md) ([中文](doc/js-api.zh-CN.md)): loading, handlers, candidates, the `rime` module (`dictionary`, `reverse`, `userDictionary`, `projection`, `store`), `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
+- [Sample components](sample/README.md) ([中文](sample/README.zh-CN.md)): what each sample demonstrates, the settings it reads, and a schema patch that enables all of them.
 - [Sample source](sample/js/): translators, filters, processors and segmentors, including ports of real schema components.
 
 ## Porting and design
 
-- [Porting existing components](doc/porting.md): how 57 Lua components were judged, the capabilities behind them, the five pilots, and what stays out.
-- [Design notes](doc/design.md): why the API has this shape, how data lifetime chooses the storage path, the rules for exposing more, the rejected requests, and the accepted limitations.
-- [Naming](doc/naming.md): how a name is chosen, the rime-to-API mapping, and the one-name-per-concept rule.
-- [Contract tests](doc/contract-tests.md): the behaviour and surface tests, plus the mutations that make each fail.
-- [Testing without librime](doc/testing.md): the JavaScript test host, its harness, what it models, and what stays a C++ test.
-- [Windows ABI](doc/windows-abi.md): which librime symbols a Windows plugin cannot link, and the workarounds this plugin uses.
+- [Porting existing components](doc/porting.md) ([中文](doc/porting.zh-CN.md)): how 57 Lua components were judged, the capabilities behind them, the five pilots, and what stays out.
+- [Design notes](doc/design.md) ([中文](doc/design.zh-CN.md)): why the API has this shape, how data lifetime chooses the storage path, the rules for exposing more, the rejected requests, and the accepted limitations.
+- [Naming](doc/naming.md) ([中文](doc/naming.zh-CN.md)): how a name is chosen, the rime-to-API mapping, and the one-name-per-concept rule.
+- [Contract tests](doc/contract-tests.md) ([中文](doc/contract-tests.zh-CN.md)): the behaviour and surface tests, plus the mutations that make each fail.
+- [Testing without librime](doc/testing.md) ([中文](doc/testing.zh-CN.md)): the JavaScript test host, its harness, what it models, and what stays a C++ test.
+- [Windows ABI](doc/windows-abi.md) ([中文](doc/windows-abi.zh-CN.md)): which librime symbols a Windows plugin cannot link, and the workarounds this plugin uses.
 
 ## Project
 
@@ -37,7 +39,7 @@ and `.opencode/skills/librime-js/SKILL.md` for the component checklist.
 
 ## Optional
 
-- [Benchmark](doc/benchmark.md): the opt-in load, latency and RSS baseline, the case list, and how to check a change against its budgets.
+- [Benchmark](doc/benchmark.md) ([中文](doc/benchmark.zh-CN.md)): the opt-in load, latency and RSS baseline, the case list, and how to check a change against its budgets.
 - [Type definitions](contrib/rime.d.ts): the `rime` module for editors and `tsc --checkJs`; [jsconfig](contrib/jsconfig.json) is a starting point.
-- [Repository README](README.md): build, install and test the plugin.
+- [Repository README](README.md) ([中文](README.zh-CN.md)): build, install and test the plugin.
 - [Single-file layout](sample/rime.js): several components exported from one `rime.js`.

@@ -1,13 +1,17 @@
 # librime-js: extending [RIME](https://rime.im) with JavaScript
 
+English | [简体中文](README.zh-CN.md)
+
 ![Build status](https://github.com/WhiredPlanck/librime-js-plugin/actions/workflows/ci.yml/badge.svg)
 
-A librime plugin that lets a schema extend the engine with JavaScript. It
-provides the same four component types as librime-lua, but the script contract
-is ES modules and plain data rather than a mirrored C++ API. Views carry
-JavaScript string offsets, and the `rime` module adds `dictionary`, `reverse`,
-`userDictionary`, `projection` and `store` for static data, learning and
-component state:
+librime-js adds JavaScript translators, filters, processors and segmentors to
+input schemas. A component is an ES module that receives plain data and a small
+`rime` module, so scripts do not touch librime's C++ classes. The module also
+provides `dictionary`, `reverse`, `userDictionary`, `projection` and `store`
+for static data, reverse lookup, learning, spelling transforms and
+component-local state.
+
+Here is a date translator:
 
 ```js
 // js/luna_pinyin/date_translator.js
@@ -23,6 +27,8 @@ export function create() {
 }
 ```
 
+Enable it in a schema patch:
+
 ```yaml
 # *.custom.yaml
 patch:
@@ -34,57 +40,99 @@ patch:
 
 | Type | Handler | Purpose |
 | --- | --- | --- |
-| `js_translator` | `translate(input, segment)` | produces candidates |
-| `js_filter` | `filter(translation)`, optional `tagsMatch(segment)` | rewrites candidates lazily |
-| `js_processor` | `process(key)` | handles raw key events |
-| `js_segmentor` | `segment(segmentation)` | recognises segments |
+| `js_translator` | `translate(input, segment)` | produce candidates |
+| `js_filter` | `filter(translation)`, optional `tagsMatch(segment)` | read and rewrite a candidate stream lazily |
+| `js_processor` | `process(key)` | handle raw key events |
+| `js_segmentor` | `segment(segmentation)` | recognise segments |
 
-The part after `@` is a module specifier. A bare name is looked up in the
-current schema's directory first: `<user data>/js/<schema id>/<name>.js`, then
-the same under the shared data directory, then the flat
-`<user data>/js/<name>.js` and its shared counterpart. A schema therefore
-writes `js_translator@date_translator` and keeps the file at
-`js/<schema id>/date_translator.js`; the directory supplies the scope.
+The text after `@` is a module specifier. For a bare name such as
+`date_translator`, the plugin looks in the current schema's directory first:
+`<user data>/js/<schema id>/date_translator.js`, then the same path under the
+shared data directory, then the flat `<user data>/js/date_translator.js` and
+its shared counterpart.
 
-An explicit path (`./name.js`, `sub/name`, `../shared/name`) is resolved from
-the js root and is never schema-scoped, so one schema can name another schema's
-file. A second `@` names an instance alias, which becomes the config section;
-without one the section is the module identity. `rime.js` can still hold
-several components as named exports. Lua's leading `*` is not supported; drop it
-when porting a schema.
+Explicit paths such as `./name.js`, `sub/name` and `../shared/name` are
+resolved from the js root and never use schema scope. A second `@` names an
+instance alias, which replaces the default config namespace:
 
-## Documentation
+```yaml
+- js_filter@search@radical_pinyin
+```
 
-| Document | Audience and content |
-| --- | --- |
-| [`doc/js-api.md`](doc/js-api.md) | the contract: handlers, data objects, `Context`/`Config`/`Schema`/`Engine`, errors and lifetime |
-| [`sample/`](sample/) | runnable components, and the schema patch that enables them |
-| [`doc/porting.md`](doc/porting.md) | how the Lua components were judged, the capabilities a new port can use, and what stays out |
-| [`doc/design.md`](doc/design.md) | why the API has this shape, what it rejects, and what that costs |
-| [`doc/benchmark.md`](doc/benchmark.md) | the performance and memory baseline, and how to run it |
-| [`doc/contract-tests.md`](doc/contract-tests.md) | the tests that lock the surface and behaviour, plus the mutations that break them |
-| [`doc/testing.md`](doc/testing.md) | running a component in Node without building librime, and what the test host does not model |
-| [`doc/naming.md`](doc/naming.md) | how names are chosen, the rime mapping, and the one-name-per-concept rule |
-| [`contrib/rime.d.ts`](contrib/rime.d.ts) | the `rime` module's types, for editors and `tsc --checkJs` |
-| [`contrib/jsconfig.json`](contrib/jsconfig.json) | a starting point for type-checking components under `<user data>/js/` |
-| [`doc/windows-abi.md`](doc/windows-abi.md) | which librime symbols a Windows plugin cannot link, and what this one does instead |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | working on the C++ side: source map, adding a member, tests, release |
-| [`AGENTS.md`](AGENTS.md) | commands, boundaries and the doc map for agents and new contributors |
-| [`llms.txt`](llms.txt) | a compact index of these documents for LLM tools |
-| [`.opencode/skills/librime-js/SKILL.md`](.opencode/skills/librime-js/SKILL.md) | an OpenCode skill for writing or reviewing a component |
+A single `rime.js` can also export several components by name. Lua's leading
+`*` is not a compatibility prefix; remove it when porting a schema. See the
+[JavaScript component API](doc/js-api.md) for the full lookup order.
 
-Start with `doc/js-api.md`; read `doc/porting.md` before rewriting a Lua
-component, because the existing implementation may be working around a limit
-that is better left as one. Read `doc/naming.md` before adding a name, and
-update `contrib/rime.d.ts` with it.
+## Requirements
 
-## Types and IDE support
+- librime `1.19.0` or newer. This is the source baseline for both merged and
+  external-plugin builds; external plugins have the additional capability limits
+  listed in [Windows ABI](doc/windows-abi.md).
+- quickjs-ng, built as a submodule and linked statically into the plugin.
+- ECMAScript 2026 as the language baseline. Do not rely on features
+  standardised later, even if the bundled engine implements them.
+- CMake `3.25` or newer, matching librime's requirement. The plugin declares a
+  lower `cmake_minimum_required` because it is only built as a subdirectory.
 
-[`contrib/rime.d.ts`](contrib/rime.d.ts) declares the `rime` module. It is read
-by the editor's JavaScript language service, so a component stays plain
-JavaScript. An installed plugin puts the declaration and a starter
-`jsconfig.json` under its data directory (`<prefix>/share/rime-js/` on Unix);
-from a checkout, copy them:
+librime `1.19.0` is the first release with `Spans::vertices()` and the
+`ReverseDb` exports, so `candidate.syllables`, `composition.syllables`,
+`reverse()` and `reverseFile()` need no version-specific path.
+
+## Building
+
+Link this checkout as `plugins/js-plugin` inside a librime tree, then build
+from the librime root:
+
+```bash
+git clone --recurse-submodules https://github.com/WhiredPlanck/librime-js-plugin
+ln -s "$(pwd)/librime-js-plugin" /path/to/librime/plugins/js-plugin
+cd /path/to/librime
+cmake -B build -DBUILD_MERGED_PLUGINS=OFF -DENABLE_EXTERNAL_PLUGINS=ON
+cmake --build build
+```
+
+librime merges plugins by default, so an external build must turn that off. The
+command above produces `build/lib/rime-plugins/librime-js.so` with the
+JavaScript engine inside it.
+
+A merged build uses:
+
+```bash
+-DBUILD_MERGED_PLUGINS=ON -DENABLE_EXTERNAL_PLUGINS=OFF
+```
+
+It produces no separate plugin file; the plugin becomes part of librime. On
+Windows this is the only mode, because Rime's Windows plugin loader is still a
+stub and cannot load external plugin libraries. In merged mode, plugin tests
+also link the plugin's objects against `rime.lib`; see
+[Windows ABI](doc/windows-abi.md) for the symbol limits and workarounds.
+
+## Installing and upgrading
+
+```bash
+cmake --install build
+```
+
+The install step copies the plugin to `<libdir>/rime-plugins/`, the directory
+Rime scans at startup. On Unix it also installs `rime.d.ts` and `jsconfig.json`
+under `<prefix>/share/rime-js/`. A merged build has no separate plugin file to
+install.
+
+To update an external plugin, replace the file and restart the input method.
+Scripts under `<user data>/js/` are read at deploy time, so editing them does
+not require reinstalling the plugin.
+
+The plugin file name and module name must agree: `librime-js.so` registers the
+module `js`. An old `librime-quickjs.so` left in the same directory registers a
+second, stale module; remove it when upgrading.
+
+## Editor completion and type checking
+
+[`contrib/rime.d.ts`](contrib/rime.d.ts) declares the `rime` module for the
+editor's TypeScript language service and `tsc --checkJs`. Components stay plain
+JavaScript; no build step is required.
+
+Copy the declarations from a source checkout:
 
 ```bash
 mkdir -p "<user data>/js/type"
@@ -93,8 +141,9 @@ cp contrib/jsconfig.json "<user data>/js/jsconfig.json"
 ```
 
 Open `<user data>/js/` in an editor with the TypeScript language service.
-`checkJs` reports typos and provides completion; nothing is loaded at runtime.
-Annotate the factory and handler once to type their arguments:
+`checkJs` reports misspelled members and provides completion; nothing here is
+loaded at runtime. Annotate the factory parameters and handler once to type
+their arguments:
 
 ```js
 // <user data>/js/date_translator.js
@@ -120,66 +169,13 @@ export function create({ engine, name }) {
 }
 ```
 
-`engine.context.` and `segment.` now complete, and a removed name such as
-`context.getCandidate` is reported. `// @ts-check` is optional when `checkJs`
-is on.
-
-## Requirements
-
-- librime 1.19.0 or newer, on every platform and in both build modes;
-  `ENABLE_EXTERNAL_PLUGINS=ON` is needed for a separately built plugin (not on
-  Windows; see below). 1.19.0 is the first release with `Spans::vertices()` and
-  with the `ReverseDb` exports, so `candidate.syllables`,
-  `composition.syllables`, `reverse()` and `reverseFile()` need no version
-  check. The formal cross-platform baseline is the merged build at 1.19.0;
-  external plugins have the capability limits listed in `doc/windows-abi.md`.
-- quickjs-ng, bundled as a submodule and linked statically into the plugin
-- ECMAScript 2026 as the language baseline; a component must not rely on a
-  feature standardized later, even when the bundled engine implements it
-- CMake 3.25 or newer, which is what librime itself requires; the plugin's own
-  `cmake_minimum_required` is lower because it is only ever a subdirectory
-
-## Building
-
-The plugin is built as part of a librime tree:
-
-```bash
-git clone --recurse-submodules https://github.com/WhiredPlanck/librime-js-plugin
-ln -s "$(pwd)/librime-js-plugin" /path/to/librime/plugins/js-plugin
-cd /path/to/librime
-cmake -B build -DBUILD_MERGED_PLUGINS=OFF -DENABLE_EXTERNAL_PLUGINS=ON
-cmake --build build
-```
-
-librime merges plugins by default, so the external build has to turn that off.
-The result is `build/lib/rime-plugins/librime-js.so`, with the JavaScript
-engine inside it.
-
-A merged build (`-DBUILD_MERGED_PLUGINS=ON -DENABLE_EXTERNAL_PLUGINS=OFF`) works
-on every platform and produces no separate file; the plugin is part of
-`librime`. On Windows this is the only mode, because Rime cannot load external
-plugin libraries there yet.
-That mode also means a plugin test has to link the plugin's objects against
-`rime.lib`; [`doc/windows-abi.md`](doc/windows-abi.md) records what rime does
-not export and how this plugin avoids it.
-
-## Installing
-
-`cmake --install build` copies the plugin to `<libdir>/rime-plugins/`, the
-directory rime scans at startup, and installs `rime.d.ts` with `jsconfig.json`
-under `<prefix>/share/rime-js/` on Unix. A merged build has no plugin file to
-install; it ships as part of the librime library. To update an installed copy, replace
-the file and restart the input method; scripts under `<user data>/js/` are read
-at deploy time and need no reinstall.
-
-The file name and the module name have to agree: `librime-js.so` provides the
-module `js`, and rime derives the module name from the file stem. An old
-`librime-quickjs.so` left in that directory registers a second, stale module,
-so remove it when upgrading.
+`// @ts-check` is optional when `checkJs` is enabled. Completion now works for
+`engine.context.` and `segment.`, and removed names such as
+`context.getCandidate` are reported.
 
 ## Tests
 
-The tests run as part of the host project's ctest run:
+Run the C++ tests from the librime tree:
 
 ```bash
 cmake -B build -DENABLE_EXTERNAL_PLUGINS=ON -DBUILD_TEST=ON
@@ -187,39 +183,35 @@ cmake --build build
 ctest --test-dir build -R rime-js
 ```
 
-They cover the runtime, the four component types against a real engine, and
-every shipped sample, including components ported from existing schemas. This
-keeps the documentation, the samples and the code in step.
+These cover the runtime, all four component types against a real engine, and
+every shipped sample.
 
-Without a librime build, the JavaScript test host runs a component's handlers in
-Node:
+For work on components only, use the Node test host:
 
 ```bash
 npm test
 ```
 
-It maps `rime` to `test/js/rime.js`, so the component runs unchanged; see
-[`doc/testing.md`](doc/testing.md) for the harness, what it models and what it
-leaves to the C++ tests. The host is a test double; a release still needs a run
-inside librime.
+The host maps `"rime"` to `test/js/rime.js`, so component code runs unchanged.
+It is a test double, not a full engine; a release still needs a run inside
+librime. See [Testing components without librime](doc/testing.md).
 
 When Python 3 is available, ctest also registers `rime-js-api-coverage`, which
-compares `contrib/rime.d.ts` with the binding tables. A name that exists in only
-one of them fails the test; see [`doc/naming.md`](doc/naming.md).
+compares `contrib/rime.d.ts` with the binding tables. A build with external
+plugins registers `rime-js-console-smoke`; you can also run it directly:
 
-A build with external plugins also registers `rime-js-console-smoke`, which
-loads the built plugin through rime's C API console and commits a few results.
-Run it directly with `test/console-smoke.sh <build-dir>`; see
-[`doc/contract-tests.md`](doc/contract-tests.md#console-smoke).
-Where fcitx5, fcitx5-rime and the Python D-Bus bindings are installed, ctest
-also registers `rime-js-fcitx5-smoke`. It starts a private fcitx5 session and
-checks that typing through the DBus input context commits a translation from
-the plugin; see
-[`doc/contract-tests.md`](doc/contract-tests.md#fcitx5-smoke).
+```bash
+test/console-smoke.sh <build-dir>
+```
+
+If fcitx5, fcitx5-rime and the Python D-Bus bindings are installed, ctest
+registers `rime-js-fcitx5-smoke`. It starts a private fcitx5 session, types
+through D-Bus and checks the committed text. See
+[Contract tests](doc/contract-tests.md) for both smoke tests.
 
 ## Benchmarks
 
-Load time, steady-state latency and resident memory have an opt-in baseline:
+The benchmark is opt-in:
 
 ```bash
 cmake -B build -DRIME_JS_BUILD_BENCHMARKS=ON
@@ -228,24 +220,47 @@ python3 plugins/js-plugin/tools/run-benchmark.py \
   --binary build/plugins/js-plugin/benchmark/rime-js-benchmark --check
 ```
 
-The budgets and the case list are in
-[`doc/benchmark.md`](doc/benchmark.md).
+The cases, metrics and regression rules are in
+[Performance and memory baseline](doc/benchmark.md).
 
 ## What the runtime does not have
 
-The embedded engine has no `Intl`, no `Temporal` and no `structuredClone`, and
-the host provides no timer. `Intl` (ECMA-402) and `Temporal` (ES2026) are in the
-target runtime but not in this quickjs-ng build; feature-detect or use `Date`.
-`console` writes to rime's log; `dispose()` and `Symbol.dispose` are both in
-the ES2026 baseline, and `using` works inside a script. See
-[`doc/js-api.md`](doc/js-api.md#runtime) for what to use instead.
+The bundled quickjs-ng build has no `Intl`, `Temporal`, `structuredClone` or
+`AbortController`, and the host provides no timer. Use `Date` and your own
+helpers for date formatting, and feature-detect APIs that another host may
+provide.
+
+The host never awaits `Promise`s, so handlers cannot be `async`. `console`
+writes to Rime's log. `dispose()`, `Symbol.dispose` and `using` are part of the
+current language baseline and work for cleanup. Alternative APIs are listed in
+the [JavaScript component API](doc/js-api.md).
+
+## Documentation
+
+| Document | When to read it |
+| --- | --- |
+| [JavaScript component API](doc/js-api.md) | Handler results, data, errors and lifetime while writing a component |
+| [Sample components](sample/README.md) | Runnable examples and their schema settings |
+| [Porting existing components](doc/porting.md) | Capability and limitation checks before porting from Lua or qjs |
+| [Design notes](doc/design.md) | Candidate identity, state, storage choices and ABI boundaries |
+| [Testing without librime](doc/testing.md) | Fast component tests in Node |
+| [Contract tests](doc/contract-tests.md) | Tests to add when changing behaviour or public API |
+| [Naming](doc/naming.md) | Adding, renaming or deprecating API members |
+| [Performance and memory baseline](doc/benchmark.md) | Load, latency and RSS regression checks |
+| [Windows ABI](doc/windows-abi.md) | librime call changes and Windows link failures |
+| [`contrib/rime.d.ts`](contrib/rime.d.ts) | Full type declarations used by editors |
+| [`contrib/jsconfig.json`](contrib/jsconfig.json) | Starter type-checking setup for `<user data>/js/` |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | C++ source layout, bindings and release checks |
+| [`AGENTS.md`](AGENTS.md) | Repository commands, boundaries and doc map |
+| [`.opencode/skills/librime-js/SKILL.md`](.opencode/skills/librime-js/SKILL.md) | Component writing, review and porting workflow |
 
 ## License
 
 The plugin core is Apache-2.0; see [`LICENSE`](LICENSE). The example components
-in [`sample/js`](sample/js) are GPL-3.0-only (see
-[`sample/js/LICENSE`](sample/js/LICENSE)), because several are derived from
-GPL-3.0 schemes; a frontend that does not ship the examples is unaffected.
-Third-party components and the schemes the samples were written from are listed
-in [`THIRD_PARTY.md`](THIRD_PARTY.md); user-visible changes are in
+in [`sample/js`](sample/js) are GPL-3.0-only; see
+[`sample/js/LICENSE`](sample/js/LICENSE). Several are derived from GPL-3.0
+schemas. A frontend that does not ship the examples is unaffected.
+
+Third-party components and sample sources are listed in
+[`THIRD_PARTY.md`](THIRD_PARTY.md); user-visible changes are recorded in
 [`CHANGELOG.md`](CHANGELOG.md).

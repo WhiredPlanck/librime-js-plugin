@@ -1,0 +1,76 @@
+# 命名规则
+
+[English](naming.md) | 简体中文
+
+[JavaScript 组件 API](js-api.zh-CN.md) 定义公开接口，[设计说明](design.zh-CN.md) 解释哪些能力可以公开。本文约束这些能力的名称。
+
+插件目前处于 1.0 之前。API v2 计划随 0.4.0 发布，该版本尚未发布；1.0 之前发现命名错误可以直接改名。1.0 之后，改名需要先经历一个弃用版本。
+
+## 三条规则
+
+1. **概念与 rime 一致时沿用原名称，并改为 camelCase。**
+   `Context::Commit()` 对应 `commit()`，`Schema::schema_id()` 对应 `schemaId`。
+
+2. **值用属性，操作用方法，谓词保留 `is` 或 `has`。**
+   `input()` 和 `caret_pos()` 变成 `input` 和 `caretPos`；`Commit()` 仍是 `commit()`。需要构造返回对象的读取保留 `get`，如 `getPreedit()`；谓词使用 `isComposing()`、`hasMenu()`。
+
+3. **语义不同、签名不同或属于宿主封装时，使用新名称并记录映射。**
+   原始 `Memory` 不是这里要暴露的能力，静态词典查询使用 `dictionary()`；`ConfigItem` 节点不暴露，配置值通过 `config.get()` 读取。类型声明的注释要指出对应的 rime 概念，没有对应概念时写明 `not in rime`。
+
+新名称仍应尽量短，并直接说明用途，例如 `with`、`source`、`genuine`、`store`、`parseKey`。
+
+## 一个概念只用一个名字
+
+同一个值不能有第二个名字。只有两种情况例外：
+
+- 兼容旧接口：标记 `@deprecated`，在下一个 minor 版本删除。
+- 语义确实不同：`context.segment` 是当前调用的分段，`context.composition.back` 是最后一个分段。
+
+`context.segments` 和 `composition.segments` 返回同样的数组。前者是短路径，后者属于组合视图，不算重复命名。
+
+## 与 rime 的对照
+
+| 概念 | rime 中的名称 | JavaScript 接口 |
+| --- | --- | --- |
+| 输入、光标 | `Context::input()`、`caret_pos()` | `context.input`、`caretPos` |
+| 已确认前缀 | `Segmentation::GetConfirmedPosition()` | `context.confirmedPos` |
+| 当前分段 | 调用期间的 `Composition::back()` | `context.segment` |
+| 指定位置的候选项 | `Segment::GetCandidateAt()` | `segment.getCandidateAt(i)` |
+| 组合是否结束 | `Composition::HasFinishedComposition()` | `composition.hasFinishedComposition()` |
+| 改写候选项 | 没有对应 setter | `candidate.with({...})` |
+| 来源类型 | shadow / genuine type | `candidate.source` |
+| 原始候选项 | `Candidate::GetGenuineCandidate()` | `candidate.genuine` |
+| 静态词典、反查 | `Memory`、`ReverseDb` | `rime.dictionary()`、`rime.reverse()` |
+| 用户词典 | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
+| 组件存储 | rime 中没有对应概念 | `rime.store()` |
+| 拼写变换 | `Projection` | `rime.projection()` |
+| 事件 | `commit_notifier().connect()` | `context.on("commit")` |
+| 按键解析 | `KeyEvent::Parse()`、`KeySequence::Parse()` | `parseKey()`、`parseSequence()` |
+| 切换方案 | `Engine::ApplySchema(Schema*)` | `engine.applySchema(id)` |
+| 方案标识 | `Schema::schema_id()` | `schema.schemaId` |
+| 预编辑、候选预览 | `Context::GetPreedit()`、`GetCandidatePreview()` | `getPreedit()`、`getCandidatePreview()` |
+
+上屏、输入编辑、选项和分段字段也沿用 rime 的名称并改为 camelCase，例如 `commit`、`pushInput`、`getOption`、`segment.status`。
+
+`store` 不是 `LevelDb` 的改名。`LevelDb` 是 `UserDb` 根据 `db_class` 选择的后端，包含用户词典元数据和事务，而且没有导出。脚本通过 `userDictionary()` 使用用户词典，通过 `store()` 保存组件自己的 JSON 状态。
+
+`dictionary` 和 `reverse` 对应静态数据：只读、随方案分发、由所有用户共享。`userDictionary` 保存学习结果，`store` 保存组件自己的状态。
+
+## 宿主新增的概念
+
+- `context.segment` 是当前调用的分段，不一定是最后一个分段。
+- `candidate.with()` 取代直接写字段，同时保留候选项身份。
+- `engine.shared`、`engine.processor()`、`engine.translator()` 是宿主设施，没有对应的 C++ 成员。
+- `context.on()` 返回 `Subscription`，而 rime 返回 signals2 connection。
+
+## 类型声明和覆盖检查
+
+`contrib/rime.d.ts` 声明 `apiVersion` 2 的接口。成员注释应写出对应的 rime 概念；弃用名称添加一行 `@deprecated`。
+
+`tools/check-api-coverage.py` 会比较类型声明和绑定表，也可以运行：
+
+```bash
+ctest -R rime-js-api-coverage
+```
+
+名称只出现在其中一侧时，测试失败。新增名称还要同步修改 `doc/js-api.md` 和 `test/gear_api_test.cc`，不能只改绑定。

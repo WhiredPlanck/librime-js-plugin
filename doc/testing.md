@@ -1,11 +1,10 @@
 # Testing components without librime
 
-A component's handlers are plain JavaScript. `test/js/` carries a host that
-implements the documented `rime` module in pure JavaScript, so a component can
-be driven from Node with no build, no dictionary and no input method. It is for
-the fast loop while a component is being written; the C++ contract tests in
-`test/contract-tests.md` and one real run inside librime remain the release
-gate, because the host is a test double.
+English | [简体中文](testing.zh-CN.md)
+
+Component handlers are plain JavaScript. `test/js/` contains a host that
+implements the documented `rime` module in JavaScript, so a component can run
+in Node without a build, a dictionary or an input method.
 
 ```js
 import test from "node:test";
@@ -22,37 +21,36 @@ test("date_translator answers its own input", () => {
 });
 ```
 
-`npm test` runs the host's own tests and the sample tests, and that is also the
-shape a component's tests should take. Node 22.15 or newer is needed for
-`module.registerHooks`; there are no dependencies.
+`npm test` runs the host tests and all sample tests. It needs Node `22.15` or
+newer for `module.registerHooks` and has no dependencies.
 
-## Loading a component
+Node `22.14` and earlier fall back to the asynchronous `module.register`. The
+same command works there but prints a deprecation warning.
 
-`rime.js` is the module a component imports as `rime`. `loader.js` maps that
-specifier to the host, and `register.js` installs the mapping for the process:
+## Load a component
+
+`test/js/rime.js` implements `rime` for the host. `loader.js` maps the module
+specifier to it, and `register.js` installs that mapping for the Node process:
 
 ```bash
 node --import ./test/js/register.js --test path/to/tests
 ```
 
-The loader is also what lets a component use relative imports (`./utils/date.js`)
-exactly as it does in librime. `register.js` falls back to the older
-asynchronous `module.register` on Node 22.14 and earlier, where the same command
-works but prints a deprecation warning.
+The loader also resolves relative imports such as `./utils/date.js` the same
+way librime does.
 
-A component that lives outside the checkout can still use the host: import the
-component by its path and point Node at `register.js` from the plugin checkout.
-Keep the test beside the component or in `test/js/`; either way the import of
-`"rime"` comes from the host, not from a `node_modules` package.
+For a component outside this checkout, import it by path and point Node at this
+repository's `register.js`. Tests can live beside the component or in
+`test/js/`. `"rime"` always comes from the test host, not from a
+`node_modules` package.
 
-Bun and Deno can load the same host if they are told where `rime` is: a
-`tsconfig.json` `paths` entry for Bun, an import map for Deno. The test suite
-itself uses `node:test`, so `npm test` is Node-only.
+Bun and Deno can load the same host with a `tsconfig.json` `paths` entry or an
+import map. The test suite uses `node:test`, so `npm test` is Node-only.
 
-## Driving a component
+## Build a test fixture
 
-`createHost()` builds a mock engine with one schema. `schemas`, `schemaId` and
-the short form `config` configure it:
+`createHost()` creates a mock engine with one schema. Pass `schemas`,
+`schemaId`, or the short `config` form:
 
 ```js
 const host = createHost({
@@ -60,9 +58,8 @@ const host = createHost({
 });
 ```
 
-The host has a loader per gear kind. Each calls the module's `create()` with the
-same info the plugin passes (`engine`, `name`, `namespace`, `kind`) and
-returns the handler object plus a driver:
+Each gear loader calls the module's `create()` with `engine`, `name`,
+`namespace` and `kind`, then returns the handler object and a driver:
 
 | Loader | Driver | Returns |
 | --- | --- | --- |
@@ -71,13 +68,12 @@ returns the handler object plus a driver:
 | `host.processor(module, info)` | `process(reprOrKey)` | `"accepted"`, `"rejected"` or `"noop"` |
 | `host.segmentor(module, info)` | `segment()` | the handler's result |
 
-`info` defaults to the gear kind as the name. Pass `{ name, namespace }` when
-the component reads them, as `sample/js/calculator_translator.js` does with
-`name`.
+`info` defaults the name to the gear kind. Pass `{ name, namespace }` when the
+component reads them, as `sample/js/calculator_translator.js` does with `name`.
 
-The composition is set through `host.compose()`; a candidate spec may carry the
-syllable spans a `Phrase` would expose. `syllables` is a test-host extension, not
-part of the component contract:
+Set the composition through `host.compose()`. A candidate spec may carry
+`syllables`, standing in for the spans of a `Phrase`. That field is a test-host
+extension, not part of the candidate contract:
 
 ```js
 host.compose({
@@ -94,14 +90,13 @@ host.compose({
 });
 ```
 
-Commits reach `host.committed`, in the order the engine would emit them.
-`host.update()` fires the update notifier, as the engine does after it
-recomputes: a component that listens to `update` uses it to see the composition
-that `compose()` built. `component.dispose()` runs `dispose()` and drops the
-subscriptions the component made through `context.on()`, including a
-subscription made while a handler runs.
+Committed text arrives in `host.committed`, in engine order. `host.update()`
+fires the update notifier, so a component listening to `update` sees the
+composition set by `compose()`. `component.dispose()` calls the handler's
+`dispose()` and drops every subscription made through `context.on()`, including
+one made while a handler runs.
 
-`reverse()` reads a table the host registers, keyed by dictionary name:
+`reverse()` reads a table registered with the host:
 
 ```js
 const host = createHost({
@@ -110,53 +105,60 @@ const host = createHost({
 });
 ```
 
-The value is what the plugin's reverse lookup returns for that text, so a
-dictionary that writes `ni;NI` keeps both parts. `reverseFile()` is still
-missing.
+The value should match what the plugin's reverse lookup returns. For a
+dictionary that stores `ni;NI`, both parts are kept. The host does not yet
+implement `reverseFile()`.
 
 ## What the host models
 
-- `Candidate`, `Segment`, `Composition` as read-only views, including `with()`,
-  `genuine`, `syllables`, tags and statuses.
+- `Candidate` and `Composition` as read-only views; candidates include `with()`,
+  `genuine` and `syllables`.
+- `Segment` as a writable view: `addTag()`, `removeTag()`, `setStatus()` and
+  `setPrompt()` mutate the live segment; `tags` itself is a read-only array.
 - `Context`: input, caret, confirmed position, segments, commit history,
-  options and properties, the read helpers, the composition actions and the
-  events. Actions emit the notifier a subscription would receive.
-- `Config` with `/`-separated paths and the typed getters and setters,
-  `Schema`, `Engine` (including `shared`), `store` with the same JSON values,
-  file envelope and atomic write, and `reverse()` over the registered table.
-- `KeyInfo` through `harness.key("Control+d")`, with rime's X11 keysyms and
-  modifier masks, so a processor sees the same `repr`, `keycode` and flags.
-- The translator, filter and segmentor defaults: a string becomes a candidate
-  with the component's type and the segment's range.
+  options, properties, read helpers, composition actions and events. Actions
+  fire the notifier a subscription would receive.
+- `Config` with `/`-separated paths and typed getters and setters, plus
+  `Schema` and `Engine` (including `shared`).
+- `store` with the same JSON rules, file envelope and atomic write.
+- `reverse()` over the registered table.
+- `KeyInfo` through `harness.key("Control+d")`, using Rime's X11 keysyms and
+  modifier masks so a processor sees the same `repr`, `keycode` and flags.
+- Translator, filter and segmentor defaults: a string becomes a candidate with
+  the component's type and the segment's range.
+
+Candidate views and their prototypes are frozen and have no own fields, so
+`{ ...candidate }` produces `{}`. Yield a spec or use `with()`.
+
+`Composition.hasFinishedComposition()` follows the plugin's rule: the last
+non-empty segment is selected. This is what a component sees on Windows, not
+the unexported `Composition` method.
 
 ## What it does not model
 
-These entries throw an `UnsupportedError` that names the feature, rather than
-returning something plausible:
+These APIs throw an `UnsupportedError` naming the feature instead of returning
+a plausible result:
 
-- `dictionary()`, `userDictionary()`, `reverseFile()`, `projection()`,
-  `parseKey()`, `parseSequence()`
-- `engine.processKey()`, `engine.processor()`, `engine.translator()`
+- `dictionary()`, `userDictionary()`, `reverseFile()`, `projection()`.
+- `parseKey()`, `parseSequence()`.
+- `engine.processKey()`, `engine.processor()`, `engine.translator()`.
 - `context.clearPreviousSegment()`, `reopenPreviousSegment()`,
-  `reopenPreviousSelection()`
+  `reopenPreviousSelection()`.
 
-The host also does not run the processor chain, build menus from translators, or
-apply rime's engine policy: `context.select()` marks the segment selected but
-does not commit at the end of the input, and `refreshNonConfirmedComposition()`
-does nothing. Tests that depend on those interactions belong in the C++ gear
-tests, which drive a real engine.
+The host also does not run the processor chain, build menus from translators,
+or apply Rime's engine policy:
 
-Other differences worth knowing:
+- `context.select()` marks the segment selected but does not commit at the end
+  of the input.
+- `refreshNonConfirmedComposition()` does nothing.
 
-- A candidate and its prototype are frozen and have no own fields, like the
-  native view; `{ ...candidate }` therefore yields `{}`. Yield a spec or use
-  `with()`.
-- `Composition.hasFinishedComposition()` follows the plugin's rule (the last
-  non-empty segment is selected), which is what a component actually sees on
-  Windows, not the unexported `Composition` method.
-- `Context._reset`, `_enter` and the other `_`-prefixed members, plus the
-  `__host` export, are harness plumbing. They do not exist in librime and a
-  component must not use them.
+Tests that depend on those interactions belong in the C++ gear tests, which
+drive a real engine.
 
-When the host and librime disagree, librime is right: adjust the host, and add
-the case to the host tests so the divergence does not return.
+`Context._reset`, `_enter` and the other `_`-prefixed members, plus the
+`__host` export, are test-host plumbing. They do not exist in librime and a
+component must not call them.
+
+When the host and librime disagree, librime is right. Fix the host and add a
+host test so the divergence stays fixed. Before release, run the
+[contract tests](contract-tests.md) and at least one run inside real librime.

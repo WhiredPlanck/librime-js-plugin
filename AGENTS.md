@@ -66,14 +66,30 @@ dictionaries, deployment and the gear proxies. A release also needs
 
 ## Documentation
 
+English remains the source of truth for repository rules. User-facing guides
+have Simplified Chinese versions.
+
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — source map, adding a binding member,
   test layers and the release check.
-- [`doc/js-api.md`](doc/js-api.md) — the contract.
-- [`sample/README.md`](sample/README.md) — what each sample shows and the
-  settings it reads.
-- [`doc/testing.md`](doc/testing.md) — the JS host and its limits.
-- [`doc/porting.md`](doc/porting.md) — judging a Lua component before porting.
-- [`doc/design.md`](doc/design.md) — why the surface is shaped this way.
+- [`doc/js-api.md`](doc/js-api.md) ([中文](doc/js-api.zh-CN.md)) — the contract.
+- [`sample/README.md`](sample/README.md) ([中文](sample/README.zh-CN.md)) —
+  what each sample shows and the settings it reads.
+- [`doc/testing.md`](doc/testing.md) ([中文](doc/testing.zh-CN.md)) — the JS
+  host and its limits.
+- [`doc/porting.md`](doc/porting.md) ([中文](doc/porting.zh-CN.md)) — judging
+  a Lua component before porting.
+- [`doc/design.md`](doc/design.md) ([中文](doc/design.zh-CN.md)) — why the
+  surface is shaped this way.
+- [`doc/naming.md`](doc/naming.md) ([中文](doc/naming.zh-CN.md)) — naming
+  rules and the rime-to-API mapping.
+- [`doc/contract-tests.md`](doc/contract-tests.md)
+  ([中文](doc/contract-tests.zh-CN.md)) — behaviour, surface and smoke tests.
+- [`doc/windows-abi.md`](doc/windows-abi.md)
+  ([中文](doc/windows-abi.zh-CN.md)) — librime symbol limits on Windows.
+- [`doc/benchmark.md`](doc/benchmark.md) ([中文](doc/benchmark.zh-CN.md)) —
+  performance and memory baseline.
+- [`README.md`](README.md) ([中文](README.zh-CN.md)) — build, install and test
+  the plugin.
 - [`llms.txt`](llms.txt) — a compact index for LLM tools.
 
 ## Writing
