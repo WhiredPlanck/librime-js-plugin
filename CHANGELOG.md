@@ -4,6 +4,12 @@ All notable changes to the plugin. The package version, the git tag and
 `rime.apiVersion` are separate: `apiVersion` changes only when a script written
 for the previous contract breaks.
 
+## [Unreleased]
+
+### Changed
+
+- Update bundled quickjs-ng from 0.18.0 to 0.19.0.
+
 ## [0.4.0] - 2026-12-25
 
 Requires librime 1.19.0 or newer on every platform.
