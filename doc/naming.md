@@ -5,9 +5,8 @@ English | [简体中文](naming.zh-CN.md)
 [`doc/js-api.md`](js-api.md) defines the surface; [`design.md`](design.md)
 decides what to expose. This page sets the names.
 
-The plugin is pre-1.0. API v2 ships with 0.4.0, which is not released yet;
-until 1.0, a wrong name is renamed directly. After 1.0, a rename follows one
-deprecation release.
+The plugin is pre-1.0. API v2 ships with 0.4.0; until 1.0, a wrong name is
+renamed directly. After 1.0, a rename follows one deprecation release.
 
 ## Rules
 

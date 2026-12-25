@@ -4,9 +4,9 @@ All notable changes to the plugin. The package version, the git tag and
 `rime.apiVersion` are separate: `apiVersion` changes only when a script written
 for the previous contract breaks.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-25
 
-Planned as 0.4.0. Requires librime 1.19.0 or newer on every platform.
+Requires librime 1.19.0 or newer on every platform.
 
 ### Added
 
@@ -29,6 +29,9 @@ Planned as 0.4.0. Requires librime 1.19.0 or newer on every platform.
 - Sample ports `partial_commit`, `force_upper_aux` and `numpad_select`, plus the
   rime-frost auxiliary-code filter.
 - An opt-in load, latency and memory benchmark.
+- A Windows ABI export manifest and `tools/check-windows-abi.sh` guard, for
+  checking plugin objects against the 1.19.0 `rime.dll` symbols.
+- Chinese translations of the README and the user-facing documentation.
 
 ### Changed
 
