@@ -4,7 +4,7 @@
 add_executable(rime-js-test runtime_test.cc)
 target_link_libraries(rime-js-test
   PRIVATE
-  qjs
+  QuickJS::QuickJS
   GTest::gtest_main)
 
 add_test(NAME rime-js-test COMMAND rime-js-test)

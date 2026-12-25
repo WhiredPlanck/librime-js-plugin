@@ -68,7 +68,9 @@ A single `rime.js` can also export several components by name. Lua's leading
 - librime `1.19.0` or newer. This is the source baseline for both merged and
   external-plugin builds; external plugins have the additional capability limits
   listed in [Windows ABI](doc/windows-abi.md).
-- quickjs-ng, built as a submodule and linked statically into the plugin.
+- quickjs-ng 0.18.0 or newer. Linux builds use a system installation by default
+  when one is found; other platforms build the bundled submodule and link it
+  statically into the plugin.
 - ECMAScript 2026 as the language baseline. Do not rely on features
   standardised later, even if the bundled engine implements them.
 - CMake `3.25` or newer, matching librime's requirement. The plugin declares a
@@ -94,6 +96,13 @@ cmake --build build
 librime merges plugins by default, so an external build must turn that off. The
 command above produces `build/lib/rime-plugins/librime-js.so` with the
 JavaScript engine inside it.
+
+On Linux, `RIME_JS_USE_SYSTEM_QUICKJS` defaults to `ON` and looks for an
+installed quickjs-ng 0.18.0 or newer through its `qjs` CMake package or the
+`quickjs-ng`/`qjs` pkg-config modules. Configure with
+`-DRIME_JS_USE_SYSTEM_QUICKJS=OFF` to build the bundled submodule instead; on
+other systems the option defaults to `OFF`. The system build must include
+quickjs-ng's `std`/`os` modules (`quickjs-libc`).
 
 A merged build uses:
 

@@ -6,7 +6,7 @@ if(TARGET rime-js-test-objs)
 elseif(BUILD_SHARED_LIBS)
   add_library(rime-js-bench-objs OBJECT
     ${js_src} ${js_lib_src} ${js_bindings_src} ${js_compat_src} ${js_gear_src})
-  target_link_libraries(rime-js-bench-objs PRIVATE qjs)
+  target_link_libraries(rime-js-bench-objs PRIVATE QuickJS::QuickJS)
   target_include_directories(rime-js-bench-objs PRIVATE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../src>
   )

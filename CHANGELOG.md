@@ -6,6 +6,12 @@ for the previous contract breaks.
 
 ## [Unreleased]
 
+### Added
+
+- `RIME_JS_USE_SYSTEM_QUICKJS` CMake option to build against a system
+  quickjs-ng found through its CMake package or pkg-config. It defaults to `ON`
+  on Linux and `OFF` elsewhere, and requires quickjs-ng 0.18.0 or newer.
+
 ### Changed
 
 - Update bundled quickjs-ng from 0.18.0 to 0.19.0.

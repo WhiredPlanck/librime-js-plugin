@@ -1,24 +1,56 @@
 cmake_minimum_required(VERSION 3.10)
 project(rime-js)
 
-option(QJS_ENABLE_INSTALL "Enable quickjs-ng installation" OFF)
-option(QJS_BUILD_LIBC "Build std/os/bjson modules into libqjs" ON)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
+set(RIME_JS_MIN_QUICKJS_NG_VERSION 0.18.0)
 option(RIME_JS_BUILD_BENCHMARKS "Build the performance and memory benchmark" OFF)
 
-# quickjs-ng's CMakeLists always creates the qjs/qjsc CLI and its test
-# executables and has no option to turn them off. EXCLUDE_FROM_ALL keeps the
-# qjs library (the plugin depends on it) while dropping everything else from
-# the default build.
-#
-# Also bundle libqjs statically and PIC into the plugin: quickjs-ng derives the
-# library type from BUILD_SHARED_LIBS, which Rime sets to ON, and its
-# cmake_minimum_required predates CMP0077, so the policy default is needed for
-# the local override to be honored.
-set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
-set(BUILD_SHARED_LIBS OFF)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-add_subdirectory(deps/quickjs-ng EXCLUDE_FROM_ALL)
-unset(BUILD_SHARED_LIBS)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(rime_js_use_system_quickjs_default ON)
+else()
+  set(rime_js_use_system_quickjs_default OFF)
+endif()
+option(RIME_JS_USE_SYSTEM_QUICKJS
+  "Use the system quickjs-ng instead of the bundled submodule"
+  ${rime_js_use_system_quickjs_default})
+
+if(RIME_JS_USE_SYSTEM_QUICKJS)
+  find_package(QuickJS ${RIME_JS_MIN_QUICKJS_NG_VERSION} QUIET)
+  if(QuickJS_VERSION
+      AND QuickJS_VERSION VERSION_LESS RIME_JS_MIN_QUICKJS_NG_VERSION)
+    message(FATAL_ERROR
+      "System quickjs-ng ${QuickJS_VERSION} is too old; "
+      "RIME_JS_USE_SYSTEM_QUICKJS requires "
+      "${RIME_JS_MIN_QUICKJS_NG_VERSION} or newer.")
+  endif()
+  if(NOT QuickJS_FOUND)
+    message(FATAL_ERROR
+      "RIME_JS_USE_SYSTEM_QUICKJS is ON, but no system quickjs-ng "
+      "${RIME_JS_MIN_QUICKJS_NG_VERSION} or newer was found. "
+      "Install quickjs-ng or configure with -DRIME_JS_USE_SYSTEM_QUICKJS=OFF "
+      "to use the bundled submodule.")
+  endif()
+else()
+  option(QJS_ENABLE_INSTALL "Enable quickjs-ng installation" OFF)
+  option(QJS_BUILD_LIBC "Build std/os/bjson modules into libqjs" ON)
+
+  # quickjs-ng's CMakeLists always creates the qjs/qjsc CLI and its test
+  # executables and has no option to turn them off. EXCLUDE_FROM_ALL keeps the
+  # qjs library (the plugin depends on it) while dropping everything else from
+  # the default build.
+  #
+  # Also bundle libqjs statically and PIC into the plugin: quickjs-ng derives the
+  # library type from BUILD_SHARED_LIBS, which Rime sets to ON, and its
+  # cmake_minimum_required predates CMP0077, so the policy default is needed for
+  # the local override to be honored.
+  set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+  set(BUILD_SHARED_LIBS OFF)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+  add_subdirectory(deps/quickjs-ng EXCLUDE_FROM_ALL)
+  unset(BUILD_SHARED_LIBS)
+  add_library(QuickJS::QuickJS ALIAS qjs)
+endif()
 
 aux_source_directory(src js_src)
 aux_source_directory(src/lib/js js_lib_src)
@@ -28,7 +60,7 @@ aux_source_directory(src/gear js_gear_src)
 
 add_library(rime-js-objs OBJECT
   ${js_src} ${js_lib_src} ${js_bindings_src} ${js_compat_src} ${js_gear_src})
-target_link_libraries(rime-js-objs PRIVATE qjs)
+target_link_libraries(rime-js-objs PRIVATE QuickJS::QuickJS)
 target_include_directories(rime-js-objs PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
 )
@@ -39,7 +71,7 @@ if(BUILD_SHARED_LIBS)
 endif()
 
 add_library(rime-js-deps INTERFACE)
-target_link_libraries(rime-js-deps INTERFACE qjs)
+target_link_libraries(rime-js-deps INTERFACE QuickJS::QuickJS)
 
 # Tests join the ctest run of the host project, which provides gtest and its
 # own testing setup when BUILD_TEST is on.
@@ -54,7 +86,7 @@ if(BUILD_TEST)
     if(BUILD_SHARED_LIBS)
       add_library(rime-js-test-objs OBJECT
         ${js_src} ${js_lib_src} ${js_bindings_src} ${js_compat_src} ${js_gear_src})
-      target_link_libraries(rime-js-test-objs PRIVATE qjs)
+      target_link_libraries(rime-js-test-objs PRIVATE QuickJS::QuickJS)
       target_include_directories(rime-js-test-objs PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
       )

@@ -53,7 +53,7 @@ patch:
 ## 环境要求
 
 - librime `1.19.0` 或更新版本。合并构建和外部插件构建都以此为源码基线；外部插件另有 [Windows ABI](doc/windows-abi.zh-CN.md) 中列出的能力限制。
-- quickjs-ng。仓库将其作为子模块，并静态链接进插件。
+- quickjs-ng `0.18.0` 或更新版本。Linux 上默认使用找到的系统安装；其他平台构建仓库内的子模块并静态链接进插件。
 - ECMAScript 2026。即使内置引擎实现了更新标准中的特性，组件也不应依赖这些特性。
 - CMake `3.25` 或更新版本，与 librime 的要求一致。插件自己的 `cmake_minimum_required` 较低，因为它只作为子目录参与构建。
 
@@ -72,6 +72,8 @@ cmake --build build
 ```
 
 librime 默认合并插件，所以独立构建插件时要显式关闭合并模式。上述命令生成 `build/lib/rime-plugins/librime-js.so`，JavaScript 引擎已包含在文件中。
+
+在 Linux 上，`RIME_JS_USE_SYSTEM_QUICKJS` 默认为 `ON`，会通过 `qjs` CMake 包或 `quickjs-ng`/`qjs` pkg-config 模块查找系统安装的 quickjs-ng `0.18.0` 或更新版本。加 `-DRIME_JS_USE_SYSTEM_QUICKJS=OFF` 可改为构建仓库内的子模块；其他系统上该选项默认为 `OFF`。系统版本必须包含 quickjs-ng 的 `std`/`os` 模块（`quickjs-libc`）。
 
 合并构建使用：
 
