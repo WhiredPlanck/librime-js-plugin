@@ -87,7 +87,7 @@ guard.
 | --- | --- | --- |
 | `rime-js-test` | `runtime_test.cc` | quickjs runtime only, no librime |
 | `rime-js-gear-test` | `contract_test.cc`, `gear_api_test.cc`, `module_test.cc`, `schema_test.cc` | the contract and the `rime` module against a real engine |
-| `rime-js-gear-test` | `filter_test.cc`, `translator_test.cc`, `processor_test.cc`, `sample_test.cc`, `spec_test.cc` | each gear, the samples, and the pilots |
+| `rime-js-gear-test` | `filter_test.cc`, `translator_test.cc`, `processor_test.cc`, `sample_test.cc`, `spec_test.cc` | each gear, the samples, and focused spec cases |
 | `test/js/` | `host.test.js`, `samples.test.js` | the Node host and the samples without an engine |
 
 Fix the layer that owns the behaviour: a conversion or lifetime bug belongs in

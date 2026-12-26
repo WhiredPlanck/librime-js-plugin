@@ -7,11 +7,9 @@ Copy `js/` and `rime.js` into your Rime user directory, the one holding
 
 The files under `js/` are licensed GPL-3.0-only; see `js/LICENSE`. The rest of
 this directory and the plugin core are Apache-2.0. Most samples are ports from
-existing schemas, and each file starts by naming its source. The original
-`gaboolic/rime-frost` master is a Lua schema; `aux_lookup_filter` follows its
-`char=code` table. `pairs` and `sort_by_pinyin` come from the qjs branch. The
-lunar translator reads its table from `js/utils/lunar.js` and needs no separate
-`.db` file.
+existing schemas, and each file starts by naming its source. `pairs` and
+`sort_by_pinyin` come from rime-frost's qjs branch. The lunar translator reads
+its table from `js/utils/lunar.js` and needs no separate `.db` file.
 
 ## Find a sample by task
 

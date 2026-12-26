@@ -455,8 +455,6 @@ const bindings = config.get("key_binder/bindings");   // 映射数组
 const accept = config.getString("key_binder/bindings/@0/accept");
 ```
 
-映射通过 Rime C API 遍历，仍读取 librime 中同一棵配置树。共享构建未导出 C++ 迭代器，直接遍历会在 Windows 链接失败。
-
 写入只改变内存中的配置，不写回磁盘。部署和重载由 Rime 负责，组件不能请求保存配置文件。
 
 ### `Engine`
@@ -486,7 +484,7 @@ process(key) {
 
 `engine.processor(name)` 按 `engine/processors` 中的名称创建内置处理器，例如 `selector`、`ascii_composer`、`speller`。
 
-创建时调用工厂的 `Create(Ticket)`，组件看到当前方案和可选 `namespace`，命名空间默认为 `""`。返回对象不会注册进引擎处理器链，需要由脚本持有并调用：
+处理器绑定当前方案和可选的 `namespace`（默认 `""`）。返回对象不会注册进引擎处理器链，需要由脚本持有并调用：
 
 ```js
 const selector = engine.processor("selector");
@@ -504,9 +502,7 @@ const result = selector.process(parseKey("2"));  // "accepted"
 
 ### 原生 `Translator`
 
-`engine.translator(name)` 按 `engine/translators` 中的名称创建内置翻译器，例如 `script_translator`、`table_translator`。
-
-创建时使用当前方案和可选 `namespace`，默认 `""`。原生翻译器会像位于引擎链中一样读取 `<namespace>/dictionary`、prism、packs、用户词典和选项。
+`engine.translator(name)` 按 `engine/translators` 中的名称创建内置翻译器，例如 `script_translator`、`table_translator`，并绑定当前方案和可选的 `namespace`（默认 `""`）。它读取 `<namespace>/dictionary`、prism、packs、用户词典和选项，与位于引擎链中时一致。
 
 | 方法 | 结果 |
 | --- | --- |
@@ -555,7 +551,7 @@ for (const candidate of custom.query(input, segment)) {
 
 当前分段的候选项通过 `context.segment.getCandidateAt(index)` 读取；组合是否结束通过 `context.composition.hasFinishedComposition()` 判断。
 
-`confirmedPos` 是最后一个状态为 `selected` 或 `confirmed` 的分段终点，没有则为 `0`。它对应 Rime 的 `Segmentation::GetConfirmedPosition`：
+`confirmedPos` 是最后一个状态为 `selected` 或 `confirmed` 的分段终点，没有则为 `0`。遍历 `segments` 可以得到相同结果：
 
 ```js
 let confirmed = 0;
@@ -623,7 +619,7 @@ for (const segment of context.segments) {
 "<name> is only available to a processor"
 ```
 
-这些是 Rime 剩余的 `update_notifier_` 操作；现有移植组件没有在其他入口使用它们的需求。
+这些操作只能由处理器调用。
 
 ## 事件订阅
 

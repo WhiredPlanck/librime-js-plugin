@@ -57,7 +57,7 @@ minimum is 1.19.0, so keep both working.
 | --- | --- |
 | A sample component | `sample/README.md`; a test in `test/js/samples.test.js` (and `test/processor_test.cc` if it needs an engine) |
 | A new API or member | `contrib/rime.d.ts`, `doc/js-api.md`, `doc/contract-tests.md`, the api-coverage test |
-| A port and its decision | `doc/porting.md` (the corpus table and the component note) |
+| A port and its decision | `doc/porting.md` (workflow, conversions, patterns and limitations) |
 | User-visible behaviour | `CHANGELOG.md` |
 
 `npm test` covers the host and the samples; the C++ tests cover real

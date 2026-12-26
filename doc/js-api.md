@@ -544,10 +544,6 @@ const bindings = config.get("key_binder/bindings");   // an array of maps
 const accept = config.getString("key_binder/bindings/@0/accept");
 ```
 
-Maps are enumerated through Rime's C API, which walks the same config tree
-inside librime. The C++ iterator is not exported from a shared build, so walking
-it directly would not link on Windows.
-
 Writes change the loaded config in memory. Writing it back to disk is not
 exposed: deployment and reload belong to Rime, and a component has no way to
 request them.
@@ -578,10 +574,10 @@ process(key) {
 
 ### Native `Processor`
 
-`engine.processor(name)` composes a built-in processor such as `selector`,
-`ascii_composer` or `speller`. It calls the factory's `Create(Ticket)` with the
-current schema and optional `namespace` (default `""`). The returned handle is
-not registered in the engine's processor chain; hold it and call `process(key)`:
+`engine.processor(name)` creates a built-in processor such as `selector`,
+`ascii_composer` or `speller`, bound to the current schema and optional
+`namespace` (default `""`). The returned handle is not registered in the
+engine's processor chain; hold it and call `process(key)`:
 
 | Method | Result |
 | --- | --- |
@@ -603,11 +599,10 @@ processor to rebuild what `Context` already exposes.
 
 ### Native `Translator`
 
-`engine.translator(name)` composes a built-in translator such as
-`script_translator` or `table_translator`. It calls `Create(Ticket)` with the
-current schema and optional `namespace` (default `""`), so the translator reads
-`<namespace>/dictionary`, prism, packs, user dictionary and options as it would
-in the chain.
+`engine.translator(name)` creates a built-in translator such as
+`script_translator` or `table_translator`, bound to the current schema and
+optional `namespace` (default `""`). It reads `<namespace>/dictionary`, prism,
+packs, user dictionary and options as it would in the chain.
 
 | Method | Result |
 | --- | --- |
@@ -661,9 +656,8 @@ Read the current segment's candidates through
 through `context.composition.hasFinishedComposition()`.
 
 `confirmedPos` is where editable input begins: the end of the last segment
-whose status is `selected` or `confirmed`, or `0` when none exists. It is Rime's
-`Segmentation::GetConfirmedPosition`, so looping over `segments` gives the same
-value:
+whose status is `selected` or `confirmed`, or `0` when none exists. Looping over
+`segments` gives the same value:
 
 ```js
 let confirmed = 0;
@@ -736,8 +730,7 @@ Calling one from another entry point throws:
 "<name> is only available to a processor"
 ```
 
-These are the remaining actions on Rime's `update_notifier_`; no ported
-component has needed them outside a processor.
+These actions are restricted to processors.
 
 ## Event subscriptions
 
