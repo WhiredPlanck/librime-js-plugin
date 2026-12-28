@@ -25,9 +25,11 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 | 生成器用 `return iter` 交回上游 | 改为 `yield* iter` |
 | Lua 前导 `*`、`*T`/`*F`/`*P` 后缀 | 删除；组件类型由声明决定 |
 | Lua 点号 `require` | ES module 相对导入 |
+| 以 `*module*export` 让一个文件承担多个角色 | 每个组件实例对应一个模块；在 `create()` 中按 `kind` 和 `namespace` 分支（见 `sample/js/user_pin.js`），或使用 `rime.js` 的具名导出 |
+| 直接写 `segment.selected_index` | `context.highlight(index)`；索引会裁剪，发出 `update` 而不是 `select`，不改变分段状态 |
 | npm 依赖 | 先 vendor 或 bundle；加载器不解析裸 `node_modules` |
 
-需要保留候选项的学习身份时，原样输出上游视图，或使用 `candidate.with(...)`。不要重建一个字段相同的新对象。
+需要保留候选项的学习身份时，原样输出上游视图，或使用 `candidate.with(...)`。不要重建一个字段相同的新对象。一个模块也可以承担多个角色或多个实例：`create({ kind, namespace })` 同时拿到两者，示例按 `kind` 分支，再从 `namespace` 下读取配置。方案还可以用 `module@alias` 多次注册同一个模块。
 
 ## 能力对应
 
@@ -56,7 +58,11 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 - **处理按键和编辑组合。** 处理器可以使用输入编辑方法和 `setInput()`、`setCaretPos()` 等仅处理器可用操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。
 - **读取按键绑定。** `accept` 用 `parseKey()`，`send_sequence` 用 `parseSequence()`；比较 keycode 和 modifier，不要比较 `repr` 文本。
 - **让 Rime 学会组件自己生成的词条。** 用 `userDictionary(engine, { namespace }).candidate({ text, customCode, ... })` 构造，并从翻译器或过滤器输出；原生内存在上屏时学习它，删除候选项时移除。过滤器可用 `candidate.with()` 修改呈现，不丢失学习身份。
-- **持久化组件数据。** 小型 JSON 状态使用 `store(name)`。静态表作为方案的词典或反查文件；学习内容使用 `userDictionary()`。
+- **持久化组件数据。** 小型 JSON 状态使用 `store(name)`。静态表作为方案的词典或反查文件；学习内容使用 `userDictionary()`。如果原组件只是用 `LevelDb` 保存自己的记录（例如按编码保存的固定词列表），应改用 `store()`；它不能用来访问 Rime 的用户词典数据库。`sample/js/user_pin.js` 把固定词列表保存为一条 `store()` 记录，由它的处理器、过滤器和翻译器共享。记录应保持较小，因为每次修改都会重写整个文件。
+- **读取已选候选项的身份。** `context.segment.selectedCandidate` 和 `getCandidateAt(index)` 返回带 `genuine`、`with()` 的实时候选视图；`context.getSelectedCandidate()` 只返回普通副本。移植需要学习身份或改写原候选项时，应使用视图。在事件回调中，除非回调必须早于 Rime 推进组合，否则应重新读取实时视图；`select` 钩子默认在 Rime 的处理器之后运行，需要前置处理时使用 `{ order: "before" }`。
+- **改写后移动菜单选择。** 调用 `refreshNonConfirmedComposition()`，再调用 `context.highlight(index)`。索引未变化时 `highlight()` 返回 `false`，发出的是 `update` 而不是 `select`；它不等同于直接给旧的 `selected_index` 赋值。
+- **限制原生翻译器查询。** `engine.translator(name, { namespace })` 提供 `query(input, segment?, limit?)`。它返回已经生成的快照，默认最多 1,000 项，所以应传入与脚本实际消费量相符的 `limit`。普通表项和脚本查询通常只返回少量候选；当同一编码有很多词条或查询位于循环中时，快照开销才明显。见 `doc/benchmark.zh-CN.md` 中的基准用例。
+- **明确保留学习行为。** JavaScript 直接生成的普通候选项不会被 Rime 学习。需要 Rime 学习组件自己生成的词，并支持原生删除和撤销时，使用 `userDictionary().candidate(spec)`；需要禁止某个已有候选项被学习时，从菜单中隐藏它，而不是尝试取消单个词条的学习。原生学习还要求方案中存在记忆组件，并且仍遵守 `private_mode`。
 - **让已生成的句子可重新编辑。** 上屏前把分段状态改回 `selected`。`reopenPreviousSegment()` 只重新打开末尾待处理分段，不是撤销确认。
 - **在分段内部截取部分上屏。** 使用 `composition.syllables` 和 `input.slice`；音节区间也是 JavaScript 字符串索引。
 
@@ -66,7 +72,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 
 - 静态方案数据：`dictionary()`、`reverse()`、`reverseFile()`，只读且所有用户共享。
 - 学习数据：`userDictionary()`。`learn()` 和 `forget()` 立即写入，不等于当前组合的原生学习事务；`userDictionary().candidate()` 输出的候选项在该事务中由 Rime 原生内存学习和删除。
-- 组件状态：`store()`，小型 JSON 值，全量保存在内存，每次修改重写文件。
+- 组件状态：`store()`，小型 JSON 值，全量保存在内存，每次修改重写文件。它不是用户词典，也不是通用的 `LevelDb` 替代品。
 
 不要把大型静态表放进 `store` 或用户词典。rime-frost 的辅助码表是典型例子：约 40,000 行数据用紧凑 typed-array 索引即可；用代码数组组成的 `Map` 会占用更多内存。具体数字和边界见 [设计说明](design.zh-CN.md)。
 
@@ -79,14 +85,16 @@ Lua 共享文本表        -> 方案静态数据，或紧凑的脚本索引
 Lua 组件内状态        -> create() 闭包；需要跨进程时用 store()
 ```
 
-## 音节边界
+## 把某项能力视为缺失之前
 
-把某项能力视为缺失前，先确认已有接口能否达到相同结果。常见变通方式如下：
+先确认已有接口能否达到相同结果。常见变通方式如下：
 
 | 表面需求 | 当前做法 |
 | --- | --- |
 | 删除或屏蔽词典条目 | 过滤器不输出即可隐藏；需要跨会话时由处理器把标记存入 `store`。真正删除仍是词典操作。 |
 | 判断候选项是否已学习 | 检查 `type`（`user_table`/`user_phrase`），除非词典改写了类型名。 |
+| 保存固定词、计数等小型按编码列表 | 用 `store(name)` 保存一条由多个组件共享的小型 JSON 记录；见 `sample/js/user_pin.js`。只为这种用途存在的 `LevelDb` 不会暴露。 |
+| 过滤器重排后移动选择 | 先 `refreshNonConfirmedComposition()`，再 `context.highlight(index)`。 |
 | 观察或覆盖组合模式 | 用 `engine.processor()` 包装 `ascii_composer`，需要时委托给它。 |
 | 根据输入条件选择候选或复制 `popping` | 用处理器代理包装 `selector`、`speller`；`schema.selectKeys` 可写。 |
 | 解析并注入依赖上下文的按键绑定 | 组合使用 `parseKey()`、`parseSequence()`、`engine.processKey()` 和 `context` 状态；内置 `key_binder` 只处理无条件按键绑定。 |

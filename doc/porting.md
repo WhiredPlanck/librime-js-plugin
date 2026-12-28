@@ -40,11 +40,16 @@ one representative sample per capability instead.
 | generator `return iter` to pass upstream through | `yield* iter` |
 | Lua leading `*`, role suffixes (`*T`, `*F`, `*P`) | remove; the component type is in the prescription |
 | Lua dotted `require` names | relative imports inside ES modules |
+| `*module*export` naming one file used in several roles | one module instance per component; branch on `kind` and `namespace` in `create()` (see `sample/js/user_pin.js`), or use named exports from `rime.js` |
+| writing `segment.selected_index` directly | `context.highlight(index)`; it clamps the index, fires `update` rather than `select`, and leaves the segment status unchanged |
 | npm dependency | vendor or bundle it; bare `node_modules` resolution is not available |
 
 If a port needs to preserve a candidate's learning identity, yield the upstream
 view unchanged or use `candidate.with(...)`; do not rebuild an equivalent
-object.
+object. One module can fill several roles or instances: `create({ kind,
+namespace })` receives both, so the sample checks `kind` and reads its settings
+under `namespace`. A schema can also register the same module more than once
+with `module@alias`.
 
 ## Capability map
 
@@ -90,7 +95,34 @@ object.
   to change presentation without losing that identity.
 - **Persist component data.** Use `store(name)` for small JSON state. Static
   tables belong in the schema as dictionaries or reverse files; learned words
-  belong in `userDictionary()`.
+  belong in `userDictionary()`. A Lua `LevelDb` used only for a component's own
+  records, such as per-code pin lists, maps to `store()`; it is not a way to
+  reach Rime's user-dictionary database. `sample/js/user_pin.js` stores pin
+  lists through one `store()` record shared by its processor, filter and
+  translator. Keep records small because each change rewrites the file.
+- **Read the selected candidate's identity.** `context.segment.selectedCandidate`
+  and `getCandidateAt(index)` return live candidate views with `genuine` and
+  `with()`. `context.getSelectedCandidate()` returns only a plain copy, so use
+  the view when a port needs learning identity or rewrites the original. In an
+  event callback, re-read the live view unless the hook must run before Rime
+  advances the composition; select hooks default to after Rime's handler, so
+  use `{ order: "before" }` for pre-select work.
+- **Move the menu selection after rewriting.** Call
+  `refreshNonConfirmedComposition()` and then `context.highlight(index)`.
+  `highlight()` returns `false` when the index is unchanged and fires `update`,
+  not `select`; it is not a direct assignment to the old `selected_index`.
+- **Limit native translator queries.** `engine.translator(name, { namespace })`
+  exposes `query(input, segment?, limit?)`. It returns a materialised snapshot
+  and defaults to 1,000 candidates, so pass a limit that matches what the script
+  consumes. Ordinary table and script queries usually return a small menu; the
+  snapshot cost matters when one code has many entries or the query runs in a
+  loop. See the benchmark cases in `doc/benchmark.md`.
+- **Keep learning deliberate.** Plain candidates created by JavaScript are not
+  learned by Rime. Use `userDictionary().candidate(spec)` when Rime should learn
+  a component's own word and support its native delete/undo; to disable learning
+  for an existing candidate, hide it from the menu instead of trying to cancel
+  one entry. Native learning also requires a schema memory translator, and
+  `private_mode` is still honoured.
 - **Keep a component re-editable.** Set a segment's status back to `selected`
   before Rime commits it. `reopenPreviousSegment()` only reopens the trailing
   pending segment and is not an undo-confirm operation.
@@ -108,7 +140,8 @@ Three data kinds have different owners:
   transaction; a candidate from `userDictionary().candidate()` is learned or
   deleted by Rime's native memory during that transaction.
 - Component state: `store()`. Small JSON values, kept in memory and rewritten
-  as one file on each change.
+  as one file on each change. It is not the user dictionary or a general
+  `LevelDb` replacement.
 
 Do not put a large static table in `store` or the user dictionary. The
 rime-frost auxiliary-code table is the reference case: about 40,000 rows fit
@@ -125,15 +158,16 @@ Lua shared file table   -> static data in the schema, or a compact script index
 Lua per-component state -> create() closure, or store() if it must persist
 ```
 
-## Syllable boundaries
+## Before treating a feature as missing
 
-Before treating a feature as missing, check whether an existing API covers the
-same outcome. Common workarounds are:
+Check whether an existing API covers the same outcome. Common workarounds are:
 
 | Apparent need | Available approach |
 | --- | --- |
 | Delete or suppress a dictionary entry | Filter by yielding nothing; persist marks in `store` when a processor must hide them across sessions. Real deletion stays a dictionary operation. |
 | Test whether a candidate is learned | Check its `type` (`user_table`/`user_phrase`) unless the dictionary renames types. |
+| Persist a small per-code list such as pins or counters | `store(name)` with one small JSON record shared by the components; see `sample/js/user_pin.js`. A LevelDb database used only for this is not exposed. |
+| Move the selection after a filter reorders the menu | `refreshNonConfirmedComposition()` then `context.highlight(index)`. |
 | Observe or override composition mode | Wrap `ascii_composer` with `engine.processor()` and delegate when needed. |
 | Condition the selector on input or copy `popping` | Processor proxies over `selector` and `speller`; `schema.selectKeys` is writable. |
 | Parse and inject keys for a context-dependent binding | `parseKey()`, `parseSequence()`, `engine.processKey()` and `context` state; stock `key_binder` only binds unconditional keys. |
