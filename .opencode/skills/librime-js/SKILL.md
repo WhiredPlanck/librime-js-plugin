@@ -90,8 +90,12 @@ const { text, comment } = candidate;       // reads fine
 yield candidate.with({ comment: "old" });  // same identity, one field changed
 ```
 
-- `with()` accepts `text`, `comment`, `type`, `preedit` and `quality`.
-- `start` and `end` cannot be changed; yield a new candidate instead.
+- `with()` accepts `text`, `comment`, `type`, `preedit`, `quality`, `start` and
+  `end`.
+- `start` and `end` override the view's range in `context.input`; they must be
+  valid character-boundary indices. The override keeps the original candidate
+  identity, and learning still uses `genuine` with its original range. Keep it
+  within the current segment when the candidate should be selected.
 - `{ ...candidate }` is `{}` and fails when yielded. Use `with()`.
 - `type` is the current kind that rime acts on. `source` is the kind the
   candidate was produced with; a copy has no `source`.
