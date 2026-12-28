@@ -7,6 +7,7 @@
 #include <rime/config.h>
 #include <rime/context.h>
 #include <rime/key_event.h>
+#include <rime/menu.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/service.h>
@@ -856,6 +857,87 @@ TEST_F(SampleTest, F4Processor) {
     EXPECT_FALSE(context->get_option("simplified"));
 
     EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("a")), kNoop);
+}
+
+TEST_F(SampleTest, UserPin) {
+    std::error_code error;
+    const std::filesystem::path store_file =
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+        "js-store" / "user_pin.json";
+    std::filesystem::remove(store_file, error);
+
+    Context* context = engine_->context();
+    JsTranslator translator(TicketFor("user_pin"), host_);
+    JsFilter filter(TicketFor("user_pin"), host_);
+    JsProcessor processor(TicketFor("user_pin"), host_);
+
+    EXPECT_EQ(Texts(translator.Query("nihao//hello", Segment(0, 12))),
+              (std::vector<std::string>{"hello"}));
+
+    // Committing while the input holds code//word pins the committed word.
+    context->Clear();
+    context->set_input("nihao//hello");
+    Segment commit_segment(0, 12);
+    commit_segment.status = Segment::kSelected;
+    commit_segment.menu = New<Menu>();
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("user_pin", 0, 12, "hello", "tip"));
+    commit_segment.menu->AddTranslation(source);
+    commit_segment.menu->Prepare(1);
+    ASSERT_TRUE(context->composition().AddSegment(commit_segment));
+    ASSERT_TRUE(context->Commit());
+    EXPECT_EQ(context->commit_history().latest_text(), "hello");
+    EXPECT_TRUE(std::filesystem::exists(store_file));
+
+    // The filter reads the same store and prepends the pinned word.
+    context->Clear();
+    context->set_input("nihao");
+    Segment segment(0, 5);
+    segment.status = Segment::kGuess;
+    segment.tags.insert("abc");
+    ASSERT_TRUE(filter.AppliesToSegment(&segment));
+    auto upstream = New<FifoTranslation>();
+    upstream->Append(New<SimpleCandidate>("table", 0, 5, "你好"));
+    CandidateList candidates;
+    an<Translation> pinned = filter.Apply(upstream, &candidates);
+    ASSERT_TRUE(pinned);
+    ASSERT_TRUE(pinned->Peek());
+    EXPECT_EQ(pinned->Peek()->text(), "hello");
+    EXPECT_EQ(pinned->Peek()->comment(), "📌");
+    EXPECT_EQ(pinned->Peek()->type(), "pinned");
+    ASSERT_TRUE(pinned->Next());
+    ASSERT_TRUE(pinned->Peek());
+    EXPECT_EQ(pinned->Peek()->text(), "你好");
+
+    // The processor toggles the selected candidate into the shared store.
+    context->Clear();
+    context->set_input("nihao");
+    Segment selectable(0, 5);
+    selectable.status = Segment::kGuess;
+    selectable.menu = New<Menu>();
+    auto menu_source = New<FifoTranslation>();
+    menu_source->Append(New<SimpleCandidate>("table", 0, 5, "你好"));
+    selectable.menu->AddTranslation(menu_source);
+    selectable.menu->Prepare(1);
+    ASSERT_TRUE(context->composition().AddSegment(selectable));
+    ASSERT_TRUE(context->HasMenu());
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Control+t")), kAccepted);
+
+    // The new pin is inserted at the front, before the earlier one.
+    context->Clear();
+    context->set_input("nihao");
+    ASSERT_TRUE(filter.AppliesToSegment(&segment));
+    auto after_toggle = New<FifoTranslation>();
+    after_toggle->Append(New<SimpleCandidate>("table", 0, 5, "你好"));
+    CandidateList candidates_after_toggle;
+    an<Translation> reordered =
+        filter.Apply(after_toggle, &candidates_after_toggle);
+    ASSERT_TRUE(reordered);
+    ASSERT_TRUE(reordered->Peek());
+    EXPECT_EQ(reordered->Peek()->text(), "你好");
+    ASSERT_TRUE(reordered->Next());
+    ASSERT_TRUE(reordered->Peek());
+    EXPECT_EQ(reordered->Peek()->text(), "hello");
 }
 
 TEST_F(SampleTest, SingleFileLayout) {

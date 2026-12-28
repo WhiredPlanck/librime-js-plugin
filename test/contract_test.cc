@@ -1674,6 +1674,50 @@ export function create({ engine }) {
               (std::vector<std::string>{"b/bi/0-1/null/null"}));
 }
 
+TEST_F(GearTest, HighlightMovesSelectionAndEmitsUpdate) {
+    WriteModule("highlight_probe", R"(
+export function create({ engine }) {
+    const context = engine.context;
+    const events = [];
+    context.on("update", () => events.push("update"));
+    context.on("select", () => events.push("select"));
+    return {
+        process() {
+            const segment = context.composition.back;
+            const before = segment.selectedIndex;
+            const first = context.highlight(1);
+            const same = context.highlight(1);
+            const clamped = context.highlight(99);
+            const same_clamped = context.highlight(99);
+            context.setProperty(
+                "result",
+                `${before}/${first}/${same}/${clamped}/${same_clamped}/` +
+                `${segment.selectedIndex}/${segment.status}/${events.join(",")}`);
+            return "noop";
+        },
+    };
+}
+)");
+    Context* context = engine_->context();
+    context->set_input("a");
+    Segment segment(0, 1);
+    segment.status = Segment::kGuess;
+    segment.menu = New<Menu>();
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("abc", 0, 1, "a"));
+    source->Append(New<SimpleCandidate>("abc", 0, 1, "b"));
+    source->Append(New<SimpleCandidate>("abc", 0, 1, "c"));
+    segment.menu->AddTranslation(source);
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+
+    JsProcessor processor(TicketFor("highlight_probe"), host_);
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("x")), kNoop);
+    EXPECT_EQ(context->get_property("result"),
+              "0/true/false/true/false/2/guess/update,update");
+    EXPECT_EQ(context->composition().back().selected_index, 2u);
+    EXPECT_EQ(context->composition().back().status, Segment::kGuess);
+}
+
 TEST_F(GearTest, StoreKeepsValuesAcrossComponents) {
     WriteModule("store_writer", R"(
 import { store } from "rime";

@@ -829,8 +829,9 @@ class Context {
         const count = segment[CANDIDATES].length;
         if (count === 0) return false;
         const at = Math.min(Math.max(0, Math.trunc(index)), count - 1);
+        if (segment.selectedIndex === at) return false;
         if (!segment[SELECT](at)) return false;
-        this.#fire("select");
+        this.#fire("update");
         return true;
     }
 

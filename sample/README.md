@@ -64,6 +64,7 @@ its table from `js/utils/lunar.js` and needs no separate `.db` file.
 | `js/partial_commit.js` | cutting the input at a syllable and keeping the rest |
 | `js/force_upper_aux.js` | locking auxiliary codes onto the input and remembering the first candidate via a subscription |
 | `js/numpad_select.js` | page-aware selection from the numeric keypad while the digit row keeps typing |
+| `js/user_pin.js` | one module in processor, filter and translator roles; persistent pins through `rime.store`, prompt updates and a commit hook |
 
 ### Recognise segments
 
@@ -138,6 +139,22 @@ the reverse table for `translator/dictionary`.
 Reads `keypad_select/page_size`, default `5`. Only the keypad is consumed; the
 digit row and the main keyboard are untouched.
 
+### `user_pin`
+
+Inspired by rime-moran's pin processor, filter and translator. Enable the
+module as all three roles so the feature works end to end: Ctrl+t toggles the
+selected candidate, Ctrl+minus and Ctrl+equal reorder pins, and typing
+`code//word` offers a pin tip and saves the committed word. Pins live in one
+`store("user_pin")` JSON record rather than a LevelDb database. Optional
+settings:
+
+- `user_pin/indicator`: candidate comment, default `"📌"`.
+- `user_pin/max`: pins kept per code, default `8`.
+- `user_pin/infix`: trigger between code and word, default `"//"`.
+- `user_pin/prompt`: prompt prefix, default `"〔加词〕"`.
+- `user_pin/toggle`, `user_pin/up`, `user_pin/down`: key names, defaulting to
+  `Control+t`, `Control+minus` and `Control+equal`.
+
 ### `aux_lookup_filter`
 
 Reads `aux_lookup_filter/file` and `frost_aux_filter/trigger_key`. The trigger
@@ -195,8 +212,10 @@ patch:
     - js_translator@unicode_translator
     - js_translator@calculator_translator
     - js_translator@english_case_translator
+    - js_translator@user_pin
     - script_translator
   engine/filters:
+    - js_filter@user_pin
     - uniquifier
     - js_filter@drop_short_filter
     - js_filter@long_word_filter
@@ -218,6 +237,7 @@ patch:
     - js_processor@partial_commit
     - js_processor@force_upper_aux
     - js_processor@numpad_select
+    - js_processor@user_pin
 ```
 
 `unicode_translator` and `calculator_translator` only act on a tagged segment,

@@ -784,6 +784,13 @@ These can be called from any component entry point:
 Some of these re-run filters and may start a new round, so they are kept apart
 from plain reads.
 
+`select(index)` selects the back segment's candidate and fires `select`.
+`highlight(index)` only moves the current selection: it clamps to the available
+candidates, returns `false` when the index is unchanged or there is no menu,
+and fires `update` (not `select`) without changing the segment status. Use
+`highlight()` after `refreshNonConfirmedComposition()` when a filter reorders
+candidates.
+
 ### Processor or after option/property callback only
 
 | Method | Result | Notes |

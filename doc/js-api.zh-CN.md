@@ -636,6 +636,8 @@ for (const segment of context.segments) {
 
 其中一些操作会重新运行过滤器并开始新一轮组合，因此与单纯读取分开列出。
 
+`select(index)` 选择末段的候选项并发出 `select`。`highlight(index)` 只移动当前选择：索引会裁剪到可用候选项范围，索引未变化或没有菜单时返回 `false`，并发出 `update` 而不是 `select`，也不改变分段状态。过滤器重排候选项后需要移动选择时，可在 `refreshNonConfirmedComposition()` 之后调用 `highlight()`。
+
 ### 仅处理器或选项/属性后回调可用
 
 以下方法只能从处理器或 `{ order: "after" }` 的选项/属性回调调用：

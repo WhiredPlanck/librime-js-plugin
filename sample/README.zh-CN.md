@@ -59,6 +59,7 @@
 | `js/partial_commit.js` | 在音节边界截断输入并保留其余部分 |
 | `js/force_upper_aux.js` | 把辅助码锁定到输入中，通过订阅记住首个候选项 |
 | `js/numpad_select.js` | 小键盘选词，区分翻页；数字键行继续正常输入 |
+| `js/user_pin.js` | 同一模块承担处理器、过滤器和翻译器角色；用 `rime.store` 保存固定词，更新提示并订阅上屏事件 |
 
 ### 识别分段
 
@@ -122,6 +123,16 @@
 
 读取 `keypad_select/page_size`，默认 `5`。只消费小键盘按键，不处理数字键行和主键盘。
 
+### `user_pin`
+
+灵感来自 rime-moran 的固定词处理器、过滤器和翻译器。需要把模块同时启用为这三种角色，功能才完整：Ctrl+t 切换当前候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序，输入 `code//word` 会给出提示并保存上屏的词。固定词保存在一条 `store("user_pin")` JSON 记录中，不依赖 LevelDb 数据库。可选配置：
+
+- `user_pin/indicator`：候选项注释，默认 `"📌"`。
+- `user_pin/max`：每个编码保留的固定词数量，默认 `8`。
+- `user_pin/infix`：编码和词之间的触发符，默认 `"//"`。
+- `user_pin/prompt`：提示前缀，默认 `"〔加词〕"`。
+- `user_pin/toggle`、`user_pin/up`、`user_pin/down`：按键名，默认分别为 `Control+t`、`Control+minus`、`Control+equal`。
+
 ### `aux_lookup_filter`
 
 读取 `aux_lookup_filter/file` 和 `frost_aux_filter/trigger_key`。触发键默认是反引号 `` ` ``。
@@ -167,8 +178,10 @@ patch:
     - js_translator@unicode_translator
     - js_translator@calculator_translator
     - js_translator@english_case_translator
+    - js_translator@user_pin
     - script_translator
   engine/filters:
+    - js_filter@user_pin
     - uniquifier
     - js_filter@drop_short_filter
     - js_filter@long_word_filter
@@ -190,6 +203,7 @@ patch:
     - js_processor@partial_commit
     - js_processor@force_upper_aux
     - js_processor@numpad_select
+    - js_processor@user_pin
 ```
 
 `unicode_translator` 和 `calculator_translator` 只处理带相应标签的分段，所以还要在同一个补丁中设置 recognizer：

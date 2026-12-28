@@ -194,6 +194,38 @@ test("context actions emit events and keep commit history", () => {
     assert.deepEqual(updates, ["nih", ""]);
 });
 
+test("highlight moves the selection and emits update, not select", () => {
+    const host = createHost();
+    const context = host.context;
+    const events = [];
+    context.on("update", () => events.push("update"));
+    context.on("select", () => events.push("select"));
+    host.compose({
+        input: "a",
+        segments: [{
+            start: 0,
+            end: 1,
+            status: "guess",
+            candidates: [{ text: "甲" }, { text: "乙" }],
+        }],
+    });
+    const segment = context.segments[0];
+
+    assert.equal(context.highlight(1), true);
+    assert.equal(segment.selectedIndex, 1);
+    assert.equal(segment.status, "guess");
+    assert.deepEqual(events, ["update"]);
+
+    // The same index, or an index past the end that clamps to it, is unchanged.
+    assert.equal(context.highlight(1), false);
+    assert.equal(context.highlight(99), false);
+    assert.deepEqual(events, ["update"]);
+
+    assert.equal(context.highlight(0), true);
+    assert.equal(segment.selectedIndex, 0);
+    assert.deepEqual(events, ["update", "update"]);
+});
+
 test("context subscriptions accept a phase order", () => {
     const host = createHost();
     const context = host.context;

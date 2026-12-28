@@ -11,6 +11,7 @@ import * as dateTranslator from "../../sample/js/date_translator.js";
 import * as forceUpperAux from "../../sample/js/force_upper_aux.js";
 import * as numpadSelect from "../../sample/js/numpad_select.js";
 import * as partialCommit from "../../sample/js/partial_commit.js";
+import * as userPin from "../../sample/js/user_pin.js";
 
 test("date_translator answers its own input", () => {
     const host = createHost();
@@ -202,6 +203,122 @@ test("force_upper_aux starts the shorter lock from the earlier word", () => {
     assert.equal(host.context.input, "niNUhcHA");
     assert.equal(processor.process("Tab"), "accepted");
     assert.equal(host.context.input, "niNIhc");
+});
+
+test("user_pin learns a pin from code//word and shows it first", () => {
+    const pins = store("user_pin");
+    pins.clear();
+    const host = createHost();
+    const translator = host.translator(userPin, { name: "user_pin" });
+
+    host.compose({
+        input: "nihao//hello",
+        segments: [{ start: 0, end: 12, candidates: [{ text: "hello" }] }],
+    });
+    const tip = translator.query("nihao//hello");
+    assert.equal(tip.length, 1);
+    assert.equal(tip[0].text, "hello");
+    assert.equal(tip[0].comment, "➕📌");
+    assert.equal(tip[0].type, "pin_tip");
+
+    host.update();
+    assert.equal(host.context.segment.prompt, "〔加词〕 | nihao");
+    assert.equal(host.context.commit(), true);
+    assert.deepEqual(host.committed, ["hello"]);
+    assert.deepEqual(pins.get("pins"), { nihao: ["hello"] });
+
+    const filter = host.filter(userPin, { name: "user_pin" });
+    host.compose({
+        input: "nihao",
+        segments: [{ start: 0, end: 5, candidates: [{ text: "你好" }] }],
+    });
+    const filtered = filter.apply([{ text: "你好" }, { text: "拟好" }]);
+    assert.deepEqual(filtered.map((candidate) => candidate.text),
+                     ["hello", "你好", "拟好"]);
+    assert.equal(filtered[0].comment, "📌");
+    assert.equal(filtered[0].type, "pinned");
+    assert.equal(filtered[0].preedit, "nihao");
+});
+
+test("user_pin toggles and reorders pins across modules", () => {
+    const pins = store("user_pin");
+    pins.clear();
+    const host = createHost();
+    const processor = host.processor(userPin, { name: "user_pin" });
+    const filter = host.filter(userPin, { name: "user_pin" });
+    host.compose({
+        input: "nihao",
+        segments: [{
+            start: 0,
+            end: 5,
+            candidates: [{ text: "你好" }, { text: "拟好" }, { text: "泥好" }],
+        }],
+    });
+
+    assert.equal(processor.process("Control+t"), "accepted");
+    assert.deepEqual(pins.get("pins"), { nihao: ["你好"] });
+
+    host.context.highlight(1);
+    assert.equal(processor.process("Control+t"), "accepted");
+    assert.deepEqual(pins.get("pins"), { nihao: ["拟好", "你好"] });
+
+    const ordered = filter.apply([{ text: "你好" }, { text: "拟好" }, { text: "泥好" }]);
+    assert.deepEqual(ordered.map((candidate) => candidate.text),
+                     ["拟好", "你好", "你好", "拟好", "泥好"]);
+
+    assert.equal(processor.process("Control+equal"), "accepted");
+    assert.deepEqual(pins.get("pins"), { nihao: ["你好", "拟好"] });
+
+    host.context.highlight(2);
+    assert.equal(processor.process("Control+minus"), "noop");
+    assert.deepEqual(pins.get("pins"), { nihao: ["你好", "拟好"] });
+
+    host.context.highlight(1);
+    assert.equal(processor.process("Control+t"), "accepted");
+    assert.deepEqual(pins.get("pins"), { nihao: ["你好"] });
+});
+
+test("user_pin updates and clears the add-word prompt", () => {
+    const host = createHost({
+        config: {
+            user_pin: {
+                prompt: "pin",
+                infix: "::",
+                indicator: "★",
+                max: 1,
+            },
+        },
+    });
+    const translator = host.translator(userPin, { name: "user_pin" });
+    host.compose({
+        input: "nihao::",
+        segments: [{ start: 0, end: 7, candidates: [] }],
+    });
+    host.update();
+    assert.equal(host.context.segment.prompt, "pin | nihao");
+
+    host.compose({
+        input: "nihao",
+        segments: [{ start: 0, end: 5, candidates: [] }],
+    });
+    host.update();
+    assert.equal(host.context.segment.prompt, "");
+
+    host.compose({
+        input: "nihao::world",
+        segments: [{ start: 0, end: 12, candidates: [{ text: "world" }, { text: "hello" }] }],
+    });
+    host.context.select(0);
+    assert.equal(host.context.segment.prompt, "pin | nihao");
+    assert.equal(host.context.commit(), true);
+    assert.deepEqual(store("user_pin").get("pins"), { nihao: ["world"] });
+
+    host.compose({
+        input: "nihao::again",
+        segments: [{ start: 0, end: 12, candidates: [{ text: "again" }] }],
+    });
+    assert.equal(host.context.commit(), true);
+    assert.deepEqual(store("user_pin").get("pins"), { nihao: ["again"] });
 });
 
 test("numpad_select maps the keypad onto the current page", () => {
