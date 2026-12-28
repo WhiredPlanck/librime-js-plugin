@@ -317,8 +317,19 @@ yield candidate.with({ comment: "old" });
 - `type`
 - `preedit`
 - `quality`
+- `start`
+- `end`
 
-不能覆盖 `start`、`end`。这两个字段记录候选项在原分段中的位置，修改它们会使候选项脱离原来的学习范围，宿主会直接报错。
+`start`、`end` 是 `context.input` 中的 JavaScript 字符串索引。它们用于调整 Rime 排序候选项、关闭分段和安排上屏所用的范围，可以移动、扩展或缩小。值必须是整数，并满足 `0 <= start <= end <= context.input.length`，否则抛错。修改范围只改变外层视图：Rime 仍然从原始候选项学习和删除，因此学习保留原来的编码和身份。`genuine.start`、`genuine.end` 仍是原范围。视图的 `syllables` 会裁剪到新范围，`genuine.syllables` 保留 Rime 计算的边界。修改范围不会自动改动 `text`、`preedit` 或其他字段。
+
+```js
+const shown = candidate.with({
+  end: candidate.end + 1,    // 覆盖整个分段，包括辅助码
+  preedit: context.input,
+});
+```
+
+用普通对象自带 `start`、`end` 输出时，仍会创建没有原身份的新候选项。
 
 `type` 是当前类型，Rime 用它决定自动选择、标点、补全等行为。`source` 是产生候选项时的原始类型，只读：
 
@@ -358,7 +369,7 @@ yield {
 | `source` | string | 仅视图；产生时的类型 |
 | `genuine` | candidate view | 仅视图；包装下的原始候选项 |
 
-`syllables` 是副本。每项都是 `context.input` 中的半开区间，与 `start`、`end` 使用同一坐标系。不是 Rime 短语的候选项有一个覆盖自身范围的区间；`null` 表示 Rime 没有对应 syllabifier，边界未知，不是“没有音节”。
+`syllables` 是副本。每项都是 `context.input` 中的半开区间，与 `start`、`end` 使用同一坐标系。不是 Rime 短语的候选项有一个覆盖自身范围的区间；`null` 表示 Rime 没有对应 syllabifier，边界未知，不是“没有音节”。`with()` 修改范围后，短语候选项的音节区间保留原内部边界并裁剪到新范围；非短语候选项得到一个覆盖新范围的区间。`genuine.syllables` 保持 Rime 原来的计算结果。
 
 ### 视图有效期
 

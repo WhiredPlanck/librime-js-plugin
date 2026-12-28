@@ -166,6 +166,51 @@ TEST_F(GearTest, NativeTranslatorRangesUseCompositionInput) {
               (std::vector<std::string>{"ni:你@1:3", "n:你@1:2"}));
 }
 
+TEST_F(GearTest, NativeTranslatorCandidateRangeCanBeRewritten) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"ni"};
+    WritePrism(deployer.staging_dir, "native_range", syllabary);
+    WriteTable(deployer.staging_dir, "native_range", syllabary, "ni", "你");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("native_range/dictionary", "native_range"));
+    ASSERT_TRUE(config->SetString("native_range/prism", "native_range"));
+    ASSERT_TRUE(config->SetBool("native_range/enable_completion", true));
+
+    WriteModule("native_range_rewrite", R"(
+        export function create({ engine }) {
+            const table = engine.translator("table_translator",
+                                            { namespace: "native_range" });
+            return {
+                *translate(input, segment) {
+                    for (const candidate of table.query("n", segment)) {
+                        yield candidate.with({ end: 3, preedit: input });
+                    }
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->Clear();
+    context->set_input("\xe4\xbd\xa0ni");
+    Segment segment(3, 5);
+    segment.tags.insert("abc");
+
+    JsTranslator translator(TicketFor("native_range_rewrite"), host_);
+    an<Translation> translation = translator.Query("ni", segment);
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    const an<Candidate> candidate = translation->Peek();
+    EXPECT_EQ(candidate->text(), "你");
+    EXPECT_EQ(candidate->preedit(), "ni");
+    EXPECT_EQ(candidate->start(), 3u);
+    EXPECT_EQ(candidate->end(), 5u);
+    const an<Candidate> genuine = Candidate::GetGenuineCandidate(candidate);
+    EXPECT_TRUE(As<Phrase>(genuine));
+    EXPECT_EQ(genuine->start(), 3u);
+    EXPECT_EQ(genuine->end(), 4u);
+}
+
 TEST_F(GearTest, FilterWithoutAResultLeavesTheUpstreamAlone) {
     WriteModule("undefined_filter", R"(
         export function create() {
@@ -549,7 +594,7 @@ TEST_F(GearTest, WithRefusesFieldsItCannotOwn) {
                     const [candidate] = [...translation];
                     let message = "";
                     try {
-                        candidate.with({ start: 9 });
+                        candidate.with({ source: "x" });
                     } catch (error) {
                         message = error.message;
                     }
@@ -565,6 +610,195 @@ TEST_F(GearTest, WithRefusesFieldsItCannotOwn) {
     JsFilter filter(TicketFor("rejecting_filter"), host_);
     EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
               (std::vector<std::string>{"rejected", "a"}));
+}
+
+TEST_F(GearTest, WithRewritesRangeAndKeepsGenuinePhrase) {
+    WriteModule("range_shadow_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield candidate.with({ end: 4 });
+                    }
+                },
+            };
+        })");
+
+    auto phrase = PhraseWithVertices("你好吗", 0, 3, {0, 2, 3});
+    auto source = New<FifoTranslation>();
+    source->Append(phrase);
+    Context* context = engine_->context();
+    context->set_input("abcd");
+    context->composition().clear();
+    context->composition().AddSegment(Segment(0, 3));
+
+    JsFilter filter(TicketFor("range_shadow_filter"), host_);
+    ASSERT_TRUE(filter.AppliesToSegment(&context->composition().back()));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(std::move(source), &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    const an<Candidate> rewritten = result->Peek();
+    EXPECT_EQ(rewritten->text(), "你好吗");
+    EXPECT_EQ(rewritten->start(), 0u);
+    EXPECT_EQ(rewritten->end(), 4u);
+    EXPECT_EQ(rewritten->type(), "phrase");
+    const an<Candidate> genuine = Candidate::GetGenuineCandidate(rewritten);
+    EXPECT_EQ(genuine.get(), static_cast<Candidate*>(phrase.get()));
+    EXPECT_EQ(genuine->start(), 0u);
+    EXPECT_EQ(genuine->end(), 3u);
+}
+
+TEST_F(GearTest, WithRangeReportsOuterAndGenuineSyllables) {
+    WriteModule("range_syllable_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        const rewritten = candidate.with({ end: 4 });
+                        yield {
+                            text: JSON.stringify({
+                                outer: rewritten.syllables,
+                                genuine: rewritten.genuine.syllables,
+                                start: rewritten.start,
+                                end: rewritten.end,
+                                jsonEnd: rewritten.toJSON().end,
+                            }),
+                        };
+                    }
+                },
+            };
+        })");
+
+    auto phrase = PhraseWithVertices("你好吗", 0, 3, {0, 2, 3});
+    auto source = New<FifoTranslation>();
+    source->Append(phrase);
+    Context* context = engine_->context();
+    context->set_input("abcd");
+    context->composition().clear();
+    context->composition().AddSegment(Segment(0, 3));
+
+    JsFilter filter(TicketFor("range_syllable_filter"), host_);
+    ASSERT_TRUE(filter.AppliesToSegment(&context->composition().back()));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(std::move(source), &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(
+        result->Peek()->text(),
+        R"({"outer":[{"start":0,"end":2},{"start":2,"end":3},{"start":3,"end":4}],"genuine":[{"start":0,"end":2},{"start":2,"end":3}],"start":0,"end":4,"jsonEnd":4})");
+}
+
+TEST_F(GearTest, WithRangeSupportsPartialAndChainedOverrides) {
+    WriteModule("range_chain_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        const first = candidate.with({ start: 1 });
+                        const second = first.with({ end: 4 });
+                        yield {
+                            text: `${second.start}-${second.end}/` +
+                                `${second.genuine.end}/` +
+                                `${JSON.stringify(second.genuine.syllables)}/` +
+                                `${JSON.stringify(second.syllables)}`,
+                        };
+                    }
+                },
+            };
+        })");
+
+    auto source = ThreeCandidates();
+    Context* context = engine_->context();
+    context->set_input("abcd");
+    context->composition().clear();
+    context->composition().AddSegment(Segment(0, 4));
+
+    JsFilter filter(TicketFor("range_chain_filter"), host_);
+    ASSERT_TRUE(filter.AppliesToSegment(&context->composition().back()));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(std::move(source), &candidates);
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(result->Peek());
+    EXPECT_EQ(result->Peek()->text(),
+              R"(1-4/3/[{"start":0,"end":3}]/[{"start":1,"end":4}])");
+}
+
+TEST_F(GearTest, WithRangeRejectsInvalidIndices) {
+    WriteModule("range_validation_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    const [candidate] = [...translation];
+                    const attempts = [
+                        ["non-number", () => candidate.with({ start: "1" })],
+                        ["negative", () => candidate.with({ start: -1 })],
+                        ["fractional", () => candidate.with({ end: 1.5 })],
+                        ["past input", () => candidate.with({ end: 4 })],
+                        ["inverted", () => candidate.with({ start: 2, end: 1 })],
+                    ];
+                    const results = attempts.map(([name, attempt]) => {
+                        try {
+                            attempt();
+                            return `${name}:accepted`;
+                        } catch (error) {
+                            return `${name}:${error.message}`;
+                        }
+                    });
+                    yield { text: results.join("|") };
+                },
+            };
+        })");
+
+    JsFilter filter(TicketFor("range_validation_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
+              (std::vector<std::string>{
+                  "non-number:start must be a number|"
+                  "negative:start must be an integer within the input|"
+                  "fractional:end must be an integer within the input|"
+                  "past input:end must be an integer within the input|"
+                  "inverted:candidate end must not come before its start"}));
+}
+
+TEST_F(GearTest, WithRangeExtendsSelectionToSegmentEnd) {
+    WriteModule("extend_to_segment_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield candidate.with({ end: 4 });
+                    }
+                },
+            };
+        })");
+
+    auto phrase = PhraseWithVertices("你好吗", 0, 3, {0, 2, 3});
+    auto source = New<FifoTranslation>();
+    source->Append(phrase);
+    Context* context = engine_->context();
+    context->set_input("abcd");
+    context->composition().clear();
+    context->composition().AddSegment(Segment(0, 4));
+
+    JsFilter filter(TicketFor("extend_to_segment_filter"), host_);
+    ASSERT_TRUE(filter.AppliesToSegment(&context->composition().back()));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(std::move(source), &candidates);
+    ASSERT_TRUE(result);
+    Segment& segment = context->composition().back();
+    segment.menu = New<Menu>();
+    segment.menu->AddTranslation(result);
+    ASSERT_TRUE(context->Select(0));
+
+    const Segment& confirmed = context->composition().front();
+    EXPECT_EQ(confirmed.status, Segment::kConfirmed);
+    EXPECT_EQ(confirmed.start, 0u);
+    EXPECT_EQ(confirmed.end, 4u);
+    ASSERT_TRUE(confirmed.GetSelectedCandidate());
+    EXPECT_EQ(
+        Candidate::GetGenuineCandidate(confirmed.GetSelectedCandidate()).get(),
+        static_cast<Candidate*>(phrase.get()));
+    EXPECT_EQ(context->GetCommitText(), "你好吗");
 }
 
 TEST_F(GearTest, WithCanRelabelAndKeepsWhereItCameFrom) {

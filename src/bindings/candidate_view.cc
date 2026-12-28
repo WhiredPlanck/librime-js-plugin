@@ -1,7 +1,10 @@
 #include "bindings/candidate_view.h"
 
+#include <cmath>
 #include <cstring>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include <rime/candidate.h>
 
@@ -27,16 +30,30 @@ struct View {
 // script may rewrite the preedit without changing what the candidate is. The
 // type comes from the caller, because a filter may relabel a candidate the way
 // rime's own simplifier does; the type it came from stays readable as `source`.
+// start and end place the shadow in the composition, while the item remains the
+// genuine candidate used for learning and deletion.
+struct DerivedFields {
+    std::string type;
+    std::string text;
+    std::string comment;
+    std::string preedit;
+    double quality = 0.0;
+    size_t start = 0;
+    size_t end = 0;
+};
+
 class DerivedCandidate : public ShadowCandidate {
 public:
-    DerivedCandidate(const an<Candidate>& item,
-                     const std::string& type,
-                     const std::string& text,
-                     const std::string& comment,
-                     const std::string& preedit,
-                     double quality)
-        : ShadowCandidate(item, type, text, comment, false), preedit_(preedit) {
-        set_quality(quality);
+    DerivedCandidate(const an<Candidate>& item, DerivedFields fields)
+        : ShadowCandidate(item,
+                          fields.type,
+                          fields.text,
+                          fields.comment,
+                          false),
+          preedit_(std::move(fields.preedit)) {
+        set_quality(fields.quality);
+        set_start(fields.start);
+        set_end(fields.end);
     }
 
     std::string preedit() const override { return preedit_; }
@@ -213,6 +230,85 @@ void ReadOverride(JSContext* ctx,
     *value = ToString(ctx, property.get());
 }
 
+struct Range {
+    size_t start = 0;
+    size_t end = 0;
+};
+
+bool IsOverridableField(const char* name) {
+    return std::strcmp(name, "text") == 0 ||
+           std::strcmp(name, "comment") == 0 ||
+           std::strcmp(name, "type") == 0 ||
+           std::strcmp(name, "preedit") == 0 ||
+           std::strcmp(name, "quality") == 0 ||
+           std::strcmp(name, "start") == 0 || std::strcmp(name, "end") == 0;
+}
+
+std::optional<size_t> ReadIndexOverride(JSContext* ctx,
+                                        JSValueConst object,
+                                        const char* name,
+                                        size_t input_length) {
+    Value property = GetProperty(ctx, object, name);
+    if (JS_IsUndefined(property.get())) {
+        return std::nullopt;
+    }
+    if (!JS_IsNumber(property.get())) {
+        throw Exception(std::string(name) + " must be a number", "");
+    }
+    const double number = ToDouble(ctx, property.get());
+    if (!std::isfinite(number) || std::floor(number) != number || number < 0 ||
+        number > static_cast<double>(input_length)) {
+        throw Exception(
+            std::string(name) + " must be an integer within the input", "");
+    }
+    return static_cast<size_t>(number);
+}
+
+Range ReadRange(JSContext* ctx,
+                JSValueConst object,
+                const an<Candidate>& candidate,
+                const std::string& input) {
+    const size_t input_length = JsLength(input);
+    const std::optional<size_t> start_override =
+        ReadIndexOverride(ctx, object, "start", input_length);
+    const std::optional<size_t> end_override =
+        ReadIndexOverride(ctx, object, "end", input_length);
+    if (!start_override && !end_override) {
+        return {candidate->start(), candidate->end()};
+    }
+    const size_t js_start =
+        start_override.value_or(Utf8ToJsIndex(input, candidate->start()));
+    const size_t js_end =
+        end_override.value_or(Utf8ToJsIndex(input, candidate->end()));
+    if (js_end < js_start) {
+        throw Exception("candidate end must not come before its start", "");
+    }
+    return {
+        start_override ? JsToUtf8Index(input, js_start) : candidate->start(),
+        end_override ? JsToUtf8Index(input, js_end) : candidate->end()};
+}
+
+DerivedFields ReadDerivedFields(JSContext* ctx,
+                                JSValueConst object,
+                                const an<Candidate>& candidate,
+                                const std::string& input) {
+    DerivedFields fields;
+    fields.type = candidate->type();
+    fields.text = candidate->text();
+    fields.comment = candidate->comment();
+    fields.preedit = candidate->preedit();
+    fields.quality = candidate->quality();
+    ReadOverride(ctx, object, "text", &fields.text);
+    ReadOverride(ctx, object, "comment", &fields.comment);
+    ReadOverride(ctx, object, "type", &fields.type);
+    ReadOverride(ctx, object, "preedit", &fields.preedit);
+    ReadQualityOverride(ctx, object, &fields.quality);
+    const Range range = ReadRange(ctx, object, candidate, input);
+    fields.start = range.start;
+    fields.end = range.end;
+    return fields;
+}
+
 JSValue With(JSContext* ctx,
              JSValueConst this_value,
              int argc,
@@ -238,11 +334,7 @@ JSValue With(JSContext* ctx,
                 JS_FreePropertyEnum(ctx, names, count);
                 return JS_EXCEPTION;
             }
-            if (std::strcmp(name, "text") != 0 &&
-                std::strcmp(name, "comment") != 0 &&
-                std::strcmp(name, "type") != 0 &&
-                std::strcmp(name, "preedit") != 0 &&
-                std::strcmp(name, "quality") != 0) {
+            if (!IsOverridableField(name)) {
                 rejected = name;
             }
             JS_FreeCString(ctx, name);
@@ -251,24 +343,15 @@ JSValue With(JSContext* ctx,
         if (!rejected.empty()) {
             return JS_ThrowTypeError(ctx,
                                      "candidate.with() cannot change '%s'; "
-                                     "only text, comment, type, "
-                                     "preedit and quality are overridable",
+                                     "only text, comment, type, preedit, "
+                                     "quality, start and end are overridable",
                                      rejected.c_str());
         }
 
-        std::string text = view->candidate->text();
-        std::string comment = view->candidate->comment();
-        std::string type = view->candidate->type();
-        std::string preedit = view->candidate->preedit();
-        double quality = view->candidate->quality();
-        ReadOverride(ctx, overrides, "text", &text);
-        ReadOverride(ctx, overrides, "comment", &comment);
-        ReadOverride(ctx, overrides, "type", &type);
-        ReadOverride(ctx, overrides, "preedit", &preedit);
-        ReadQualityOverride(ctx, overrides, &quality);
-
-        auto derived = New<DerivedCandidate>(view->candidate, type, text,
-                                             comment, preedit, quality);
+        DerivedFields fields =
+            ReadDerivedFields(ctx, overrides, view->candidate, view->input);
+        auto derived =
+            New<DerivedCandidate>(view->candidate, std::move(fields));
         return CandidateToView(ctx, Bindings(ctx).candidate_view, derived,
                                view->lease, view->input)
             .release();

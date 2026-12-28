@@ -52,7 +52,7 @@ object.
 | --- | --- |
 | Read input, caret, preedit, selected candidate or commit text | `context` reads, `getPreedit()`, `getCandidatePreview()`, `commitHistory` |
 | Walk segments or inspect the composition | `context.segment`, `context.segments`, `context.composition` |
-| Rewrite candidate text, comment or preedit | `candidate.with({ text, comment, preedit })` |
+| Rewrite candidate text, comment, preedit or range | `candidate.with({ text, comment, preedit, start, end })` |
 | Reorder or hide candidates with lookahead | filter iterable |
 | Read schema config, including nested paths | `config.get(path)` and typed getters |
 | Keep per-component or per-engine state | `create()` closure, `engine.shared` |
@@ -66,9 +66,9 @@ object.
 
 ## Common porting patterns
 
-- **Rewrite only what is displayed.** Use `candidate.with({ text, comment,
-  preedit })`. A filter that changes text can keep the dictionary candidate
-  intact.
+- **Rewrite only presentation.** Use `candidate.with({ text, comment, preedit,
+  start, end })`. A filter that changes text or extends a candidate's range can
+  keep the dictionary candidate intact; learning still uses `genuine`.
 - **Reorder or suppress.** Read the upstream iterable lazily, keep only as much
   lookahead as needed, and yield in the desired order. Yielding nothing drops
   a candidate. Per-component state belongs in the `create()` closure.

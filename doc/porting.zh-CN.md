@@ -35,7 +35,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 | --- | --- |
 | 读取输入、光标、preedit、已选候选项或已上屏文本 | `context` 的读取接口、`getPreedit()`、`getCandidatePreview()`、`commitHistory` |
 | 遍历分段或查看组合状态 | `context.segment`、`context.segments`、`context.composition` |
-| 改写候选项文本、注释或 preedit | `candidate.with({ text, comment, preedit })` |
+| 改写候选项文本、注释、preedit 或范围 | `candidate.with({ text, comment, preedit, start, end })` |
 | 预读并重排或隐藏候选项 | 过滤器接收的可迭代对象 |
 | 读取方案配置，包括嵌套路径 | `config.get(path)` 和类型化读取方法 |
 | 保存组件内或同引擎共享状态 | `create()` 闭包、`engine.shared` |
@@ -49,7 +49,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 
 ## 常见移植方式
 
-- **只改显示内容。** 使用 `candidate.with({ text, comment, preedit })`。过滤器改写文本时仍保留原词典候选项身份。
+- **只改呈现行为。** 使用 `candidate.with({ text, comment, preedit, start, end })`。过滤器改写文本或扩展候选项范围时仍保留原词典候选项身份，学习仍使用 `genuine`。
 - **重排或隐藏。** 惰性读取上游，只保留需要的预读窗口，再按目标顺序输出。不输出任何候选项即可隐藏。组件私有状态放在 `create()` 闭包。
 - **包装内置引擎组件。** 使用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`。返回的是直接调用的句柄，不会自动注册进组件链。
 - **处理按键和编辑组合。** 处理器可以使用输入编辑方法和 `setInput()`、`setCaretPos()` 等仅处理器可用操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。

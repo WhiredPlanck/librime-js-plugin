@@ -39,6 +39,63 @@ test("a candidate is a view with no own fields", () => {
     assert.throws(() => new Candidate(), TypeError);
 });
 
+test("a candidate can rewrite its range while keeping its genuine candidate", () => {
+    const host = createHost();
+    host.compose({
+        input: "abcd",
+        segments: [{
+            start: 0,
+            end: 3,
+            candidates: [{
+                text: "你好吗",
+                syllables: [{ start: 0, end: 2 }, { start: 2, end: 3 }],
+            }],
+        }],
+    });
+    const candidate = host.context.segments[0].selectedCandidate;
+    const rewritten = candidate.with({ end: 4 });
+    assert.equal(rewritten.start, 0);
+    assert.equal(rewritten.end, 4);
+    assert.equal(rewritten.toJSON().end, 4);
+    assert.deepEqual(rewritten.syllables, [
+        { start: 0, end: 2 },
+        { start: 2, end: 3 },
+        { start: 3, end: 4 },
+    ]);
+    assert.equal(rewritten.genuine, candidate);
+    assert.equal(candidate.end, 3);
+    assert.deepEqual(candidate.syllables, [{ start: 0, end: 2 }, { start: 2, end: 3 }]);
+
+    const partial = candidate.with({ start: 1 });
+    assert.equal(partial.start, 1);
+    assert.equal(partial.end, 3);
+    assert.deepEqual(partial.syllables, [{ start: 1, end: 2 }, { start: 2, end: 3 }]);
+
+    const simple = host.addSegment({
+        start: 0,
+        end: 3,
+        candidates: [{ text: "abc" }],
+    }).selectedCandidate;
+    assert.deepEqual(simple.syllables, [{ start: 0, end: 3 }]);
+    assert.deepEqual(simple.with({ start: 1, end: 4 }).syllables, [{ start: 1, end: 4 }]);
+    assert.equal(simple.with({ end: 4 }).genuine, simple);
+});
+
+test("candidate with() validates range overrides", () => {
+    const host = createHost();
+    host.compose({
+        input: "abcd",
+        segments: [{ start: 0, end: 3, candidates: [{ text: "abc" }] }],
+    });
+    const candidate = host.context.segments[0].selectedCandidate;
+    assert.throws(() => candidate.with({ end: 5 }), /end must be an integer within the input/);
+    assert.throws(() => candidate.with({ start: -1 }), /start must be an integer within the input/);
+    assert.throws(() => candidate.with({ end: 1.5 }), /end must be an integer within the input/);
+    assert.throws(() => candidate.with({ start: "1" }), /start must be a number/);
+    assert.throws(() => candidate.with({ start: 2, end: 1 }), /end must not come before its start/);
+    assert.throws(() => candidate.with({ source: "x" }), /cannot change 'source'/);
+});
+
 test("a candidate has one span unless the test gives it syllables", () => {
     const host = createHost();
     const plain = host.addSegment({ start: 1, end: 4, candidates: [{ text: "abc" }] }).selectedCandidate;

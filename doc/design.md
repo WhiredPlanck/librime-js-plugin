@@ -87,8 +87,11 @@ and silently stops learning.
 
 API v2 therefore returns a **view** over Rime's candidate. `with({...})` creates
 a new view with the same identity and overrides `text`, `comment`, `type`,
-`preedit` or `quality`. `start` and `end` are the candidate's origin range and
-cannot be changed by filtering; changing them is retranslation.
+`preedit`, `quality`, `start` or `end`. A range override changes where Rime
+places the outer shadow when sorting, closing segments and committing, while
+the genuine candidate underneath keeps its original range and remains what Rime
+learns and deletes. This covers components that query a shorter input but need
+a candidate to span the whole segment, including an auxiliary code.
 
 `type` is a behaviour label that can be changed; `source` keeps the original
 type. `genuine` returns the candidate under any filter shadow. A plain object

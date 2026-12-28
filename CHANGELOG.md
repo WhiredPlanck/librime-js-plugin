@@ -8,6 +8,9 @@ for the previous contract breaks.
 
 ### Added
 
+- `candidate.with({ start, end })` rewrites a candidate view's range in
+  `context.input` indices without losing the genuine candidate used for
+  learning and deletion. The view's syllables follow the overridden range.
 - `context.on(name, callback, { order })` accepts `"before"` or `"after"`
   (default) to run a subscription before or after Rime's own event handling.
   A `select` callback in the `"after"` phase may call `setInput()` to rewrite

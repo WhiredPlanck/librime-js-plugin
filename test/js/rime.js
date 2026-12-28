@@ -92,6 +92,46 @@ function checkSpan(span) {
     return span;
 }
 
+const CANDIDATE_OVERRIDES = new Set(["text", "comment", "preedit", "quality", "type", "start", "end"]);
+
+function readCandidateIndex(name, value, current, inputLength) {
+    if (value === undefined) return current;
+    if (typeof value !== "number") throw new TypeError(`${name} must be a number`);
+    if (!Number.isInteger(value) || value < 0 || value > inputLength) {
+        throw new TypeError(`${name} must be an integer within the input`);
+    }
+    return value;
+}
+
+function clipSyllables(spans, start, end) {
+    if (spans === null) return null;
+    const vertices = new Set([start, end]);
+    for (const span of spans) {
+        if (span.start > start && span.start < end) vertices.add(span.start);
+        if (span.end > start && span.end < end) vertices.add(span.end);
+    }
+    const sorted = [...vertices].sort((left, right) => left - right);
+    const clipped = [];
+    for (let i = 1; i < sorted.length; i++) clipped.push({ start: sorted[i - 1], end: sorted[i] });
+    return freezeSpans(clipped);
+}
+
+function validateCandidateOverrides(overrides) {
+    for (const name of Object.keys(overrides)) {
+        if (CANDIDATE_OVERRIDES.has(name)) continue;
+        throw new TypeError(
+            `candidate.with() cannot change '${name}'; only text, comment, type, ` +
+            "preedit, quality, start and end are overridable",
+        );
+    }
+}
+
+function rewrittenSyllables(base, start, end) {
+    if (start === base.start && end === base.end) return base.syllables;
+    if (base.phrase) return clipSyllables(base.syllables, start, end);
+    return freezeSpans([{ start, end }]);
+}
+
 // Host-only access to a segment's menu, so the documented view keeps exactly
 // the members doc/js-api.md lists.
 const CANDIDATES = Symbol("segment.candidates");
@@ -152,7 +192,12 @@ class Candidate {
         if (typeof overrides !== "object" || overrides === null) {
             throw new TypeError("candidate.with() needs an object");
         }
+        validateCandidateOverrides(overrides);
         const base = this.#fields;
+        const inputLength = (base.input ?? "").length;
+        const start = readCandidateIndex("start", overrides.start, base.start, inputLength);
+        const end = readCandidateIndex("end", overrides.end, base.end, inputLength);
+        if (end < start) throw new TypeError("candidate end must not come before its start");
         return new Candidate(INTERNAL, {
             text: overrides.text === undefined ? base.text : String(overrides.text),
             comment: overrides.comment === undefined ? base.comment : String(overrides.comment),
@@ -160,10 +205,12 @@ class Candidate {
             quality: overrides.quality === undefined ? base.quality : Number(overrides.quality),
             type: overrides.type === undefined ? base.type : String(overrides.type),
             source: base.source,
-            start: base.start,
-            end: base.end,
-            syllables: base.syllables,
+            start,
+            end,
+            syllables: rewrittenSyllables(base, start, end),
             genuine: base.genuine ?? this,
+            input: base.input,
+            phrase: base.phrase,
         });
     }
 
@@ -1223,10 +1270,12 @@ function makeCandidate(spec, defaults = {}) {
         start,
         end,
         syllables,
+        input: defaults.input ?? "",
+        phrase: spec.syllables !== undefined,
     });
 }
 
-function makeSegment(spec, type) {
+function makeSegment(spec, type, input = "") {
     const start = spec.start ?? 0;
     const end = spec.end ?? start;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) {
@@ -1236,7 +1285,7 @@ function makeSegment(spec, type) {
     if (!["void", "guess", "selected", "confirmed"].includes(status)) {
         throw new TypeError(`unknown segment status: ${status}`);
     }
-    const candidates = (spec.candidates ?? []).map((candidate) => makeCandidate(candidate, { start, end, type }));
+    const candidates = (spec.candidates ?? []).map((candidate) => makeCandidate(candidate, { start, end, type, input }));
     const selectedIndex = spec.selectedIndex ?? 0;
     if (!Number.isInteger(selectedIndex) || selectedIndex < 0) {
         throw new TypeError("selectedIndex must be a non-negative integer");

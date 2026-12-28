@@ -119,6 +119,10 @@ declare module "rime" {
     preedit?: string;
     type?: string;
     quality?: number;
+    /** A JavaScript string index within context.input, with start <= end. */
+    start?: number;
+    /** A JavaScript string index within context.input, with start <= end. */
+    end?: number;
   }
 
   export type SegmentStatus = "void" | "guess" | "selected" | "confirmed";
@@ -197,7 +201,9 @@ declare module "rime" {
     readonly source: string;
     /** The candidate under any shadow; a plain candidate is its own genuine. */
     readonly genuine: Candidate;
+    /** The start of the range rime uses for placement and selection. */
     readonly start: number;
+    /** The end of the range rime uses for placement and selection. */
     readonly end: number;
     /**
      * The syllable boundaries rime computed for this candidate, or `null` when

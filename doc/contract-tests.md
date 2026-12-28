@@ -44,7 +44,7 @@ When changing behaviour, cover the relevant public contract:
 
 - translator, filter and segmentor return values and exception fallback;
 - lazy candidate streams, lookahead, replay and cleanup;
-- candidate identity, `with()`, views, expiry and plain data;
+- candidate identity, `with()` field and range overrides, views, expiry and plain data;
 - config paths, list indices and value conversion;
 - context reads, composition actions and entry-point permissions;
 - event subscriptions, errors and destruction;

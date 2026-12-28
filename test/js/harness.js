@@ -146,7 +146,7 @@ export function createHost(options = {}) {
         },
 
         addSegment(spec) {
-            const segment = __host.makeSegment(spec, "test");
+            const segment = __host.makeSegment(spec, "test", context.input);
             context.segments.push(segment);
             return segment;
         },
@@ -171,7 +171,7 @@ export function createHost(options = {}) {
                     } finally {
                         context._leave(previous);
                     }
-                    const defaults = { type: name, start: range.start, end: range.end };
+                    const defaults = { type: name, start: range.start, end: range.end, input: context.input };
                     const results = [];
                     for (const candidate of output) {
                         results.push(materialize(candidate, defaults));
@@ -190,7 +190,7 @@ export function createHost(options = {}) {
                 ...component,
                 apply(translation, segment = null) {
                     const range = segment ?? context.segments.at(-1) ?? __host.makeSegment({ start: 0, end: context.input.length }, "test");
-                    const defaults = { type: name, start: range.start, end: range.end };
+                    const defaults = { type: name, start: range.start, end: range.end, input: context.input };
                     const upstream = candidatesOf(translation, defaults);
                     if (typeof component.handlers.tagsMatch === "function" && !component.handlers.tagsMatch(range)) {
                         return upstream;

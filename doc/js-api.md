@@ -377,9 +377,29 @@ the fields passed. It accepts:
 - `type`
 - `preedit`
 - `quality`
+- `start`
+- `end`
 
-It refuses `start` and `end`. Those locate the candidate in its origin segment
-and learning keys off them, so changing them is retranslation, not filtering.
+`start` and `end` are JavaScript string indices within `context.input`. They
+move, extend or shrink the range Rime uses for menu ordering, segment closing
+and commit placement. Values must be integers with
+`0 <= start <= end <= context.input.length`; anything else throws. A range
+override changes only the outer view: Rime still learns from and deletes the
+genuine candidate, so learning keeps the original code and identity.
+`genuine.start` and `genuine.end` remain the original range. The view's
+`syllables` are clipped to the overridden range, while `genuine.syllables`
+keeps the boundaries Rime computed. Range overrides do not change `text`,
+`preedit` or any other field automatically.
+
+```js
+const shown = candidate.with({
+  end: candidate.end + 1,    // cover the whole segment, including an aux code
+  preedit: context.input,
+});
+```
+
+Yielding a plain object with its own `start` and `end` still creates a new
+candidate without the original identity.
 
 `type` is the current behaviour label Rime reads for auto-selection,
 punctuation, completion and similar decisions. `source` is the kind the
@@ -424,6 +444,9 @@ yield {
 indices, the same coordinate system as `start`, `end` and segment ranges. A
 candidate that is not a Rime phrase has one span covering its range; `null`
 means Rime has no syllabifier for it, so the boundaries are unknown, not empty.
+When `with()` changes the range, a phrase candidate's spans keep the original
+interior boundaries, clipped to the new range; a non-phrase candidate gets one
+span for the new range. `genuine.syllables` stays as Rime computed it.
 
 ### View lifetime
 
