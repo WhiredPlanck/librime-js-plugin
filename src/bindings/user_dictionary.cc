@@ -6,6 +6,7 @@
 #include <string>
 
 #include "bindings/handle.h"
+#include "bindings/learnable_candidate.h"
 #include "bindings/rime_module.h"
 #include "compat/rime.h"
 #include "lib/js/class.h"
@@ -118,6 +119,21 @@ JSValue Forget(JSContext* ctx,
     });
 }
 
+JSValue Candidate(JSContext* ctx,
+                  JSValueConst self,
+                  int argc,
+                  JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "candidate requires a spec object");
+        }
+        const UserDict user = Self(ctx, self);
+        return MakeLearnableCandidate(ctx, Bindings(ctx).learnable_candidate,
+                                      user->name(), argv[0])
+            .release();
+    });
+}
+
 JSValue Reload(JSContext* ctx,
                JSValueConst self,
                int /*argc*/,
@@ -130,9 +146,8 @@ JSValue Reload(JSContext* ctx,
 
 void RegisterUserDictionary(JSContext* ctx, JSClassID* class_id) {
     static const Method kMethods[] = {
-        {"lookup", Lookup, 2},
-        {"learn", Learn, 2},
-        {"forget", Forget, 1},
+        {"lookup", Lookup, 2}, {"learn", Learn, 2},
+        {"forget", Forget, 1}, {"candidate", Candidate, 1},
         {"reload", Reload, 0},
     };
     DefineClass(ctx, "UserDictionary", class_id, kMethods,

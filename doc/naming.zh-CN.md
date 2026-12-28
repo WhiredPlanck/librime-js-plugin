@@ -42,6 +42,7 @@
 | 原始候选项 | `Candidate::GetGenuineCandidate()` | `candidate.genuine` |
 | 静态词典、反查 | `Memory`、`ReverseDb` | `rime.dictionary()`、`rime.reverse()` |
 | 用户词典 | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
+| 可学习候选项 | 带 `Language` 的 `Phrase` | `userDictionary().candidate(spec)` |
 | 组件存储 | rime 中没有对应概念 | `rime.store()` |
 | 拼写变换 | `Projection` | `rime.projection()` |
 | 事件 | `commit_notifier().connect()` | `context.on("commit")` |
@@ -61,6 +62,7 @@
 - `context.segment` 是当前调用的分段，不一定是最后一个分段。
 - `candidate.with()` 取代直接写字段，同时保留候选项身份。
 - `engine.shared`、`engine.processor()`、`engine.translator()` 是宿主设施，没有对应的 C++ 成员。
+- `userDictionary().candidate(spec)` 为 Rime 内存构造原生短语，但不暴露 `Phrase`、`Language` 或 `DictEntry`。
 - `context.on()` 返回 `Subscription`，而 rime 返回 signals2 connection。
 
 ## 类型声明和覆盖检查

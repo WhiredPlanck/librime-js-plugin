@@ -371,6 +371,42 @@ yield {
 
 `syllables` 是副本。每项都是 `context.input` 中的半开区间，与 `start`、`end` 使用同一坐标系。不是 Rime 短语的候选项有一个覆盖自身范围的区间；`null` 表示 Rime 没有对应 syllabifier，边界未知，不是“没有音节”。`with()` 修改范围后，短语候选项的音节区间保留原内部边界并裁剪到新范围；非短语候选项得到一个覆盖新范围的区间。`genuine.syllables` 保持 Rime 原来的计算结果。
 
+### 可学习候选项
+
+脚本自己生成词条时，也可以通过 Rime 原生学习机制记住它：
+
+```js
+import { userDictionary } from "rime";
+
+export function create({ engine }) {
+    const user = userDictionary(engine, { namespace: "english" });
+    return {
+        *translate(input) {
+            yield user.candidate({
+                text: input,
+                customCode: `${input.toLowerCase()} `,
+                preedit: input,
+                type: "english",
+            });
+        },
+    };
+}
+```
+
+`userDictionary().candidate(spec)` 返回不透明且冻结的输出，绑定到句柄对应词典的语言。它不是候选视图，没有可读字段。应在翻译器或过滤器中输出它。Rime 会把它转成原生 `Phrase`，因此分段上屏时会通过正常用户词典事务学习该词条，删除候选项会移除它，上屏后按 Backspace 可以撤销学习，也会遵守 `private_mode`。方案中必须存在能记住该语言的原生组件，例如方案自己的 `table_translator`；只打开用户词典句柄不会注册学习组件。应使用 `engine`/`namespace` 形式打开方案的学习词典，并把句柄保存在 `create()` 中。
+
+`spec` 的可选字段和默认值与普通候选项相同，学习相关字段如下：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `text` | string | 必填 |
+| `customCode` | string | 必填且非空；Rime 保存这个编码，需要时自动补尾随空格 |
+| `comment`、`preedit`、`type` | string | 可选 |
+| `quality` | number | 可选 |
+| `start`、`end` | number | 可选；`context.input` 中的 JavaScript 字符串索引 |
+
+展开或序列化该输出会得到 `{}`，再输出这个副本会因无法转换候选项而失败。应直接输出原值。输出后，下游过滤器收到的是普通候选视图；`candidate.with()` 可以修改呈现字段，同时保留原始短语及其学习数据。
+
 ### 视图有效期
 
 候选视图在产生它的调用期间有效；从候选序列读取的视图，在对应候选序列有效期内可用。过期访问会抛错，不会读取已释放状态。
@@ -830,16 +866,19 @@ export function create({ engine }) {
 
 方案禁用用户词典时，打开句柄会抛错。学习对组件是可选功能时，应捕获这个错误。
 
-句柄绑定到打开它的组件，应在 `create()` 中打开，再从处理函数使用。写入会立即进入用户数据库，不参与当前组合的原生学习事务。同一词典的另一个句柄可以看到写入，下一次进程运行也能看到。需要原生选择学习时，使用方案自己的翻译器。
+句柄绑定到打开它的组件，应在 `create()` 中打开，再从处理函数使用。`learn()` 和 `forget()` 的写入会立即进入用户数据库，不参与当前组合的原生学习事务。同一词典的另一个句柄可以看到写入，下一次进程运行也能看到。需要让 Rime 学习组件自己生成的候选项时，用 `candidate()` 构造并输出，见[可学习候选项](#可学习候选项)。
 
 | 方法 | 结果 |
 | --- | --- |
 | `lookup(code, { predictive, limit })` | `{ text, comment, preedit, customCode, weight }[]` |
 | `learn(entry, commits = 1)` | boolean；`entry` 为 `{ text, customCode }` |
 | `forget(entry)` | boolean；从该项移除一次上屏计数 |
+| `candidate(spec)` | 不透明候选项输出，由 Rime 原生内存学习 |
 | `reload()` | boolean；外部同步后重建内存缓存 |
 
 `customCode` 是 Rime 应保存的编码，通常用空格分隔音节。它必填，宿主不会从文本猜测。
+
+`candidate(spec)` 接受必填的 `text` 和非空 `customCode`，以及可选的 `comment`、`preedit`、`type`、`quality`、`start`、`end`；字段无效时抛错。它本身不写数据库：应把不透明且冻结的结果从翻译器或过滤器输出，让 Rime 原生内存在上屏或删除候选项时学习或移除它。
 
 用户数据库拒绝更新时，例如只读，`learn()` 和 `forget()` 返回 `false`。词典无法加载时，打开句柄会抛错。名称形式使用默认 `userdb` 类，命名空间形式遵循 `db_class`。
 

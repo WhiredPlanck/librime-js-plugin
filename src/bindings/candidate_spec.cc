@@ -1,7 +1,9 @@
 #include "bindings/candidate_spec.h"
 
 #include "bindings/candidate_view.h"
+#include "bindings/learnable_candidate.h"
 #include "bindings/offsets.h"
+#include "bindings/rime_module.h"
 
 namespace rime {
 namespace js {
@@ -63,6 +65,11 @@ an<Candidate> CandidateFromValue(JSContext* ctx,
                                  const std::string& input) {
     if (view_class != 0 && IsCandidateView(value, view_class)) {
         return CandidateFromView(value, view_class);
+    }
+    const Classes& classes = Bindings(ctx);
+    if (IsLearnableCandidate(value, classes.learnable_candidate)) {
+        return LearnableCandidateFromValue(
+            ctx, value, classes.learnable_candidate, defaults, input);
     }
     if (JS_IsString(value)) {
         return New<SimpleCandidate>(defaults.type, defaults.start, defaults.end,

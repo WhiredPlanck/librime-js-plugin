@@ -85,6 +85,12 @@ Rime learns from a selected candidate only if it can unwrap it to the original
 candidate type. Rebuilding a candidate from copied fields loses that identity
 and silently stops learning.
 
+A component that produces words itself does not hand-build a `Phrase`: it calls
+`userDictionary().candidate(spec)`, and the host constructs a native phrase
+bound to that dictionary's language. The output is opaque, so scripts depend on
+the semantic operation rather than `Memory`, `Language` or `UserEntry`, while
+Rime's native memory can still learn, delete and transact on the candidate.
+
 API v2 therefore returns a **view** over Rime's candidate. `with({...})` creates
 a new view with the same identity and overrides `text`, `comment`, `type`,
 `preedit`, `quality`, `start` or `end`. A range override changes where Rime
@@ -193,7 +199,8 @@ remove names directly; deprecated names remain for one minor first.
   commit. `reopenPreviousSegment()` reopens pending input, not a confirmation.
 - Partial commits inside a segment use `composition.syllables` and
   `input.slice`.
-- Explicit `userDictionary()` writes are immediate and are not the current
-  composition's native learning transaction.
+- Explicit `userDictionary().learn()` and `forget()` writes are immediate and
+  are not the current composition's native learning transaction; only a
+  candidate yielded from `userDictionary().candidate()` joins that transaction.
 - A filter sees the previous filter's output, not the original dictionary
   candidate; filter order is part of the schema design.

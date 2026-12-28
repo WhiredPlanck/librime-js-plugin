@@ -11,7 +11,7 @@ ctest --test-dir build -R rime-js
 ## 测试文件
 
 - `test/contract_test.cc`：处理函数、候选项、配置、上下文、事件、生命周期和模块加载的行为测试。
-- `test/gear_api_test.cc`：检查 `rime` 的公开接口和不得出现的名称。
+- `test/gear_api_test.cc`：检查 `rime` 的公开接口和不得出现的名称，以及 `userDictionary().candidate()` 的字段校验、原生短语生成和原生学习/删除。
 - `test/schema_test.cc`：通过插件组合完整方案。
 - `test/js/`：Node 测试宿主和示例测试，单独用 `npm test` 运行，见 [不构建 librime 的组件测试](testing.zh-CN.md)。
 
@@ -35,6 +35,7 @@ ctest --test-dir build -R rime-js
 - 翻译器、过滤器和分段器的返回值与异常回退；
 - 惰性候选流、预读、回放和清理；
 - 候选项身份、`with()` 字段与范围覆盖、视图有效期和普通数据；
+- 可学习候选项的字段、原生短语生成和用户词典学习/删除；
 - 配置路径、列表索引和类型转换；
 - 上下文读取、组合操作和入口权限；
 - 事件订阅、异常和销毁；
@@ -67,7 +68,7 @@ test/console-smoke.sh <build-dir>
 ## 不在这些测试中的内容
 
 - 精确日志文案；只要求正常拒绝翻译的组件不记录错误日志。
-- 真实词典或用户词典内容；测试使用夹具或临时数据库。
+- 生产环境的词典或用户词典内容；测试使用临时夹具和数据库。
 - 接口清单测试之外的内部 C++ 名称。
 - `js_formatter` 和 `js_grammar`；它们不属于契约。
 - 跨组件事件总线；不在范围内。

@@ -4,6 +4,7 @@
 #include <rime/service.h>
 
 #include "bindings/input_spec.h"
+#include "bindings/learnable_candidate.h"
 #include "bindings/composition_view.h"
 #include "bindings/dictionary.h"
 #include "bindings/native_processor.h"
@@ -285,6 +286,7 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     for (const auto& entry : kClassExports) {
         entry.register_class(ctx, &(classes.*entry.id));
     }
+    RegisterLearnableCandidate(ctx, &classes.learnable_candidate);
     RegisterTranslationIterable(ctx, iterator_atom, classes);
 
     JSModuleDef* module = JS_NewCModule(ctx, "rime", InitRimeModule);

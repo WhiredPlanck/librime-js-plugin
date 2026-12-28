@@ -38,6 +38,8 @@ struct Classes {
     JSClassID dictionary = 0;
     // A user dictionary.
     JSClassID user_dictionary = 0;
+    // An opaque candidate output that becomes a learnable native Phrase.
+    JSClassID learnable_candidate = 0;
     // A compiled text projection.
     JSClassID projection = 0;
     // A built-in processor a script runs itself.

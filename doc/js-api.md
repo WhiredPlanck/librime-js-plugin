@@ -448,6 +448,56 @@ When `with()` changes the range, a phrase candidate's spans keep the original
 interior boundaries, clipped to the new range; a non-phrase candidate gets one
 span for the new range. `genuine.syllables` stays as Rime computed it.
 
+### Learnable candidates
+
+A script that produces its own words can make one learn through Rime's native
+memory:
+
+```js
+import { userDictionary } from "rime";
+
+export function create({ engine }) {
+    const user = userDictionary(engine, { namespace: "english" });
+    return {
+        *translate(input) {
+            yield user.candidate({
+                text: input,
+                customCode: `${input.toLowerCase()} `,
+                preedit: input,
+                type: "english",
+            });
+        },
+    };
+}
+```
+
+`userDictionary().candidate(spec)` returns an opaque, frozen output bound to
+the handle's user dictionary language; it is not a candidate view and has no
+readable fields. Yield it from a translator or filter. Rime turns it into a
+native `Phrase`, so committing the segment learns the word through the normal
+user-dictionary transaction, deleting the candidate removes it, Backspace
+after commit can undo learning, and `private_mode` is honoured. A native
+component with memory for that language must exist in the schema, such as the
+schema's `table_translator`; the user dictionary handle alone does not register
+one. Use the `engine`/`namespace` form for the schema's learning dictionary and
+keep the handle open in `create()`.
+
+The spec has the same optional fields and defaults as a plain candidate, plus
+the learning fields:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `text` | string | required |
+| `customCode` | string | required and non-empty; Rime stores this code and adds a trailing space if needed |
+| `comment`, `preedit`, `type` | string | optional |
+| `quality` | number | optional |
+| `start`, `end` | number | optional; JavaScript string indices in `context.input` |
+
+Spreading or serialising the output gives `{}` and yielding that copy fails
+candidate conversion. Yield the value itself. Once yielded, downstream filters
+receive a normal candidate view; `candidate.with()` may change its presentation
+while preserving the genuine phrase and its learning data.
+
 ### View lifetime
 
 A view is valid during the call that produced it. A candidate read from a
@@ -992,21 +1042,29 @@ It throws when the schema disables the user dictionary, so a component that
 treats learning as optional should catch that.
 
 The handle is bound to the component that opened it: open it in `create()` and
-use it from handlers. Writes go straight to the user database and do not
-participate in the current composition's native learning transaction. Another
-handle for the same dictionary sees the write, as does the next process. Use
-the schema's own translator when a candidate should learn through native
-learning.
+use it from handlers. `learn()` and `forget()` write straight to the user
+database and do not participate in the current composition's native learning
+transaction. Another handle for the same dictionary sees the write, as does
+the next process. To have Rime learn a candidate a component produces itself,
+build it with `candidate()` and yield it; see
+[Learnable candidates](#learnable-candidates).
 
 | Method | Result |
 | --- | --- |
 | `lookup(code, { predictive, limit })` | `{ text, comment, preedit, customCode, weight }[]` |
 | `learn(entry, commits = 1)` | boolean; `entry` is `{ text, customCode }` |
 | `forget(entry)` | boolean; removes one commit from `entry` |
+| `candidate(spec)` | opaque candidate output that Rime's native memory learns |
 | `reload()` | boolean; rebuilds the in-memory cache after an external sync |
 
 `customCode` is required and is the code Rime should store, usually with
 syllables separated by spaces. The host does not infer it from the text.
+
+`candidate(spec)` takes `text` and a non-empty `customCode`, plus optional
+`comment`, `preedit`, `type`, `quality`, `start` and `end`; invalid fields
+throw. It performs no write by itself: yield the opaque, frozen result from a
+translator or filter so Rime's native memory learns or deletes it on commit or
+candidate deletion.
 
 `learn()` and `forget()` return `false` when the user database refuses the
 update, for example when read-only. Opening a handle throws when the dictionary

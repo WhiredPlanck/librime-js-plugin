@@ -14,7 +14,8 @@ ctest --test-dir build -R rime-js
 - `test/contract_test.cc`: behaviour tests for handlers, candidates, config,
   context, events, lifetime and module loading.
 - `test/gear_api_test.cc`: checks the exported `rime` surface and names that
-  must stay absent.
+  must stay absent, plus `userDictionary().candidate()` validation,
+  materialisation and native learning/deletion.
 - `test/schema_test.cc`: composes a whole schema through the plugin.
 - `test/js/`: the Node test host and sample tests. It runs separately with
   `npm test`; see [testing without librime](testing.md).
@@ -45,6 +46,7 @@ When changing behaviour, cover the relevant public contract:
 - translator, filter and segmentor return values and exception fallback;
 - lazy candidate streams, lookahead, replay and cleanup;
 - candidate identity, `with()` field and range overrides, views, expiry and plain data;
+- learnable candidate specs, native phrase materialisation and user-dictionary learning/deletion;
 - config paths, list indices and value conversion;
 - context reads, composition actions and entry-point permissions;
 - event subscriptions, errors and destruction;
@@ -95,8 +97,8 @@ The test host has its own limits and unsupported APIs; see
 
 - Exact log text, except that a harmless declined translator must not log an
   error.
-- Dictionary or user-dictionary contents; tests use fixtures or temporary
-  databases.
+- Production dictionary or user-dictionary contents; tests use temporary
+  fixtures and databases.
 - Internal C++ names outside the surface test.
 - `js_formatter` or `js_grammar`; they are not part of the contract.
 - A cross-component event bus; it is out of scope.

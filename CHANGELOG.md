@@ -8,6 +8,9 @@ for the previous contract breaks.
 
 ### Added
 
+- `userDictionary(...).candidate({ text, customCode, ... })` returns an
+  opaque candidate output that Rime's native memory learns on commit and
+  deletes with the candidate. `candidate.with()` preserves that identity.
 - `candidate.with({ start, end })` rewrites a candidate view's range in
   `context.input` indices without losing the genuine candidate used for
   learning and deletion. The view's syllables follow the overridden range.

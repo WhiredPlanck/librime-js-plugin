@@ -53,6 +53,7 @@ view. They are not two names for different values.
 | genuine candidate | `Candidate::GetGenuineCandidate()` | `candidate.genuine` |
 | dictionary, reverse | `Memory`, `ReverseDb` | `rime.dictionary()`, `rime.reverse()` |
 | user dictionary | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
+| learnable candidate | `Phrase` with `Language` | `userDictionary().candidate(spec)` |
 | component-local store | not in rime | `rime.store()` |
 | spelling algebra | `Projection` | `rime.projection()` |
 | events | `commit_notifier().connect()` | `context.on("commit")` |
@@ -79,6 +80,8 @@ component's own state.
 - `candidate.with()` replaces rime's setters while keeping candidate identity.
 - `engine.shared`, `engine.processor()` and `engine.translator()` are host
   facilities with no C++ counterpart.
+- `userDictionary().candidate(spec)` builds a native phrase for Rime's memory
+  without exposing `Phrase`, `Language` or `DictEntry`.
 - `context.on()` returns a `Subscription`; rime returns a signals2 connection.
 
 ## Type declarations and coverage

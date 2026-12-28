@@ -109,8 +109,36 @@ declare module "rime" {
     readonly end: number;
   }
 
+  /** Fields accepted by `UserDictionary.candidate()`. */
+  export interface UserDictionaryCandidateSpec {
+    text: string;
+    /** Rime's stored code; required and non-empty. */
+    customCode: string;
+    comment?: string;
+    preedit?: string;
+    /** Defaults to the component identity. */
+    type?: string;
+    /** Higher sorts first. */
+    quality?: number;
+    /** JS string indices; both default to the current segment's range. */
+    start?: number;
+    end?: number;
+  }
+
+  /**
+   * An opaque, frozen candidate output from `UserDictionary.candidate()`.
+   * Yield it from a translator or filter to let Rime's native memory learn it;
+   * it has no readable fields. Once yielded, downstream filters receive a
+   * normal candidate view whose `with()` keeps the learning identity.
+   */
+  export interface UserDictionaryCandidate {}
+
   /** What `filter` and `translate` may yield. A view keeps its identity. */
-  export type CandidateOutput = string | CandidateSpec | Candidate;
+  export type CandidateOutput =
+    | string
+    | CandidateSpec
+    | Candidate
+    | UserDictionaryCandidate;
 
   /** The fields `candidate.with()` may change. */
   export interface CandidateOverrides {
@@ -440,6 +468,8 @@ declare module "rime" {
     lookup(code: string, options?: LookupOptions): UserDictionaryEntry[];
     learn(entry: UserDictionaryUpdate, commits?: number): boolean;
     forget(entry: UserDictionaryUpdate): boolean;
+    /** Builds an opaque candidate output for Rime's native memory to learn. */
+    candidate(spec: UserDictionaryCandidateSpec): UserDictionaryCandidate;
     reload(): boolean;
   }
 

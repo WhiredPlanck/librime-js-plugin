@@ -21,7 +21,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 | 原始写法 | 当前接口 |
 | --- | --- |
 | `constructor(env)` / `finalizer()` | `create({...})` / `dispose()` |
-| `new Candidate(...)` 或直接修改候选项 | 普通候选数据或 `candidate.with({...})` |
+| `new Candidate(...)` 或直接修改候选项 | 普通候选数据、`candidate.with({...})`；需要学习时用 `userDictionary().candidate(spec)` |
 | 生成器用 `return iter` 交回上游 | 改为 `yield* iter` |
 | Lua 前导 `*`、`*T`/`*F`/`*P` 后缀 | 删除；组件类型由声明决定 |
 | Lua 点号 `require` | ES module 相对导入 |
@@ -41,11 +41,12 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 | 保存组件内或同引擎共享状态 | `create()` 闭包、`engine.shared` |
 | 持久化少量记录 | `store`，或自行用 `std` 管理文件 |
 | 静态词典、反查、用户词典 | `dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()` |
+| 构造由 Rime 学习的候选项 | `userDictionary().candidate(spec)` |
 | 解析按键绑定 | `parseKey()`、`parseSequence()` |
 | 订阅事件、切换方案或注入按键 | `context.on()`、`engine.applySchema()`、`engine.processKey()` |
 | 包装内置组件 | `engine.processor(name, { namespace })`、`engine.translator(name, { namespace })` |
 | 读取音节边界 | `candidate.syllables`、`composition.syllables` |
-| 从词典条目构造候选项 | 不提供；没有词典条目对象 |
+| 读取或构造原始词典条目 | 不提供；查询返回副本，自行生成的候选项使用 `userDictionary().candidate(spec)` |
 
 ## 常见移植方式
 
@@ -54,6 +55,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 - **包装内置引擎组件。** 使用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`。返回的是直接调用的句柄，不会自动注册进组件链。
 - **处理按键和编辑组合。** 处理器可以使用输入编辑方法和 `setInput()`、`setCaretPos()` 等仅处理器可用操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。
 - **读取按键绑定。** `accept` 用 `parseKey()`，`send_sequence` 用 `parseSequence()`；比较 keycode 和 modifier，不要比较 `repr` 文本。
+- **让 Rime 学会组件自己生成的词条。** 用 `userDictionary(engine, { namespace }).candidate({ text, customCode, ... })` 构造，并从翻译器或过滤器输出；原生内存在上屏时学习它，删除候选项时移除。过滤器可用 `candidate.with()` 修改呈现，不丢失学习身份。
 - **持久化组件数据。** 小型 JSON 状态使用 `store(name)`。静态表作为方案的词典或反查文件；学习内容使用 `userDictionary()`。
 - **让已生成的句子可重新编辑。** 上屏前把分段状态改回 `selected`。`reopenPreviousSegment()` 只重新打开末尾待处理分段，不是撤销确认。
 - **在分段内部截取部分上屏。** 使用 `composition.syllables` 和 `input.slice`；音节区间也是 JavaScript 字符串索引。
@@ -63,7 +65,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 三类数据所有者不同：
 
 - 静态方案数据：`dictionary()`、`reverse()`、`reverseFile()`，只读且所有用户共享。
-- 学习数据：`userDictionary()`，写入立即生效，不等于当前组合的原生学习事务。
+- 学习数据：`userDictionary()`。`learn()` 和 `forget()` 立即写入，不等于当前组合的原生学习事务；`userDictionary().candidate()` 输出的候选项在该事务中由 Rime 原生内存学习和删除。
 - 组件状态：`store()`，小型 JSON 值，全量保存在内存，每次修改重写文件。
 
 不要把大型静态表放进 `store` 或用户词典。rime-frost 的辅助码表是典型例子：约 40,000 行数据用紧凑 typed-array 索引即可；用代码数组组成的 `Map` 会占用更多内存。具体数字和边界见 [设计说明](design.zh-CN.md)。

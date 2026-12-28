@@ -4,6 +4,8 @@
 #include <rime/context.h>
 #include <rime/dict/reverse_lookup_dictionary.h>
 #include <rime/dict/vocabulary.h>
+#include <rime/gear/translator_commons.h>
+#include <rime/language.h>
 #include <rime/key_event.h>
 #include <rime/menu.h>
 #include <rime/schema.h>
@@ -17,9 +19,11 @@
 
 #include "compat/rime.h"
 #include "dictionary_fixture.h"
+#include "gear/js_filter.h"
 #include "gear/js_processor.h"
 #include "gear/js_translator.h"
 #include "gear_fixture.h"
+#include "log_file.h"
 
 namespace rime {
 namespace js {
@@ -483,6 +487,278 @@ TEST_F(GearTest, UserDictionaryLearnsAndLooksUp) {
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "true:你好:true:0");
+}
+
+TEST_F(GearTest, UserDictionaryCandidateValidatesItsSpec) {
+    WriteModule("candidate_validation_probe", R"(
+        import { userDictionary } from "rime";
+
+        function check(condition, message) {
+            if (!condition) throw new Error(message);
+        }
+
+        function errorOf(call) {
+            try {
+                call();
+                return "";
+            } catch (error) {
+                return error.message;
+            }
+        }
+
+        export function create() {
+            const user = userDictionary("candidate_validation_probe");
+            check(errorOf(() => user.candidate()) ===
+                      "candidate requires a spec object",
+                  "missing spec");
+            check(errorOf(() => user.candidate("x")) ===
+                      "candidate() requires a spec object",
+                  "non-object spec");
+            check(errorOf(() => user.candidate({})) ===
+                      "candidate() requires a text string",
+                  "missing text");
+            check(errorOf(() => user.candidate({ text: 1, customCode: "x" })) ===
+                      "candidate() requires a text string",
+                  "non-string text");
+            check(errorOf(() => user.candidate({ text: "x" })) ===
+                      "candidate() requires a customCode string",
+                  "missing customCode");
+            check(errorOf(() => user.candidate({ text: "x", customCode: "" })) ===
+                      "candidate() requires a non-empty customCode string",
+                  "empty customCode");
+            check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x", comment: 1 })) ===
+                      "comment must be a string",
+                  "non-string comment");
+            check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x", preedit: 1 })) ===
+                      "preedit must be a string",
+                  "non-string preedit");
+            check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x", type: 1 })) ===
+                      "type must be a string",
+                  "non-string type");
+            check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x", quality: "1" })) ===
+                      "quality must be a number",
+                  "non-number quality");
+            check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x", start: -1 })) ===
+                      "start must be an integer within the input",
+                  "negative start");
+            check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x", start: 1.5 })) ===
+                      "start must be an integer within the input",
+                  "fractional start");
+            check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x", start: "1" })) ===
+                      "start must be a number",
+                  "string start");
+            check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x", start: 2, end: 1 })) ===
+                      "candidate end must not come before its start",
+                  "backwards range");
+
+            const valid = user.candidate({
+                text: "x", customCode: "x",
+                comment: "c", preedit: "p", type: "t",
+                quality: 0.5, start: 0, end: 1,
+            });
+            check(Object.isFrozen(valid), "output is frozen");
+            check(Object.keys(valid).length === 0, "no enumerable fields");
+            check(JSON.stringify(valid) === "{}", "no data fields");
+            return {
+                *translate() {
+                    yield { text: "validated" };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("candidate_validation_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "validated");
+}
+
+TEST_F(GearTest, UserDictionaryCandidateBecomesNativePhrase) {
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetBool("phrase_probe/enable_user_dict", true));
+    ASSERT_TRUE(config->SetString("phrase_probe/dictionary", "phrase_probe"));
+    ASSERT_TRUE(config->SetString("phrase_probe/user_dict", "phrase_probe"));
+
+    WriteModule("phrase_candidate", R"(
+        import { userDictionary } from "rime";
+        export function create({ engine }) {
+            const user = userDictionary(engine, { namespace: "phrase_probe" });
+            return {
+                *translate() {
+                    yield user.candidate({
+                        text: "你好",
+                        customCode: "ni hao ",
+                        preedit: "hon",
+                        comment: "hello",
+                        type: "english",
+                        quality: 0.75,
+                        start: 0,
+                        end: 1,
+                    });
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->set_input("你x");
+    Segment segment(0, 4);
+    JsTranslator translator(TicketFor("phrase_candidate"), host_);
+    an<Translation> translation = translator.Query("你x", segment);
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+
+    const an<Candidate> candidate = translation->Peek();
+    EXPECT_EQ(candidate->text(), "你好");
+    EXPECT_EQ(candidate->comment(), "hello");
+    EXPECT_EQ(candidate->preedit(), "hon");
+    EXPECT_EQ(candidate->type(), "english");
+    EXPECT_DOUBLE_EQ(candidate->quality(), 0.75);
+    EXPECT_EQ(candidate->start(), 0u);
+    EXPECT_EQ(candidate->end(), 3u);
+
+    const an<Candidate> genuine = Candidate::GetGenuineCandidate(candidate);
+    const an<Phrase> phrase = As<Phrase>(genuine);
+    ASSERT_TRUE(phrase);
+    EXPECT_EQ(phrase->entry().text, "你好");
+    EXPECT_EQ(phrase->entry().custom_code, "ni hao ");
+    EXPECT_EQ(phrase->entry().preedit, "hon");
+    EXPECT_EQ(phrase->entry().comment, "hello");
+    ASSERT_TRUE(phrase->language());
+    EXPECT_EQ(phrase->language()->name(), "phrase_probe");
+}
+
+TEST_F(GearTest, UserDictionaryCandidateRangeIsCheckedAtYield) {
+    WriteModule("candidate_range_probe", R"(
+        import { userDictionary } from "rime";
+        export function create() {
+            const user = userDictionary("candidate_range_probe");
+            return {
+                *translate() {
+                    yield user.candidate({
+                        text: "x",
+                        customCode: "x",
+                        start: 2,
+                    });
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("candidate_range_probe"), host_);
+    Context* context = engine_->context();
+    context->set_input("x");
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    EXPECT_TRUE(!translation || !translation->Peek());
+    EXPECT_TRUE(LogHas("start must be an integer within the input"));
+}
+
+TEST_F(GearTest, UserDictionaryCandidateIsLearnedAndForgottenByNativeMemory) {
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetBool("english/enable_user_dict", true));
+    ASSERT_TRUE(config->SetString("english/dictionary", ""));
+    ASSERT_TRUE(config->SetString("english/user_dict", "learn_probe_user"));
+    ASSERT_TRUE(config->SetBool("english/enable_completion", false));
+    ASSERT_TRUE(config->SetBool("english/enable_sentence", false));
+
+    WriteModule("learnable_translator", R"(
+        import { userDictionary } from "rime";
+        export function create({ engine }) {
+            const table = engine.translator("table_translator",
+                                            { namespace: "english" });
+            const user = userDictionary(engine, { namespace: "english" });
+            return {
+                table,
+                *translate(input, segment) {
+                    if (input === "flush") {
+                        table.query("flush", segment, 1);
+                        const found = user.lookup("learnword");
+                        yield {
+                            text: `${found.length}:` +
+                                  `${found[0] ? found[0].text : ""}`,
+                        };
+                        return;
+                    }
+                    yield user.candidate({
+                        text: "LearnWord",
+                        customCode: "learnword ",
+                        preedit: "LearnWord",
+                        comment: "new",
+                        type: "english",
+                    });
+                },
+            };
+        })");
+    WriteModule("learnable_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        yield candidate.with({
+                            text: `${candidate.text}!`,
+                            comment: "edited",
+                        });
+                    }
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("learnable_translator"), host_);
+    JsFilter filter(TicketFor("learnable_filter"), host_);
+    Context* context = engine_->context();
+    context->set_input("LearnWord");
+
+    Segment segment(0, 9);
+    segment.tags.insert("abc");
+    CandidateList candidates;
+    an<Translation> filtered =
+        filter.Apply(translator.Query("LearnWord", segment), &candidates);
+    ASSERT_TRUE(filtered);
+    ASSERT_TRUE(filtered->Peek());
+    EXPECT_EQ(filtered->Peek()->text(), "LearnWord!");
+    segment.status = Segment::kConfirmed;
+    segment.menu = New<Menu>();
+    segment.menu->AddTranslation(filtered);
+    segment.menu->Prepare(1);
+
+    std::string committed;
+    engine_->sink().connect(
+        [&committed](const string& text) { committed = text; });
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+    ASSERT_TRUE(context->Commit());
+    EXPECT_EQ(committed, "LearnWord!");
+
+    Segment flush_segment(0, 5);
+    flush_segment.tags.insert("abc");
+    an<Translation> flush = translator.Query("flush", flush_segment);
+    ASSERT_TRUE(flush);
+    ASSERT_TRUE(flush->Peek());
+    EXPECT_EQ(flush->Peek()->text(), "1:LearnWord");
+
+    context->set_input("LearnWord");
+    Segment second(0, 9);
+    second.status = Segment::kSelected;
+    CandidateList second_candidates;
+    an<Translation> second_filtered =
+        filter.Apply(translator.Query("LearnWord", second), &second_candidates);
+    ASSERT_TRUE(second_filtered);
+    ASSERT_TRUE(second_filtered->Peek());
+    second.menu = New<Menu>();
+    second.menu->AddTranslation(second_filtered);
+    second.menu->Prepare(1);
+    ASSERT_TRUE(context->composition().AddSegment(second));
+    ASSERT_TRUE(context->DeleteCandidate(0));
+
+    an<Translation> forgotten = translator.Query("flush", flush_segment);
+    ASSERT_TRUE(forgotten);
+    ASSERT_TRUE(forgotten->Peek());
+    EXPECT_EQ(forgotten->Peek()->text(), "0:");
 }
 
 TEST_F(GearTest, ContextReportsCompositionState) {

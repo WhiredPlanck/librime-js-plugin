@@ -36,7 +36,7 @@ one representative sample per capability instead.
 | Original pattern | Current API |
 | --- | --- |
 | `constructor(env)` / `finalizer()` | `create({...})` / `dispose()` |
-| `new Candidate(...)` or a mutable candidate | a plain candidate spec or `candidate.with({...})` |
+| `new Candidate(...)` or a mutable candidate | a plain candidate spec, `candidate.with({...})`, or `userDictionary().candidate(spec)` when Rime should learn it |
 | generator `return iter` to pass upstream through | `yield* iter` |
 | Lua leading `*`, role suffixes (`*T`, `*F`, `*P`) | remove; the component type is in the prescription |
 | Lua dotted `require` names | relative imports inside ES modules |
@@ -58,11 +58,12 @@ object.
 | Keep per-component or per-engine state | `create()` closure, `engine.shared` |
 | Persist small records | `store`, or `std` for author-managed files |
 | Static dictionary, reverse lookup, user dictionary | `dictionary()`, `reverse()`, `reverseFile()`, `userDictionary()` |
+| Build a candidate that Rime learns | `userDictionary().candidate(spec)` |
 | Parse key bindings | `parseKey()`, `parseSequence()` |
 | Subscribe to events, switch schema or inject keys | `context.on()`, `engine.applySchema()`, `engine.processKey()` |
 | Wrap a built-in component | `engine.processor(name, { namespace })`, `engine.translator(name, { namespace })` |
 | Read syllable boundaries | `candidate.syllables`, `composition.syllables` |
-| Build a candidate from a dictionary entry | not available; no dictionary-entry type |
+| Read or build a raw dictionary entry | not available; lookups return copies, and self-produced candidates use `userDictionary().candidate(spec)` |
 
 ## Common porting patterns
 
@@ -82,6 +83,11 @@ object.
   your own injected keys.
 - **Read a key binding.** Use `parseKey()` for `accept`, `parseSequence()` for
   `send_sequence`, and compare key codes and modifiers, not `repr` strings.
+- **Teach Rime a component's own word.** Build it with
+  `userDictionary(engine, { namespace }).candidate({ text, customCode, ... })`
+  and yield it from a translator or filter; native memory then learns it on
+  commit and deletes it with the candidate. Use `candidate.with()` in a filter
+  to change presentation without losing that identity.
 - **Persist component data.** Use `store(name)` for small JSON state. Static
   tables belong in the schema as dictionaries or reverse files; learned words
   belong in `userDictionary()`.
@@ -97,8 +103,10 @@ Three data kinds have different owners:
 
 - Static schema data: `dictionary()`, `reverse()`, `reverseFile()`. Read-only
   and shared by all users.
-- Learned data: `userDictionary()`. Writes are explicit and immediate, not the
-  current composition's native learning transaction.
+- Learned data: `userDictionary()`. `learn()` and `forget()` writes are
+  explicit and immediate, not the current composition's native learning
+  transaction; a candidate from `userDictionary().candidate()` is learned or
+  deleted by Rime's native memory during that transaction.
 - Component state: `store()`. Small JSON values, kept in memory and rewritten
   as one file on each change.
 
