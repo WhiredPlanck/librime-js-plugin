@@ -326,11 +326,13 @@ Result RunTranslatorDate(Bench& bench, int repeat) {
 
 // A generated dictionary with many entries under one code makes the cost of
 // materializing native translator results visible. The plain case uses the
-// default 1000-candidate limit; the limited case passes limit = 5.
+// default 1000-candidate limit, the limited case passes limit = 5, and the lazy
+// case pulls five candidates from iterate() before breaking.
 Result RunTranslatorNative(Bench& bench,
                            int repeat,
                            const std::string& name,
-                           int limit) {
+                           int limit,
+                           bool lazy = false) {
     Result result;
     result.name = name;
     result.repeat = repeat;
@@ -348,10 +350,27 @@ Result RunTranslatorNative(Bench& bench,
     config->SetBool("native_query/enable_completion", false);
     config->SetBool("native_query/enable_sentence", false);
     config->SetBool("native_query/enable_user_dict", false);
-    if (limit > 0) {
+    if (!lazy && limit > 0) {
         config->SetInt("native_query/limit", limit);
     }
-    if (!WriteText(bench.dir / "js" / "native_query.js", R"(
+    const std::string module = lazy ? R"(
+export function create({ engine, namespace }) {
+    const table = engine.translator("table_translator", { namespace });
+    return {
+        *translate(input, segment) {
+            let count = 0;
+            let first = "";
+            for (const candidate of table.iterate(input, segment)) {
+                if (count === 0) first = candidate.text;
+                count++;
+                if (count === 5) break;
+            }
+            yield { text: `${count}:${first}` };
+        },
+    };
+}
+)"
+                                    : R"(
 export function create({ engine, namespace }) {
     const config = engine.schema.config;
     const table = engine.translator("table_translator", { namespace });
@@ -365,7 +384,8 @@ export function create({ engine, namespace }) {
         },
     };
 }
-)")) {
+)";
+    if (!WriteText(bench.dir / "js" / "native_query.js", module)) {
         std::cerr << "cannot write the native query module\n";
         return result;
     }
@@ -401,10 +421,12 @@ void PrintJson(const Result& result) {
 }
 
 int Usage() {
-    std::cerr << "usage: rime-js-benchmark --case NAME [--repeat N]\n"
-              << "cases: runtime, load/sort_by_pinyin, filter/sort_by_pinyin,\n"
-              << "       filter/aux_lookup, translator/date,\n"
-              << "       translator/native_query, translator/native_query_limited\n";
+    std::cerr
+        << "usage: rime-js-benchmark --case NAME [--repeat N]\n"
+        << "cases: runtime, load/sort_by_pinyin, filter/sort_by_pinyin,\n"
+        << "       filter/aux_lookup, translator/date,\n"
+        << "       translator/native_query, translator/native_query_limited,\n"
+        << "       translator/native_query_lazy\n";
     return 2;
 }
 
@@ -457,11 +479,12 @@ int main(int argc, char** argv) {
         } else if (case_name == "translator/date") {
             result = rime::js::RunTranslatorDate(bench, repeat);
         } else if (case_name == "translator/native_query") {
-            result = rime::js::RunTranslatorNative(
-                bench, repeat, case_name, 0);
+            result = rime::js::RunTranslatorNative(bench, repeat, case_name, 0);
         } else if (case_name == "translator/native_query_limited") {
-            result = rime::js::RunTranslatorNative(
-                bench, repeat, case_name, 5);
+            result = rime::js::RunTranslatorNative(bench, repeat, case_name, 5);
+        } else if (case_name == "translator/native_query_lazy") {
+            result = rime::js::RunTranslatorNative(bench, repeat, case_name, 0,
+                                                   true);
         } else {
             std::cerr << "unknown case: " << case_name << "\n";
             return rime::js::Usage();

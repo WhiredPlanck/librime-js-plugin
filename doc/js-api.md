@@ -693,13 +693,14 @@ packs, user dictionary and options as it would in the chain.
 | Method | Result |
 | --- | --- |
 | `query(input, segment?, limit?)` | `Candidate[]`, at most `limit` (default `1000`) |
+| `iterate(input, segment?, limit?)` | lazy `IterableIterator<Candidate>`, at most `limit` (default: until exhausted) |
 
 Pass the live segment when the translator uses its start, end or tags:
 
 ```js
 const custom = engine.translator("script_translator",
                                  { namespace: "custom_phrase" });
-for (const candidate of custom.query(input, segment)) {
+for (const candidate of custom.iterate(input, segment)) {
     yield candidate;
 }
 ```
@@ -707,9 +708,21 @@ for (const candidate of custom.query(input, segment)) {
 Candidate ranges always use `context.input` indices, even when `input` queries
 only part of the composition.
 
-The result is a snapshot: all candidates are materialised before `query()`
-returns, and the views remain valid after the call. A later query does not
-disturb them.
+`query()` is a snapshot: all candidates are materialised before it returns, and
+the views remain valid after the call. A later query does not disturb them. Use
+it for small menus or when every candidate is needed anyway.
+
+`iterate()` starts the native query when called, but pulls one candidate per
+`next()`. Breaking out of `for...of`, or calling `iterator.return()`, releases
+the native translation immediately; `next()` after that returns
+`{ done: true }`. With no `limit` it runs until the translation is exhausted,
+so it does not inherit `query()`'s 1,000-candidate default. A positive `limit`
+stops after that many candidates; zero or a negative limit yields none. The
+iterator is single-pass and `[Symbol.iterator]()` returns itself. Candidate
+views from it remain valid after it closes, like `query()` results. An
+unfinished iterator is tied to the component that created the translator
+handle: after that component is destroyed, `next()` throws instead of touching
+a dead native translator, while `return()` still closes it.
 
 ## Reading and changing the composition
 

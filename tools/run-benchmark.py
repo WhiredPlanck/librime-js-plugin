@@ -27,6 +27,7 @@ REPEAT = {
     "translator/date": 500,
     "translator/native_query": 500,
     "translator/native_query_limited": 500,
+    "translator/native_query_lazy": 500,
 }
 
 CASES = [
@@ -37,6 +38,7 @@ CASES = [
     "translator/date",
     "translator/native_query",
     "translator/native_query_limited",
+    "translator/native_query_lazy",
 ]
 
 

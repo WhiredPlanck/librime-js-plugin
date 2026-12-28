@@ -111,12 +111,15 @@ with `module@alias`.
   `refreshNonConfirmedComposition()` and then `context.highlight(index)`.
   `highlight()` returns `false` when the index is unchanged and fires `update`,
   not `select`; it is not a direct assignment to the old `selected_index`.
-- **Limit native translator queries.** `engine.translator(name, { namespace })`
-  exposes `query(input, segment?, limit?)`. It returns a materialised snapshot
-  and defaults to 1,000 candidates, so pass a limit that matches what the script
-  consumes. Ordinary table and script queries usually return a small menu; the
-  snapshot cost matters when one code has many entries or the query runs in a
-  loop. See the benchmark cases in `doc/benchmark.md`.
+- **Stream native translator queries.** `engine.translator(name, { namespace })`
+  exposes `iterate(input, segment?, limit?)` for lazy iteration and
+  `query(input, segment?, limit?)` for a materialised snapshot (default 1,000).
+  A Lua translator loop that breaks early or prefetches a few candidates should
+  port to `iterate()`: it pulls one candidate per `next()`, closes the native
+  translation when the loop breaks or `return()` is called, and runs to
+  exhaustion when `limit` is omitted. Use `query()` for small menus or when the
+  script needs every candidate anyway. See the benchmark cases in
+  `doc/benchmark.md`.
 - **Keep learning deliberate.** Plain candidates created by JavaScript are not
   learned by Rime. Use `userDictionary().candidate(spec)` when Rime should learn
   a component's own word and support its native delete/undo; to disable learning

@@ -1,5 +1,5 @@
 {
-  "note": "Reference values from a Linux RelWithDebInfo build. Budgets are regression guards, not targets; re-baseline deliberately when a change accepts a new cost. rss_delta_mib is the resident cost of the case after its first call; filter/aux_lookup guards the typed-array index against a Map regression. The native query cases compare materializing the default 1000-candidate snapshot with an explicit limit of 5.",
+  "note": "Reference values from a Linux RelWithDebInfo build. Budgets are regression guards, not targets; re-baseline deliberately when a change accepts a new cost. rss_delta_mib is the resident cost of the case after its first call; filter/aux_lookup guards the typed-array index against a Map regression. The native query cases compare materializing the default 1000-candidate snapshot, an explicit limit of 5, and iterate() pulling five candidates before breaking.",
   "cases": {
     "runtime": {
       "rss_total_mib": 12.01,
@@ -59,6 +59,16 @@
       "load_ms": 0.26,
       "rss_delta_mib": 0.21,
       "op_us": 6.3,
+      "budget": {
+        "load_ms": 20,
+        "rss_delta_mib": 4,
+        "op_us": 100
+      }
+    },
+    "translator/native_query_lazy": {
+      "load_ms": 0.28,
+      "rss_delta_mib": 0.21,
+      "op_us": 7.51,
       "budget": {
         "load_ms": 20,
         "rss_delta_mib": 4,

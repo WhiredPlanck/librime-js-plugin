@@ -61,7 +61,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 - **持久化组件数据。** 小型 JSON 状态使用 `store(name)`。静态表作为方案的词典或反查文件；学习内容使用 `userDictionary()`。如果原组件只是用 `LevelDb` 保存自己的记录（例如按编码保存的固定词列表），应改用 `store()`；它不能用来访问 Rime 的用户词典数据库。`sample/js/user_pin.js` 把固定词列表保存为一条 `store()` 记录，由它的处理器、过滤器和翻译器共享。记录应保持较小，因为每次修改都会重写整个文件。
 - **读取已选候选项的身份。** `context.segment.selectedCandidate` 和 `getCandidateAt(index)` 返回带 `genuine`、`with()` 的实时候选视图；`context.getSelectedCandidate()` 只返回普通副本。移植需要学习身份或改写原候选项时，应使用视图。在事件回调中，除非回调必须早于 Rime 推进组合，否则应重新读取实时视图；`select` 钩子默认在 Rime 的处理器之后运行，需要前置处理时使用 `{ order: "before" }`。
 - **改写后移动菜单选择。** 调用 `refreshNonConfirmedComposition()`，再调用 `context.highlight(index)`。索引未变化时 `highlight()` 返回 `false`，发出的是 `update` 而不是 `select`；它不等同于直接给旧的 `selected_index` 赋值。
-- **限制原生翻译器查询。** `engine.translator(name, { namespace })` 提供 `query(input, segment?, limit?)`。它返回已经生成的快照，默认最多 1,000 项，所以应传入与脚本实际消费量相符的 `limit`。普通表项和脚本查询通常只返回少量候选；当同一编码有很多词条或查询位于循环中时，快照开销才明显。见 `doc/benchmark.zh-CN.md` 中的基准用例。
+- **流式读取原生翻译器。** `engine.translator(name, { namespace })` 提供惰性迭代 `iterate(input, segment?, limit?)`，以及返回已生成快照的 `query(input, segment?, limit?)`（默认最多 1,000 项）。Lua 翻译器循环如果提前退出或只预读少量候选项，应移植到 `iterate()`：它每次 `next()` 只拉取一个候选项，循环跳出或调用 `return()` 时立即关闭原生翻译对象，省略 `limit` 时一直运行到耗尽。结果很小或脚本本来就需要全部候选项时使用 `query()`。见 `doc/benchmark.zh-CN.md` 中的基准用例。
 - **明确保留学习行为。** JavaScript 直接生成的普通候选项不会被 Rime 学习。需要 Rime 学习组件自己生成的词，并支持原生删除和撤销时，使用 `userDictionary().candidate(spec)`；需要禁止某个已有候选项被学习时，从菜单中隐藏它，而不是尝试取消单个词条的学习。原生学习还要求方案中存在记忆组件，并且仍遵守 `private_mode`。
 - **让已生成的句子可重新编辑。** 上屏前把分段状态改回 `selected`。`reopenPreviousSegment()` 只重新打开末尾待处理分段，不是撤销确认。
 - **在分段内部截取部分上屏。** 使用 `composition.syllables` 和 `input.slice`；音节区间也是 JavaScript 字符串索引。

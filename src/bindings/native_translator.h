@@ -14,6 +14,9 @@ namespace js {
 struct Classes;
 
 void RegisterNativeTranslator(JSContext* ctx, JSClassID* class_id);
+void RegisterNativeTranslatorIterator(JSContext* ctx,
+                                      JSAtom iterator_atom,
+                                      Classes* classes);
 
 // Wraps a built-in translator so a script can query it for one segment.
 JSValue MakeNativeTranslator(JSContext* ctx,

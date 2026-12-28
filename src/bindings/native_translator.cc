@@ -9,6 +9,10 @@
 #include <rime/translation.h>
 #include <rime/translator.h>
 
+#include <cstdint>
+#include <string>
+#include <utility>
+
 #include "bindings/candidate_view.h"
 #include "bindings/handle.h"
 #include "bindings/rime_module.h"
@@ -27,11 +31,96 @@ namespace {
 struct Native {
     an<Translator> translator;
     Engine* engine = nullptr;
+    // The component lease, copied for iterators so a lazy query does not
+    // outlive the translator that owns raw pointers into its components.
+    LeaseRef lease;
 };
+
+constexpr int kDefaultQueryLimit = 1000;
 
 Native Self(JSContext* ctx, JSValueConst this_value) {
     return UnwrapHandle<Native>(ctx, this_value,
                                 Bindings(ctx).native_translator, "translator");
+}
+
+struct QueryTarget {
+    std::string input;
+    Segment fallback;
+    const Segment* segment = nullptr;
+};
+
+// Reads the input and live segment shared by query() and iterate(). Returns
+// false after throwing when the input is missing.
+bool ReadQueryTarget(JSContext* ctx,
+                     int argc,
+                     JSValueConst* argv,
+                     const char* method,
+                     QueryTarget* target) {
+    if (argc < 1) {
+        JS_ThrowTypeError(ctx, "%s requires an input", method);
+        return false;
+    }
+    target->input = ToString(ctx, argv[0]);
+    target->segment = nullptr;
+    if (argc > 1 && !JS_IsUndefined(argv[1]) && !JS_IsNull(argv[1])) {
+        target->segment = LiveSegment(ctx, argv[1]);
+    }
+    if (!target->segment) {
+        target->fallback.start = 0;
+        target->fallback.end = static_cast<int>(target->input.size());
+        target->segment = &target->fallback;
+    }
+    return true;
+}
+
+// State behind one lazy native query. A rime Translation is single-pass, and
+// its concrete implementations keep raw pointers to the translator that made
+// it, so `native` is retained until the iterator is closed.
+struct QueryIterator {
+    Native native;
+    an<Translation> translation;
+    std::string input;
+    uint32_t emitted = 0;
+    uint32_t limit = 0;
+    bool has_limit = false;
+    bool started = false;
+    bool done = false;
+};
+
+void CloseIterator(QueryIterator* iterator) {
+    iterator->done = true;
+    // Drop the translation before the translator: a Translation may still
+    // refer to the translator in its destructor.
+    iterator->translation.reset();
+    iterator->native.translator.reset();
+}
+
+void DestroyIterator(JSRuntime* runtime, JSValue object) {
+    delete static_cast<QueryIterator*>(
+        JS_GetOpaque(object, Bindings(runtime).native_translator_iterator));
+}
+
+// Returns null after JS_GetOpaque2 has thrown.
+QueryIterator* IteratorSelf(JSContext* ctx, JSValueConst this_value) {
+    return static_cast<QueryIterator*>(JS_GetOpaque2(
+        ctx, this_value, Bindings(ctx).native_translator_iterator));
+}
+
+JSValue Done(JSContext* ctx) {
+    Value result = NewObject(ctx);
+    SetProperty(ctx, result.get(), "done", NewBool(ctx, true).get());
+    return result.release();
+}
+
+an<Translation> StartTranslation(const Native& native,
+                                 const std::string& input,
+                                 const Segment* segment,
+                                 std::string* composition_input) {
+    if (!native.engine || !native.engine->context()) {
+        throw Exception("the translator has no engine context", "");
+    }
+    *composition_input = native.engine->context()->input();
+    return native.translator->Query(input, *segment);
 }
 
 // Pulls the translation eagerly so every candidate can outlive the query. A
@@ -42,33 +131,20 @@ JSValue Query(JSContext* ctx,
               int argc,
               JSValueConst* argv) noexcept {
     return Guard(ctx, [&] {
-        if (argc < 1) {
-            return JS_ThrowTypeError(ctx, "query requires an input");
+        QueryTarget target;
+        if (!ReadQueryTarget(ctx, argc, argv, "query", &target)) {
+            return JS_EXCEPTION;
         }
-        const std::string input = ToString(ctx, argv[0]);
-        const Segment* segment = nullptr;
-        if (argc > 1 && !JS_IsUndefined(argv[1]) && !JS_IsNull(argv[1])) {
-            segment = LiveSegment(ctx, argv[1]);
-        }
-        Segment fallback;
-        if (!segment) {
-            fallback.start = 0;
-            fallback.end = static_cast<int>(input.size());
-            segment = &fallback;
-        }
-        int limit = 1000;
+        int limit = kDefaultQueryLimit;
         if (argc > 2 && JS_IsNumber(argv[2])) {
             limit = ToInt32(ctx, argv[2]);
         }
         const Native native = Self(ctx, self);
-        if (!native.engine || !native.engine->context()) {
-            throw Exception("the translator has no engine context", "");
-        }
-        Context* context = native.engine->context();
-        const std::string composition_input = context->input();
+        std::string composition_input;
         JSValue result = JS_NewArray(ctx);
         uint32_t length = 0;
-        an<Translation> translation = native.translator->Query(input, *segment);
+        an<Translation> translation = StartTranslation(
+            native, target.input, target.segment, &composition_input);
         for (; translation && !translation->exhausted() && length < limit;
              translation->Next()) {
             if (const auto candidate = translation->Peek()) {
@@ -88,14 +164,175 @@ JSValue Query(JSContext* ctx,
     });
 }
 
+// Starts a query now, while the live segment is valid, and exposes its
+// candidates one at a time through the iterator protocol.
+JSValue Iterate(JSContext* ctx,
+                JSValueConst self,
+                int argc,
+                JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        QueryTarget target;
+        if (!ReadQueryTarget(ctx, argc, argv, "iterate", &target)) {
+            return JS_EXCEPTION;
+        }
+        QueryIterator iterator;
+        iterator.native = Self(ctx, self);
+        if (argc > 2 && JS_IsNumber(argv[2])) {
+            const int32_t limit = ToInt32(ctx, argv[2]);
+            iterator.has_limit = true;
+            iterator.limit = limit > 0 ? static_cast<uint32_t>(limit) : 0;
+        }
+        iterator.translation = StartTranslation(
+            iterator.native, target.input, target.segment, &iterator.input);
+        if (iterator.has_limit && iterator.limit == 0) {
+            CloseIterator(&iterator);
+        }
+
+        JSValue object =
+            JS_NewObjectClass(ctx, Bindings(ctx).native_translator_iterator);
+        if (JS_IsException(object)) {
+            return object;
+        }
+        auto* state = new QueryIterator(std::move(iterator));
+        if (JS_SetOpaque(object, state) < 0) {
+            delete state;
+            JS_FreeValue(ctx, object);
+            return JS_ThrowInternalError(ctx, "cannot attach iterator state");
+        }
+        return object;
+    });
+}
+
+an<Candidate> PullCandidate(QueryIterator* iterator) {
+    for (;;) {
+        if (iterator->has_limit && iterator->emitted >= iterator->limit) {
+            CloseIterator(iterator);
+            return nullptr;
+        }
+        if (!iterator->translation) {
+            CloseIterator(iterator);
+            return nullptr;
+        }
+        // A rime translation starts at Peek(); Next() advances it. Only
+        // advance when the consumer asks for another candidate.
+        if (iterator->started) {
+            iterator->translation->Next();
+        } else {
+            iterator->started = true;
+        }
+        if (iterator->translation->exhausted()) {
+            CloseIterator(iterator);
+            return nullptr;
+        }
+        const an<Candidate> candidate = iterator->translation->Peek();
+        if (candidate) {
+            ++iterator->emitted;
+            return candidate;
+        }
+    }
+}
+
+JSValue Next(JSContext* ctx,
+             JSValueConst self,
+             int /*argc*/,
+             JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx, [&] {
+        QueryIterator* iterator = IteratorSelf(ctx, self);
+        if (!iterator) {
+            return JS_EXCEPTION;
+        }
+        if (iterator->done) {
+            return Done(ctx);
+        }
+        if (!iterator->native.lease.alive()) {
+            CloseIterator(iterator);
+            throw Exception(
+                "translator is no longer live; it belonged to a component "
+                "that has been destroyed",
+                "");
+        }
+        const an<Candidate> candidate = PullCandidate(iterator);
+        if (!candidate) {
+            return Done(ctx);
+        }
+        Value result = NewObject(ctx);
+        SetProperty(ctx, result.get(), "done", NewBool(ctx, false).get());
+        SetProperty(ctx, result.get(), "value",
+                    CandidateToView(ctx, Bindings(ctx).candidate_view,
+                                    candidate, LeaseRef(), iterator->input)
+                        .get());
+        return result.release();
+    });
+}
+
+JSValue Return(JSContext* ctx,
+               JSValueConst self,
+               int /*argc*/,
+               JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx, [&] {
+        QueryIterator* iterator = IteratorSelf(ctx, self);
+        if (!iterator) {
+            return JS_EXCEPTION;
+        }
+        CloseIterator(iterator);
+        return Done(ctx);
+    });
+}
+
+JSValue SymbolIterator(JSContext* ctx,
+                       JSValueConst self,
+                       int /*argc*/,
+                       JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx, [&] {
+        if (!IteratorSelf(ctx, self)) {
+            return JS_EXCEPTION;
+        }
+        return JS_DupValue(ctx, self);
+    });
+}
+
 }  // namespace
 
 void RegisterNativeTranslator(JSContext* ctx, JSClassID* class_id) {
     static const Method kMethods[] = {
         {"query", Query, 3},
+        {"iterate", Iterate, 3},
     };
     DefineClass(ctx, "Translator", class_id, kMethods,
                 sizeof(kMethods) / sizeof(kMethods[0]), DestroyHandle<Native>);
+}
+
+void RegisterNativeTranslatorIterator(JSContext* ctx,
+                                      JSAtom iterator_atom,
+                                      Classes* classes) {
+    static const Method kMethods[] = {
+        {"next", Next, 0},
+        {"return", Return, 0},
+    };
+    DefineClass(ctx, "TranslatorIterator", &classes->native_translator_iterator,
+                kMethods, sizeof(kMethods) / sizeof(kMethods[0]),
+                DestroyIterator);
+
+    // The iterator is iterable itself, so `for (const candidate of
+    // table.iterate(...))` works as it does on a generator.
+    JSValue prototype =
+        JS_GetClassProto(ctx, classes->native_translator_iterator);
+    if (JS_IsException(prototype)) {
+        ThrowPending(ctx);
+    }
+    JSValue start =
+        JS_NewCFunction(ctx, SymbolIterator, "[Symbol.iterator]", 0);
+    if (JS_IsException(start)) {
+        JS_FreeValue(ctx, prototype);
+        ThrowPending(ctx);
+    }
+    // Takes ownership of start, whether it succeeds or not.
+    if (JS_DefinePropertyValue(ctx, prototype, iterator_atom, start,
+                               JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE) < 0) {
+        JS_FreeValue(ctx, prototype);
+        ThrowPending(ctx);
+    }
+    JS_FreeValue(ctx, prototype);
 }
 
 JSValue MakeNativeTranslator(JSContext* ctx,
@@ -120,10 +357,10 @@ JSValue MakeNativeTranslator(JSContext* ctx,
         if (!translator) {
             throw Exception("cannot create the translator '" + name + "'", "");
         }
-        Native native{std::move(translator), engine};
+        LeaseRef lease = Runtime::From(ctx)->calls().FrameLease();
+        Native native{std::move(translator), engine, lease};
         return WrapHandle(ctx, classes.native_translator, std::move(native),
-                          Runtime::From(ctx)->calls().FrameLease(),
-                          "translator")
+                          std::move(lease), "translator")
             .release();
     } catch (const std::exception& error) {
         throw Exception(error.what(), "");

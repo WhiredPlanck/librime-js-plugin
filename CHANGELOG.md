@@ -8,6 +8,10 @@ for the previous contract breaks.
 
 ### Added
 
+- `engine.translator(...).iterate(input, segment?, limit?)` lazily yields native
+  translator candidates, running to exhaustion by default and releasing the
+  translation on `return()` or a `for...of` break. `query()` remains a
+  materialised snapshot.
 - `userDictionary(...).candidate({ text, customCode, ... })` returns an
   opaque candidate output that Rime's native memory learns on commit and
   deletes with the candidate. `candidate.with()` preserves that identity.

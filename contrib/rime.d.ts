@@ -434,6 +434,15 @@ declare module "rime" {
      * always use context.input indices, even for a shorter query string.
      */
     query(input: string, segment?: Segment | null, limit?: number): Candidate[];
+    /**
+     * Lazily pulls candidates as `next()` is called. Candidate ranges always
+     * use context.input indices; the views stay valid after the iterator is
+     * closed. With no limit it runs to exhaustion; a non-positive limit yields
+     * nothing. Breaking out of `for...of` calls `return()` and releases the
+     * native translation. A returned iterator is single-pass and tied to the
+     * component that made the translator handle.
+     */
+    iterate(input: string, segment?: Segment | null, limit?: number): IterableIterator<Candidate>;
   }
 
   /** rime: `Engine`. */

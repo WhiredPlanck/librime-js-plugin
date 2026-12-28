@@ -49,6 +49,7 @@ directly with `--case NAME` and `--repeat N`.
 | `translator/date` | one date translator query |
 | `translator/native_query` | a native `translator.query()` with the default 1000-candidate snapshot over a generated 1,200-entry table |
 | `translator/native_query_limited` | the same query with an explicit `limit` of 5 |
+| `translator/native_query_lazy` | a native `translator.iterate()` that pulls five candidates and breaks |
 
 Each case reports `load_ms`, `op_us` and the RSS delta.
 
@@ -63,7 +64,9 @@ The native query cases guard the cost of wrapping a built-in translator.
 materializes up to 1,000 candidates before JavaScript sees them. Passing a
 limit stops that work early; pass one that matches what the script actually
 consumes. Ordinary table and script queries usually return only a small menu,
-where the default is cheap.
+where the default is cheap. When a component consumes only a prefix or loops
+over candidates, `translator.iterate()` pulls one candidate per `next()` and
+has no default cap; closing the iterator releases the native translation.
 
 ## Regression budgets
 

@@ -287,6 +287,7 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
         entry.register_class(ctx, &(classes.*entry.id));
     }
     RegisterLearnableCandidate(ctx, &classes.learnable_candidate);
+    RegisterNativeTranslatorIterator(ctx, iterator_atom, &classes);
     RegisterTranslationIterable(ctx, iterator_atom, classes);
 
     JSModuleDef* module = JS_NewCModule(ctx, "rime", InitRimeModule);

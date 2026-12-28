@@ -45,6 +45,7 @@ struct Classes {
     // A built-in processor a script runs itself.
     JSClassID native_processor = 0;
     JSClassID native_translator = 0;
+    JSClassID native_translator_iterator = 0;
 };
 
 // Registers the native classes and the "rime" module that exports them.

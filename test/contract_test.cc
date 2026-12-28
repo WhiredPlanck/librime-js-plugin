@@ -3,18 +3,23 @@
 
 #include <gtest/gtest.h>
 #include <rime/candidate.h>
+#include <rime/component.h>
 #include <rime/config.h>
 #include <rime/context.h>
 #include <rime/dict/vocabulary.h>
 #include <rime/gear/translator_commons.h>
 #include <rime/key_event.h>
 #include <rime/menu.h>
+#include <rime/registry.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
 #include <rime/service.h>
 #include <rime/translation.h>
+#include <rime/translator.h>
 
+#include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -81,6 +86,74 @@ an<Phrase> PhraseWithVertices(const std::string& text,
     phrase->set_syllabifier(New<FixedSyllabifier>(std::move(vertices)));
     return phrase;
 }
+
+// A test-only native translator whose translation records each pull, so lazy
+// native queries can be checked for work they do not do.
+constexpr const char* kCountingTranslator = "contract_counting_translator";
+constexpr size_t kCountingCandidates = 1001;
+
+int counting_queries = 0;
+int counting_peeks = 0;
+int counting_nexts = 0;
+int counting_destroyed = 0;
+
+class CountingTranslation : public Translation {
+public:
+    explicit CountingTranslation(size_t count) : count_(count) {
+        set_exhausted(count_ == 0);
+    }
+
+    ~CountingTranslation() override { ++counting_destroyed; }
+
+    bool Next() override {
+        ++counting_nexts;
+        ++index_;
+        if (index_ >= count_) {
+            set_exhausted(true);
+        }
+        return !exhausted();
+    }
+
+    an<Candidate> Peek() override {
+        if (exhausted()) {
+            return nullptr;
+        }
+        ++counting_peeks;
+        return New<SimpleCandidate>("counting", 0, 1,
+                                    "c" + std::to_string(index_));
+    }
+
+private:
+    size_t count_;
+    size_t index_ = 0;
+};
+
+class CountingTranslator : public Translator {
+public:
+    using Translator::Translator;
+
+    an<Translation> Query(const string& /*input*/,
+                          const Segment& /*segment*/) override {
+        ++counting_queries;
+        return New<CountingTranslation>(kCountingCandidates);
+    }
+};
+
+class ScopedCountingTranslator {
+public:
+    ScopedCountingTranslator() {
+        Registry::instance().Register(kCountingTranslator,
+                                      new Component<CountingTranslator>);
+        counting_queries = 0;
+        counting_peeks = 0;
+        counting_nexts = 0;
+        counting_destroyed = 0;
+    }
+
+    ~ScopedCountingTranslator() {
+        Registry::instance().Unregister(kCountingTranslator);
+    }
+};
 
 // What the menu does: ask the filter about the segment, then apply it.
 // Runs a filter on a three-character segment of the engine's own composition,
@@ -209,6 +282,224 @@ TEST_F(GearTest, NativeTranslatorCandidateRangeCanBeRewritten) {
     EXPECT_TRUE(As<Phrase>(genuine));
     EXPECT_EQ(genuine->start(), 3u);
     EXPECT_EQ(genuine->end(), 4u);
+}
+
+TEST_F(GearTest, NativeTranslatorIteratePullsCandidatesOneAtATime) {
+    ScopedCountingTranslator registered;
+    WriteModule("lazy_iter_probe", R"(
+        export function create({ engine }) {
+            const native = engine.translator("contract_counting_translator");
+            return {
+                *translate(input, segment) {
+                    const iterator = native.iterate(input, segment);
+                    const first = iterator.next();
+                    const iterable = iterator[Symbol.iterator]() === iterator;
+                    const second = iterator.next();
+                    const closed = iterator.return();
+                    const after = iterator.next();
+                    const again = iterator.return();
+                    yield {
+                        text: `${first.done}:${first.value.text}|${iterable}|` +
+                              `${second.value.text}|${closed.done}:${after.done}:${again.done}`,
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("lazy_iter_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "false:c0|true|c1|true:true:true");
+    // Two candidates were asked for and one advance was needed to reach the
+    // second. Closing released the native translation at once.
+    EXPECT_EQ(counting_queries, 1);
+    EXPECT_EQ(counting_peeks, 2);
+    EXPECT_EQ(counting_nexts, 1);
+    EXPECT_EQ(counting_destroyed, 1);
+}
+
+TEST_F(GearTest, NativeTranslatorIterateHasNoDefaultSnapshotLimit) {
+    ScopedCountingTranslator registered;
+    WriteModule("lazy_iter_all", R"(
+        export function create({ engine }) {
+            const native = engine.translator("contract_counting_translator");
+            return {
+                *translate(input, segment) {
+                    const candidates = [...native.iterate(input, segment)];
+                    yield { text: String(candidates.length) };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("lazy_iter_all"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"1001"}));
+    EXPECT_EQ(counting_queries, 1);
+    EXPECT_EQ(counting_peeks, 1001);
+    EXPECT_EQ(counting_nexts, 1001);
+    EXPECT_EQ(counting_destroyed, 1);
+}
+
+TEST_F(GearTest, NativeTranslatorIterateClosesWhenForOfBreaks) {
+    ScopedCountingTranslator registered;
+    WriteModule("lazy_iter_break", R"(
+        export function create({ engine }) {
+            const native = engine.translator("contract_counting_translator");
+            return {
+                *translate(input, segment) {
+                    let text = "";
+                    for (const candidate of native.iterate(input, segment)) {
+                        text = candidate.text;
+                        break;
+                    }
+                    yield { text };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("lazy_iter_break"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"c0"}));
+    EXPECT_EQ(counting_queries, 1);
+    EXPECT_EQ(counting_peeks, 1);
+    EXPECT_EQ(counting_nexts, 0);
+    EXPECT_EQ(counting_destroyed, 1);
+}
+
+TEST_F(GearTest, NativeTranslatorIterateLimitsAndKeepsRanges) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"ni"};
+    WritePrism(deployer.staging_dir, "native_lazy", syllabary);
+    const auto found = syllabary.find("ni");
+    ASSERT_NE(found, syllabary.end());
+    const auto id =
+        static_cast<SyllableId>(std::distance(syllabary.begin(), found));
+    Vocabulary vocabulary;
+    for (const char* text : {"你", "泥", "尼", "拟"}) {
+        ASSERT_TRUE(vocabulary.AddEntry(text, &id, 1, 1.0));
+    }
+    {
+        Table table(deployer.staging_dir / "native_lazy.table.bin");
+        ASSERT_TRUE(
+            table.Build(syllabary, vocabulary, vocabulary.entries.size()));
+        ASSERT_TRUE(table.Save());
+    }
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("native_lazy/dictionary", "native_lazy"));
+    ASSERT_TRUE(config->SetString("native_lazy/prism", "native_lazy"));
+    ASSERT_TRUE(config->SetBool("native_lazy/enable_completion", true));
+
+    WriteModule("lazy_iter_limits", R"(
+        export function create({ engine }) {
+            const table = engine.translator("table_translator",
+                                            { namespace: "native_lazy" });
+            return {
+                *translate(input, segment) {
+                    const failures = [];
+                    const all = [...table.iterate(input, segment)];
+                    if (all.length !== 4) {
+                        failures.push(`all:${all.length}`);
+                    }
+                    if (!all.every((cand) => cand.start === 1 && cand.end === 3)) {
+                        failures.push("ranges");
+                    }
+                    const limited = [...table.iterate(input, segment, 2)];
+                    if (limited.length !== 2) {
+                        failures.push(`limited:${limited.length}`);
+                    }
+                    const none = [...table.iterate(input, segment, 0)];
+                    if (none.length !== 0) {
+                        failures.push(`zero:${none.length}`);
+                    }
+                    let consumed = 0;
+                    for (const candidate of table.iterate(input, segment)) {
+                        consumed++;
+                        break;
+                    }
+                    if (consumed !== 1) {
+                        failures.push(`break:${consumed}`);
+                    }
+                    const iterator = table.iterate(input, segment);
+                    const first = iterator.next();
+                    const second = iterator.next();
+                    if (first.done || second.done ||
+                        !first.value || !second.value) {
+                        failures.push("next");
+                    }
+                    if (iterator[Symbol.iterator]() !== iterator) {
+                        failures.push("iterable");
+                    }
+                    if (!iterator.return().done || !iterator.next().done) {
+                        failures.push("close");
+                    }
+                    // A view from the iterator stays usable after closing it.
+                    if (first.value.start !== 1 || first.value.end !== 3 ||
+                        !first.value.text) {
+                        failures.push("saved");
+                    }
+                    let threw = false;
+                    try {
+                        table.iterate();
+                    } catch (error) {
+                        threw = String(error.message).includes("requires an input");
+                    }
+                    if (!threw) {
+                        failures.push("input");
+                    }
+                    yield { text: failures.length ? failures.join("; ") : "ok" };
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->Clear();
+    context->set_input("\xe4\xbd\xa0ni");
+    Segment segment(3, 5);
+    segment.tags.insert("abc");
+
+    JsTranslator translator(TicketFor("lazy_iter_limits"), host_);
+    EXPECT_EQ(Texts(translator.Query("ni", segment)),
+              (std::vector<std::string>{"ok"}));
+}
+
+TEST_F(GearTest, NativeTranslatorIterateIsRefusedAfterComponentDestroyed) {
+    ScopedCountingTranslator registered;
+    WriteModule("lazy_iter_hoarder", R"(
+        export function create({ engine }) {
+            const native = engine.translator("contract_counting_translator");
+            globalThis.keptIterator = native.iterate("x");
+            return {};
+        })");
+    WriteModule("lazy_iter_reader", R"(
+        export function create() {
+            return {
+                *translate() {
+                    let message = "";
+                    try {
+                        globalThis.keptIterator.next();
+                        message = "allowed";
+                    } catch (error) {
+                        message = String(error.message).includes("no longer live")
+                            ? "refused"
+                            : String(error.message);
+                    }
+                    const closed = globalThis.keptIterator.return();
+                    const after = globalThis.keptIterator.next();
+                    yield { text: `${message}:${closed.done}:${after.done}` };
+                },
+            };
+        })");
+
+    {
+        JsTranslator old(TicketFor("lazy_iter_hoarder"), host_);
+    }
+    JsTranslator reader(TicketFor("lazy_iter_reader"), host_);
+    EXPECT_EQ(Texts(reader.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"refused:true:true"}));
+    EXPECT_EQ(counting_queries, 1);
+    EXPECT_EQ(counting_destroyed, 1);
 }
 
 TEST_F(GearTest, FilterWithoutAResultLeavesTheUpstreamAlone) {

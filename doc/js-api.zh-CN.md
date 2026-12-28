@@ -556,20 +556,23 @@ const result = selector.process(parseKey("2"));  // "accepted"
 | 方法 | 结果 |
 | --- | --- |
 | `query(input, segment?, limit?)` | `Candidate[]`，最多 `limit` 项，默认 `1000` |
+| `iterate(input, segment?, limit?)` | 惰性 `IterableIterator<Candidate>`，最多 `limit` 项，默认直到耗尽 |
 
 原生翻译器使用分段的起止位置或标签时，应传入实时分段：
 
 ```js
 const custom = engine.translator("script_translator",
                                  { namespace: "custom_phrase" });
-for (const candidate of custom.query(input, segment)) {
+for (const candidate of custom.iterate(input, segment)) {
     yield candidate;
 }
 ```
 
 候选项范围始终使用 `context.input` 索引，即使 `input` 只查询组合输入的一部分。
 
-返回结果是快照。所有候选项在 `query()` 返回前已经生成，视图在调用后仍有效；后续查询不会使前一次结果失效。
+`query()` 返回快照。所有候选项在 `query()` 返回前已经生成，视图在调用后仍有效；后续查询不会使前一次结果失效。结果很小或本来就需要全部候选项时使用它。
+
+`iterate()` 在调用时开始原生查询，但每次 `next()` 只拉取一个候选项。跳出 `for...of` 或调用 `iterator.return()` 会立即释放原生翻译对象；之后 `next()` 返回 `{ done: true }`。省略 `limit` 时一直运行到翻译器耗尽，不复用 `query()` 默认的 1,000 项上限。正的 `limit` 在达到数量后停止；零或负数不产生候选项。迭代器只能遍历一次，`[Symbol.iterator]()` 返回自身。它产生的候选项视图在关闭后仍有效，与 `query()` 的结果一致。尚未结束的迭代器绑定到创建翻译器句柄的组件：组件销毁后，`next()` 会抛错而不是访问已释放的原生翻译器；`return()` 仍可关闭迭代器。
 
 ## 读取和修改输入组合
 
