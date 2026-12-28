@@ -38,10 +38,14 @@ python3 plugins/js-plugin/tools/run-benchmark.py \
 | `filter/sort_by_pinyin` | 对 100 个候选项执行一次过滤 |
 | `filter/aux_lookup` | 加载 40,502 行辅助码表并执行一次查询 |
 | `translator/date` | 执行一次日期翻译查询 |
+| `translator/native_query` | 通过生成的 1,200 条同码表执行原生 `translator.query()`，使用默认的 1,000 条快照上限 |
+| `translator/native_query_limited` | 同一查询，显式传入 `limit: 5` |
 
 每个用例报告 `load_ms`、`op_us` 和 RSS 差值。
 
 过滤器和翻译器用例覆盖两种常见路径：遍历并改写整个菜单，以及回答一次查询。`runtime` 给出比较用的内存下限。辅助码用例检查静态表的内存表示：源文件只有约 `298 KiB`，但由 40,000 个代码数组组成的 `Map` 会超过几兆字节的 RSS 阈值。
+
+原生查询用例检查包装内置翻译器的开销。`query()` 返回快照，因此不传 `limit` 时会在 JavaScript 看到结果前生成最多 1,000 个候选项。传入合适的 `limit` 可以提前停止；应按脚本实际使用的数量传入。普通表项和脚本翻译查询通常只返回少量候选，此时默认上限的开销很小。
 
 ## 回归阈值
 

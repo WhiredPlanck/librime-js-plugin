@@ -47,6 +47,8 @@ directly with `--case NAME` and `--repeat N`.
 | `filter/sort_by_pinyin` | one filter call over 100 candidates |
 | `filter/aux_lookup` | load a 40,502-row auxiliary table and run one lookup |
 | `translator/date` | one date translator query |
+| `translator/native_query` | a native `translator.query()` with the default 1000-candidate snapshot over a generated 1,200-entry table |
+| `translator/native_query_limited` | the same query with an explicit `limit` of 5 |
 
 Each case reports `load_ms`, `op_us` and the RSS delta.
 
@@ -55,6 +57,13 @@ rewriting a whole menu, and answering one query. `runtime` gives the floor both
 are compared with. The auxiliary-code case guards the static table
 representation: the source file is about `298 KiB`, but a `Map` of 40,000 code
 arrays exceeds a several-megabyte RSS budget.
+
+The native query cases guard the cost of wrapping a built-in translator.
+`query()` returns a snapshot, so leaving its default `limit` in place
+materializes up to 1,000 candidates before JavaScript sees them. Passing a
+limit stops that work early; pass one that matches what the script actually
+consumes. Ordinary table and script queries usually return only a small menu,
+where the default is cheap.
 
 ## Regression budgets
 

@@ -1,24 +1,24 @@
 {
-  "note": "Reference values from a Linux RelWithDebInfo build. Budgets are regression guards, not targets; re-baseline deliberately when a change accepts a new cost. rss_delta_mib is the resident cost of the case after its first call; filter/aux_lookup guards the typed-array index against a Map regression.",
+  "note": "Reference values from a Linux RelWithDebInfo build. Budgets are regression guards, not targets; re-baseline deliberately when a change accepts a new cost. rss_delta_mib is the resident cost of the case after its first call; filter/aux_lookup guards the typed-array index against a Map regression. The native query cases compare materializing the default 1000-candidate snapshot with an explicit limit of 5.",
   "cases": {
     "runtime": {
-      "rss_total_mib": 11.96,
+      "rss_total_mib": 12.01,
       "budget": {
         "rss_total_mib": 24
       }
     },
     "load/sort_by_pinyin": {
-      "load_ms": 0.31,
-      "rss_delta_mib": 0.13,
+      "load_ms": 0.33,
+      "rss_delta_mib": 0.26,
       "budget": {
         "load_ms": 20,
         "rss_delta_mib": 4
       }
     },
     "filter/sort_by_pinyin": {
-      "load_ms": 0.32,
-      "rss_delta_mib": 0.16,
-      "op_us": 343.8,
+      "load_ms": 0.33,
+      "rss_delta_mib": 0.29,
+      "op_us": 342.16,
       "budget": {
         "load_ms": 20,
         "rss_delta_mib": 8,
@@ -26,9 +26,9 @@
       }
     },
     "filter/aux_lookup": {
-      "load_ms": 51.15,
-      "rss_delta_mib": 2.63,
-      "op_us": 10.3,
+      "load_ms": 55.16,
+      "rss_delta_mib": 2.48,
+      "op_us": 11.75,
       "budget": {
         "load_ms": 120,
         "rss_delta_mib": 6,
@@ -36,9 +36,29 @@
       }
     },
     "translator/date": {
-      "load_ms": 0.23,
-      "rss_delta_mib": 0.27,
-      "op_us": 5.32,
+      "load_ms": 0.26,
+      "rss_delta_mib": 0.17,
+      "op_us": 6.07,
+      "budget": {
+        "load_ms": 20,
+        "rss_delta_mib": 4,
+        "op_us": 100
+      }
+    },
+    "translator/native_query": {
+      "load_ms": 0.25,
+      "rss_delta_mib": 0.21,
+      "op_us": 802.36,
+      "budget": {
+        "load_ms": 20,
+        "rss_delta_mib": 4,
+        "op_us": 3000
+      }
+    },
+    "translator/native_query_limited": {
+      "load_ms": 0.26,
+      "rss_delta_mib": 0.21,
+      "op_us": 6.3,
       "budget": {
         "load_ms": 20,
         "rss_delta_mib": 4,

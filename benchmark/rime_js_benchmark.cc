@@ -7,6 +7,9 @@
 #include <rime/common.h>
 #include <rime/config.h>
 #include <rime/context.h>
+#include <rime/dict/prism.h>
+#include <rime/dict/table.h>
+#include <rime/dict/vocabulary.h>
 #include <rime/engine.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
@@ -120,12 +123,13 @@ struct Bench {
           host(std::make_shared<Host>()) {
         if (host) {
             host->runtime()->SetSearchPaths(
-                {std::filesystem::path(RIME_JS_SAMPLE_DIR) / "js"});
+                {std::filesystem::path(RIME_JS_SAMPLE_DIR) / "js",
+                 directory / "js"});
         }
     }
 
     Ticket TicketFor(const std::string& name) const {
-        return Ticket(engine.get(), name);
+        return Ticket(engine.get(), "", name);
     }
 };
 
@@ -173,6 +177,36 @@ bool WriteAuxTable(const std::filesystem::path& dir,
         }
         output << text << "=n" << i << "\n";
     }
+    return static_cast<bool>(output);
+}
+
+bool WriteNativeTable(const std::filesystem::path& dir,
+                      const std::string& name,
+                      const std::string& code,
+                      size_t rows) {
+    Syllabary syllabary{code};
+    Prism prism(dir / (name + ".prism.bin"));
+    if (!prism.Build(syllabary) || !prism.Save()) {
+        return false;
+    }
+    Vocabulary vocabulary;
+    SyllableId id = 0;
+    for (size_t i = 0; i < rows; ++i) {
+        const std::string text = code + std::to_string(i);
+        if (!vocabulary.AddEntry(text, &id, 1,
+                                 1.0 - static_cast<double>(i) / rows)) {
+            return false;
+        }
+    }
+    Table table(dir / (name + ".table.bin"));
+    return table.Build(syllabary, vocabulary, rows) && table.Save();
+}
+
+bool WriteText(const std::filesystem::path& file, const std::string& text) {
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    std::ofstream output(file, std::ios::binary | std::ios::trunc);
+    output << text;
     return static_cast<bool>(output);
 }
 
@@ -290,6 +324,73 @@ Result RunTranslatorDate(Bench& bench, int repeat) {
     return result;
 }
 
+// A generated dictionary with many entries under one code makes the cost of
+// materializing native translator results visible. The plain case uses the
+// default 1000-candidate limit; the limited case passes limit = 5.
+Result RunTranslatorNative(Bench& bench,
+                           int repeat,
+                           const std::string& name,
+                           int limit) {
+    Result result;
+    result.name = name;
+    result.repeat = repeat;
+
+    const std::string dictionary = "native_query_dict";
+    const std::string input = "a";
+    if (!WriteNativeTable(bench.dir, dictionary, input, 1200)) {
+        std::cerr << "cannot write the native query dictionary\n";
+        return result;
+    }
+
+    Config* config = bench.engine->schema()->config();
+    config->SetString("native_query/dictionary", dictionary);
+    config->SetString("native_query/prism", dictionary);
+    config->SetBool("native_query/enable_completion", false);
+    config->SetBool("native_query/enable_sentence", false);
+    config->SetBool("native_query/enable_user_dict", false);
+    if (limit > 0) {
+        config->SetInt("native_query/limit", limit);
+    }
+    if (!WriteText(bench.dir / "js" / "native_query.js", R"(
+export function create({ engine, namespace }) {
+    const config = engine.schema.config;
+    const table = engine.translator("table_translator", { namespace });
+    const limit = config.getInt(`${namespace}/limit`);
+    return {
+        *translate(input, segment) {
+            const hits = limit === undefined
+                ? table.query(input, segment)
+                : table.query(input, segment, limit);
+            yield { text: `${hits.length}:${hits[0] ? hits[0].text : ""}` };
+        },
+    };
+}
+)")) {
+        std::cerr << "cannot write the native query module\n";
+        return result;
+    }
+
+    bench.engine->context()->set_input(input);
+    const double before = RssMiB();
+    const auto load_started = std::chrono::steady_clock::now();
+    JsTranslator translator(bench.TicketFor("native_query"), bench.host);
+    result.load_ms = SinceMs(load_started);
+    result.rss_total_mib = RssMiB();
+    result.rss_delta_mib = std::max(0.0, result.rss_total_mib - before);
+
+    Segment segment(0, input.size());
+    segment.tags.insert("abc");
+    for (int i = 0; i < 10; ++i) {
+        Drain(translator.Query(input, segment));
+    }
+    const auto started = std::chrono::steady_clock::now();
+    for (int i = 0; i < repeat; ++i) {
+        Drain(translator.Query(input, segment));
+    }
+    result.op_us = SinceUs(started) / repeat;
+    return result;
+}
+
 void PrintJson(const Result& result) {
     std::cout << std::fixed << std::setprecision(2) << "{\"case\":\""
               << result.name << "\",\"load_ms\":" << result.load_ms
@@ -302,7 +403,8 @@ void PrintJson(const Result& result) {
 int Usage() {
     std::cerr << "usage: rime-js-benchmark --case NAME [--repeat N]\n"
               << "cases: runtime, load/sort_by_pinyin, filter/sort_by_pinyin,\n"
-              << "       filter/aux_lookup, translator/date\n";
+              << "       filter/aux_lookup, translator/date,\n"
+              << "       translator/native_query, translator/native_query_limited\n";
     return 2;
 }
 
@@ -354,6 +456,12 @@ int main(int argc, char** argv) {
             result = rime::js::RunFilterAux(bench, repeat);
         } else if (case_name == "translator/date") {
             result = rime::js::RunTranslatorDate(bench, repeat);
+        } else if (case_name == "translator/native_query") {
+            result = rime::js::RunTranslatorNative(
+                bench, repeat, case_name, 0);
+        } else if (case_name == "translator/native_query_limited") {
+            result = rime::js::RunTranslatorNative(
+                bench, repeat, case_name, 5);
         } else {
             std::cerr << "unknown case: " << case_name << "\n";
             return rime::js::Usage();

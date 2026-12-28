@@ -25,6 +25,8 @@ REPEAT = {
     "filter/sort_by_pinyin": 500,
     "filter/aux_lookup": 500,
     "translator/date": 500,
+    "translator/native_query": 500,
+    "translator/native_query_limited": 500,
 }
 
 CASES = [
@@ -33,6 +35,8 @@ CASES = [
     "filter/sort_by_pinyin",
     "filter/aux_lookup",
     "translator/date",
+    "translator/native_query",
+    "translator/native_query_limited",
 ]
 
 
