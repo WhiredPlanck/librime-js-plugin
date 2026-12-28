@@ -99,6 +99,9 @@ yield candidate.with({ comment: "old" });  // same identity, one field changed
 - `{ ...candidate }` is `{}` and fails when yielded. Use `with()`.
 - `type` is the current kind that rime acts on. `source` is the kind the
   candidate was produced with; a copy has no `source`.
+- A view from a native `query()` or `iterate()` has `queryRange`, the
+  half-open span in that query input, preserved by `with()` and `genuine`; use
+  it rather than `start`/`end` when slicing a proxy query string.
 - A view is valid for the call that produced it and, if it came from a
   translation, as long as that translation. Storing it is an error.
 

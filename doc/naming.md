@@ -51,6 +51,7 @@ view. They are not two names for different values.
 | candidate rewrite | no setter | `candidate.with({...})` |
 | original kind | shadow / genuine type | `candidate.source` |
 | genuine candidate | `Candidate::GetGenuineCandidate()` | `candidate.genuine` |
+| native query range | not in rime | `candidate.queryRange` |
 | dictionary, reverse | `Memory`, `ReverseDb` | `rime.dictionary()`, `rime.reverse()` |
 | user dictionary | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
 | learnable candidate | `Phrase` with `Language` | `userDictionary().candidate(spec)` |

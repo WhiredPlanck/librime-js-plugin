@@ -45,6 +45,7 @@ When changing behaviour, cover the relevant public contract:
 
 - translator, filter and segmentor return values and exception fallback;
 - native translator query snapshots, lazy iteration, limits and cleanup;
+- native candidate `queryRange` coordinates, preservation and nullable fallback;
 - lazy candidate streams, lookahead, replay and cleanup;
 - candidate identity, `with()` field and range overrides, views, expiry and plain data;
 - learnable candidate specs, native phrase materialisation and user-dictionary learning/deletion;

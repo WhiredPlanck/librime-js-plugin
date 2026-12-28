@@ -109,6 +109,15 @@ declare module "rime" {
     readonly end: number;
   }
 
+  /**
+   * A half-open range in JavaScript string indices into the input passed to a
+   * native translator query. Not a rime type.
+   */
+  export interface QueryRange {
+    readonly start: number;
+    readonly end: number;
+  }
+
   /** Fields accepted by `UserDictionary.candidate()`. */
   export interface UserDictionaryCandidateSpec {
     text: string;
@@ -236,6 +245,14 @@ declare module "rime" {
     readonly start: number;
     /** The end of the range rime uses for placement and selection. */
     readonly end: number;
+    /**
+     * The span of the input passed to `engine.translator().query()` or
+     * `iterate()` that produced this candidate, in JavaScript string indices
+     * into that query input; `null` for other candidate views or when the
+     * native range does not fit the query input. Preserved by `with()` and
+     * `genuine`; not part of `toJSON()`.
+     */
+    readonly queryRange: QueryRange | null;
     /**
      * The syllable boundaries rime computed for this candidate, or `null` when
      * it has no syllabifier. A candidate that is not a rime phrase has one

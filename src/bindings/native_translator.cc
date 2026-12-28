@@ -44,7 +44,7 @@ Native Self(JSContext* ctx, JSValueConst this_value) {
 }
 
 struct QueryTarget {
-    std::string input;
+    QueryOrigin origin;
     Segment fallback;
     const Segment* segment = nullptr;
 };
@@ -60,16 +60,18 @@ bool ReadQueryTarget(JSContext* ctx,
         JS_ThrowTypeError(ctx, "%s requires an input", method);
         return false;
     }
-    target->input = ToString(ctx, argv[0]);
+    target->origin = {};
+    target->origin.input = ToString(ctx, argv[0]);
     target->segment = nullptr;
     if (argc > 1 && !JS_IsUndefined(argv[1]) && !JS_IsNull(argv[1])) {
         target->segment = LiveSegment(ctx, argv[1]);
     }
     if (!target->segment) {
         target->fallback.start = 0;
-        target->fallback.end = static_cast<int>(target->input.size());
+        target->fallback.end = static_cast<int>(target->origin.input.size());
         target->segment = &target->fallback;
     }
+    target->origin.segment_start = static_cast<size_t>(target->segment->start);
     return true;
 }
 
@@ -79,7 +81,8 @@ bool ReadQueryTarget(JSContext* ctx,
 struct QueryIterator {
     Native native;
     an<Translation> translation;
-    std::string input;
+    QueryOrigin origin;
+    std::string composition_input;
     uint32_t emitted = 0;
     uint32_t limit = 0;
     bool has_limit = false;
@@ -123,6 +126,15 @@ an<Translation> StartTranslation(const Native& native,
     return native.translator->Query(input, *segment);
 }
 
+Value CandidateViewFromQuery(JSContext* ctx,
+                             const QueryOrigin& origin,
+                             const std::string& composition_input,
+                             const an<Candidate>& candidate) {
+    return CandidateToView(ctx, Bindings(ctx).candidate_view, candidate,
+                           LeaseRef(), composition_input,
+                           QueryRangeFor(candidate, origin));
+}
+
 // Pulls the translation eagerly so every candidate can outlive the query. A
 // filter only needs the head of a translation, so the limit keeps a generative
 // translator from running away.
@@ -144,13 +156,13 @@ JSValue Query(JSContext* ctx,
         JSValue result = JS_NewArray(ctx);
         uint32_t length = 0;
         an<Translation> translation = StartTranslation(
-            native, target.input, target.segment, &composition_input);
+            native, target.origin.input, target.segment, &composition_input);
         for (; translation && !translation->exhausted() && length < limit;
              translation->Next()) {
             if (const auto candidate = translation->Peek()) {
                 JSValue view =
-                    CandidateToView(ctx, Bindings(ctx).candidate_view,
-                                    candidate, LeaseRef(), composition_input)
+                    CandidateViewFromQuery(ctx, target.origin,
+                                           composition_input, candidate)
                         .release();
                 if (JS_IsException(view)) {
                     JS_FreeValue(ctx, view);
@@ -182,8 +194,10 @@ JSValue Iterate(JSContext* ctx,
             iterator.has_limit = true;
             iterator.limit = limit > 0 ? static_cast<uint32_t>(limit) : 0;
         }
-        iterator.translation = StartTranslation(
-            iterator.native, target.input, target.segment, &iterator.input);
+        iterator.translation =
+            StartTranslation(iterator.native, target.origin.input,
+                             target.segment, &iterator.composition_input);
+        iterator.origin = std::move(target.origin);
         if (iterator.has_limit && iterator.limit == 0) {
             CloseIterator(&iterator);
         }
@@ -257,10 +271,11 @@ JSValue Next(JSContext* ctx,
         }
         Value result = NewObject(ctx);
         SetProperty(ctx, result.get(), "done", NewBool(ctx, false).get());
-        SetProperty(ctx, result.get(), "value",
-                    CandidateToView(ctx, Bindings(ctx).candidate_view,
-                                    candidate, LeaseRef(), iterator->input)
-                        .get());
+        SetProperty(
+            ctx, result.get(), "value",
+            CandidateViewFromQuery(ctx, iterator->origin,
+                                   iterator->composition_input, candidate)
+                .get());
         return result.release();
     });
 }

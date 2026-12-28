@@ -155,6 +155,39 @@ public:
     }
 };
 
+// A test-only native translator whose candidate spans the query's bytes from
+// the segment start. A trailing "!" makes the span overrun the query input.
+constexpr const char* kExtentTranslator = "contract_extent_translator";
+
+class ExtentTranslator : public Translator {
+public:
+    using Translator::Translator;
+
+    an<Translation> Query(const string& input,
+                          const Segment& segment) override {
+        const size_t start = static_cast<size_t>(segment.start);
+        size_t end = start + input.size();
+        if (!input.empty() && input.back() == '!') {
+            ++end;
+        }
+        auto source = New<FifoTranslation>();
+        source->Append(New<SimpleCandidate>("extent", start, end, input));
+        return source;
+    }
+};
+
+class ScopedExtentTranslator {
+public:
+    ScopedExtentTranslator() {
+        Registry::instance().Register(kExtentTranslator,
+                                      new Component<ExtentTranslator>);
+    }
+
+    ~ScopedExtentTranslator() {
+        Registry::instance().Unregister(kExtentTranslator);
+    }
+};
+
 // What the menu does: ask the filter about the segment, then apply it.
 // Runs a filter on a three-character segment of the engine's own composition,
 // which is where rime keeps it for the life of the translation.
@@ -217,7 +250,8 @@ TEST_F(GearTest, NativeTranslatorRangesUseCompositionInput) {
                     for (const query of ["ni", "n"]) {
                         const hits = table.query(query, segment);
                         const ranges = hits
-                            .map((cand) => `${cand.text}@${cand.start}:${cand.end}`)
+                            .map((cand) => `${cand.text}@${cand.start}:${cand.end}@` +
+                                `${cand.queryRange.start}:${cand.queryRange.end}`)
                             .join(",");
                         yield `${query}:${ranges}`;
                     }
@@ -236,7 +270,151 @@ TEST_F(GearTest, NativeTranslatorRangesUseCompositionInput) {
 
     JsTranslator translator(TicketFor("native_query_ranges"), host_);
     EXPECT_EQ(Texts(translator.Query("ni", segment)),
-              (std::vector<std::string>{"ni:你@1:3", "n:你@1:2"}));
+              (std::vector<std::string>{"ni:你@1:3@0:2", "n:你@1:2@0:1"}));
+}
+
+TEST_F(GearTest, NativeTranslatorQueryRangeKeepsQueryBeyondComposition) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"ni"};
+    WritePrism(deployer.staging_dir, "native_long_query", syllabary);
+    WriteTable(deployer.staging_dir, "native_long_query", syllabary, "ni",
+               "你");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(
+        config->SetString("native_long_query/dictionary", "native_long_query"));
+    ASSERT_TRUE(
+        config->SetString("native_long_query/prism", "native_long_query"));
+    ASSERT_TRUE(config->SetBool("native_long_query/enable_completion", true));
+
+    WriteModule("native_long_query", R"(
+        export function create({ engine }) {
+            const table = engine.translator("table_translator",
+                                            { namespace: "native_long_query" });
+            return {
+                *translate(input, segment) {
+                    const candidate = table.query("ni", segment)[0];
+                    yield {
+                        text: [
+                            candidate.start,
+                            candidate.end,
+                            JSON.stringify(candidate.queryRange),
+                        ].join("|"),
+                    };
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->Clear();
+    context->set_input("n");
+    Segment segment(0, 1);
+    segment.tags.insert("abc");
+
+    JsTranslator translator(TicketFor("native_long_query"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", segment)),
+              (std::vector<std::string>{R"(0|1|{"start":0,"end":2})"}));
+}
+
+TEST_F(GearTest, NativeTranslatorQueryRangeUsesQueryCoordinates) {
+    ScopedExtentTranslator registered;
+    WriteModule("native_query_origin", R"(
+        export function create({ engine }) {
+            const native = engine.translator("contract_extent_translator");
+            return {
+                *translate(input, segment) {
+                    const hits = native.query("你n", segment);
+                    const first = hits[0];
+                    const quality = first.with({ quality: 7 });
+                    const rewritten = first.with({ start: 2, end: 2 });
+                    const encoded = JSON.stringify;
+                    yield {
+                        text: [
+                            first.start,
+                            first.end,
+                            encoded(first.queryRange),
+                            encoded(quality.queryRange),
+                            encoded(rewritten.queryRange),
+                            encoded(first.genuine.queryRange),
+                        ].join("|"),
+                    };
+                    yield {
+                        text: encoded(
+                            native.query("你n!", segment)[0].queryRange),
+                    };
+                    const iterator = native.iterate("你n", segment);
+                    const saved = iterator.next().value;
+                    iterator.return();
+                    yield { text: encoded(saved.queryRange) };
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->Clear();
+    context->set_input("\xf0\x9f\x98\x80n");
+    Segment segment(4, 5);
+
+    JsTranslator translator(TicketFor("native_query_origin"), host_);
+    EXPECT_EQ(
+        Texts(translator.Query("x", segment)),
+        (std::vector<std::string>{
+            R"(2|3|{"start":0,"end":2}|{"start":0,"end":2}|{"start":0,"end":2}|{"start":0,"end":2})",
+            "null",
+            R"({"start":0,"end":2})",
+        }));
+}
+
+TEST_F(GearTest, NativeTranslatorQueryRangeSurvivesWith) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"ni"};
+    WritePrism(deployer.staging_dir, "native_origin_rewrite", syllabary);
+    WriteTable(deployer.staging_dir, "native_origin_rewrite", syllabary, "ni",
+               "你");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("native_origin_rewrite/dictionary",
+                                  "native_origin_rewrite"));
+    ASSERT_TRUE(config->SetString("native_origin_rewrite/prism",
+                                  "native_origin_rewrite"));
+    ASSERT_TRUE(
+        config->SetBool("native_origin_rewrite/enable_completion", true));
+
+    WriteModule("native_origin_rewrite", R"(
+        export function create({ engine }) {
+            const table = engine.translator("table_translator",
+                                            { namespace: "native_origin_rewrite" });
+            return {
+                *translate(input, segment) {
+                    const original = table.query("n", segment)[0];
+                    const changed = original.with({
+                        start: 0,
+                        end: 1,
+                        comment: "kept",
+                    });
+                    yield {
+                        text: JSON.stringify([
+                            original.queryRange,
+                            changed.queryRange,
+                            changed.genuine.queryRange,
+                            original.toJSON().queryRange,
+                        ]),
+                    };
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->Clear();
+    context->set_input("\xe4\xbd\xa0ni");
+    Segment segment(3, 5);
+    segment.tags.insert("abc");
+
+    JsTranslator translator(TicketFor("native_origin_rewrite"), host_);
+    EXPECT_EQ(
+        Texts(translator.Query("x", segment)),
+        (std::vector<std::string>{
+            R"([{"start":0,"end":1},{"start":0,"end":1},{"start":0,"end":1},null])"}));
 }
 
 TEST_F(GearTest, NativeTranslatorCandidateRangeCanBeRewritten) {
@@ -402,7 +580,11 @@ TEST_F(GearTest, NativeTranslatorIterateLimitsAndKeepsRanges) {
                     if (all.length !== 4) {
                         failures.push(`all:${all.length}`);
                     }
-                    if (!all.every((cand) => cand.start === 1 && cand.end === 3)) {
+                    if (!all.every((cand) =>
+                        cand.start === 1 && cand.end === 3 &&
+                        cand.queryRange &&
+                        cand.queryRange.start === 0 &&
+                        cand.queryRange.end === 2)) {
                         failures.push("ranges");
                     }
                     const limited = [...table.iterate(input, segment, 2)];
@@ -436,7 +618,9 @@ TEST_F(GearTest, NativeTranslatorIterateLimitsAndKeepsRanges) {
                     }
                     // A view from the iterator stays usable after closing it.
                     if (first.value.start !== 1 || first.value.end !== 3 ||
-                        !first.value.text) {
+                        !first.value.text || !first.value.queryRange ||
+                        first.value.queryRange.start !== 0 ||
+                        first.value.queryRange.end !== 2) {
                         failures.push("saved");
                     }
                     let threw = false;
@@ -692,7 +876,7 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
         import { Candidate, Segment } from "rime";
 
         const methods = ["toJSON", "with"];
-        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end", "source", "genuine", "syllables"];
+        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end", "source", "genuine", "queryRange", "syllables"];
         // A copy is data: provenance is not part of it.
         const data = ["text", "comment", "preedit", "type", "quality", "start", "end"];
         const absent = ["toPhrase", "toSentence", "getGenuine", "getGenuineCandidates",
@@ -733,6 +917,9 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
                         }
                         if (candidate.source !== candidate.type) {
                             throw new Error(`source is ${candidate.source}`);
+                        }
+                        if (candidate.queryRange !== null) {
+                            throw new Error("a non-query view has a queryRange");
                         }
                         if (candidate.genuine.type !== candidate.type) {
                             throw new Error(`genuine is ${candidate.genuine.type}`);

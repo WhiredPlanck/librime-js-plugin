@@ -418,6 +418,27 @@ from; a plain candidate is its own genuine. `source` and `genuine` exist only on
 views. A JSON round trip or hand-built object has no provenance: yielding it
 creates a new candidate that is not learned.
 
+A candidate view returned by a native translator's `query()` or `iterate()`
+also has `queryRange`: the `{ start, end }` half-open span in the input passed
+to that call that produced the candidate, in JavaScript string indices into
+the query string. It is not an index into `context.input` and may differ from
+`start` and `end` when the query input is longer than the composition or the
+queried segment starts later in the input. Candidate `start` and `end` are
+still clamped to `context.input`, while `queryRange` describes what the native
+translator consumed from its own query input. It is `null` on views that did
+not come from a native query, or when the native range cannot be represented
+on character boundaries within the query input.
+
+`queryRange` is provenance, not presentation: `with()` preserves it even when
+it overrides `start` or `end`, and `genuine` returns a view with the same
+provenance. The query input and queried segment start are captured when the
+query starts, so the range remains available after `query()` returns or an
+iterator closes. `queryRange` is not part of `toJSON()` and cannot be set on a
+plain candidate object. Use it with the query string to read consumed proxy or
+auxiliary code and compute any penalty before calling
+`candidate.with({ quality })`; `quality` is not adjusted automatically. It does
+not change `syllables`, which always use `context.input` indices.
+
 ### Plain candidates
 
 ```js
@@ -443,6 +464,7 @@ yield {
 | `syllables` | `{ start, end }[]` or `null` | view only; syllable boundaries Rime computed for this candidate |
 | `source` | string | view only; the kind it was produced with |
 | `genuine` | candidate view | view only; the candidate under any shadow |
+| `queryRange` | `{ start, end }` or `null` | view only; half-open span in the native query input that produced the candidate |
 
 `syllables` is a copy. Each entry is a half-open range in `context.input`
 indices, the same coordinate system as `start`, `end` and segment ranges. A
@@ -706,7 +728,9 @@ for (const candidate of custom.iterate(input, segment)) {
 ```
 
 Candidate ranges always use `context.input` indices, even when `input` queries
-only part of the composition.
+only part of the composition. Candidate views from `query()` and `iterate()`
+also expose `queryRange`, the half-open span in the query input that produced
+them, preserved by `with()` and `genuine`; see [Candidate views](#candidate-views).
 
 `query()` is a snapshot: all candidates are materialised before it returns, and
 the views remain valid after the call. A later query does not disturb them. Use

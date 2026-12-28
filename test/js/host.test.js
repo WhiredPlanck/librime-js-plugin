@@ -16,6 +16,7 @@ test("a candidate is a view with no own fields", () => {
     assert.equal(candidate.type, "test");
     assert.equal(candidate.source, "test");
     assert.equal(candidate.genuine, candidate);
+    assert.equal(candidate.queryRange, null);
     assert.deepEqual(candidate.toJSON(), {
         text: "你好",
         comment: "",
@@ -89,6 +90,30 @@ test("a candidate can rewrite its range while keeping its genuine candidate", ()
     }).selectedCandidate;
     assert.equal(unknown.syllables, null);
     assert.equal(unknown.with({ end: 2 }).syllables, null);
+});
+
+test("a candidate keeps its query range provenance across rewrites", () => {
+    const host = createHost();
+    host.compose({
+        input: "abcd",
+        segments: [{
+            start: 0,
+            end: 3,
+            candidates: [{ text: "abc", queryRange: { start: 0, end: 5 } }],
+        }],
+    });
+    const candidate = host.context.segments[0].selectedCandidate;
+    assert.deepEqual(candidate.queryRange, { start: 0, end: 5 });
+    assert.deepEqual(candidate.genuine.queryRange, { start: 0, end: 5 });
+    assert.deepEqual(candidate.with({ quality: 2 }).queryRange, { start: 0, end: 5 });
+    const rewritten = candidate.with({ start: 1, end: 4 });
+    assert.deepEqual(rewritten.queryRange, { start: 0, end: 5 });
+    assert.equal(rewritten.toJSON().queryRange, undefined);
+    assert.throws(() => host.addSegment({
+        start: 0,
+        end: 3,
+        candidates: [{ text: "abc", queryRange: { start: 2, end: 1 } }],
+    }), /integer start and end/);
 });
 
 test("candidate with() validates range overrides", () => {

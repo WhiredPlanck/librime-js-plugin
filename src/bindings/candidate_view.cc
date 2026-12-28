@@ -24,7 +24,25 @@ struct View {
     LeaseRef lease;
     // The composition input the candidate's byte offsets refer to.
     std::string input;
+    // The span in the native query that produced this candidate, preserved
+    // across derivations such as with() and genuine.
+    std::optional<QueryRange> query_range;
 };
+
+std::optional<QueryRange> QueryRangeFromBytes(const std::string& input,
+                                              size_t begin_byte,
+                                              size_t end_byte) {
+    if (end_byte < begin_byte || end_byte > input.size()) {
+        return std::nullopt;
+    }
+    const size_t begin = Utf8ToJsIndex(input, begin_byte);
+    const size_t end = Utf8ToJsIndex(input, end_byte);
+    if (JsToUtf8Index(input, begin) != begin_byte ||
+        JsToUtf8Index(input, end) != end_byte) {
+        return std::nullopt;
+    }
+    return QueryRange{begin, end};
+}
 
 // ShadowCandidate takes text and comment but leaves preedit to the item, and a
 // script may rewrite the preedit without changing what the candidate is. The
@@ -130,7 +148,7 @@ JSValue Genuine(JSContext* ctx,
         const View* view = Live(ctx, this_value);
         return CandidateToView(ctx, Bindings(ctx).candidate_view,
                                Candidate::GetGenuineCandidate(view->candidate),
-                               view->lease, view->input)
+                               view->lease, view->input, view->query_range)
             .release();
     });
 }
@@ -176,6 +194,29 @@ JSValue End(JSContext* ctx,
         return NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
                                   view->input, view->candidate->end())))
             .release();
+    });
+}
+
+// The span in the native query that produced this candidate, or null when the
+// view did not come from a native query or its range does not fit the query.
+JSValue ReadQueryRange(JSContext* ctx,
+                       JSValueConst this_value,
+                       int /*argc*/,
+                       JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const View* view = Live(ctx, this_value);
+        if (!view->query_range) {
+            return JS_NULL;
+        }
+        Value range = NewObject(ctx);
+        SetProperty(
+            ctx, range.get(), "start",
+            NewNumber(ctx, static_cast<double>(view->query_range->start))
+                .get());
+        SetProperty(
+            ctx, range.get(), "end",
+            NewNumber(ctx, static_cast<double>(view->query_range->end)).get());
+        return range.release();
     });
 }
 
@@ -355,7 +396,7 @@ JSValue With(JSContext* ctx,
         auto derived =
             New<DerivedCandidate>(view->candidate, std::move(fields));
         return CandidateToView(ctx, Bindings(ctx).candidate_view, derived,
-                               view->lease, view->input)
+                               view->lease, view->input, view->query_range)
             .release();
     });
 }
@@ -371,21 +412,41 @@ void RegisterCandidateView(JSContext* ctx, JSClassID* class_id) {
                 sizeof(kMethods) / sizeof(kMethods[0]), DestroyView);
 
     static const Getter kGetters[] = {
-        {"text", Text},           {"comment", Comment}, {"preedit", Preedit},
-        {"quality", Quality},     {"type", Type},       {"source", Source},
-        {"genuine", Genuine},     {"start", Start},     {"end", End},
+        {"text", Text},
+        {"comment", Comment},
+        {"preedit", Preedit},
+        {"quality", Quality},
+        {"type", Type},
+        {"source", Source},
+        {"genuine", Genuine},
+        {"start", Start},
+        {"end", End},
+        {"queryRange", ReadQueryRange},
         {"syllables", Syllables},
     };
     DefineGetters(ctx, *class_id, kGetters,
                   sizeof(kGetters) / sizeof(kGetters[0]));
 }
 
+std::optional<QueryRange> QueryRangeFor(const an<Candidate>& candidate,
+                                        const QueryOrigin& origin) {
+    if (!candidate || candidate->start() < origin.segment_start ||
+        candidate->end() < origin.segment_start) {
+        return std::nullopt;
+    }
+    return QueryRangeFromBytes(origin.input,
+                               candidate->start() - origin.segment_start,
+                               candidate->end() - origin.segment_start);
+}
+
 Value CandidateToView(JSContext* ctx,
                       JSClassID class_id,
                       const an<Candidate>& candidate,
                       LeaseRef lease,
-                      const std::string& input) {
-    auto* view = new View{candidate, std::move(lease), input};
+                      const std::string& input,
+                      std::optional<QueryRange> query_range) {
+    auto* view =
+        new View{candidate, std::move(lease), input, std::move(query_range)};
     JSValue object = WrapNative(ctx, class_id, view);
     if (JS_IsException(object)) {
         delete view;

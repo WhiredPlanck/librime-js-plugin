@@ -40,6 +40,7 @@
 | 改写候选项 | 没有对应 setter | `candidate.with({...})` |
 | 来源类型 | shadow / genuine type | `candidate.source` |
 | 原始候选项 | `Candidate::GetGenuineCandidate()` | `candidate.genuine` |
+| 原生查询区间 | rime 中没有对应成员 | `candidate.queryRange` |
 | 静态词典、反查 | `Memory`、`ReverseDb` | `rime.dictionary()`、`rime.reverse()` |
 | 用户词典 | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
 | 可学习候选项 | 带 `Language` 的 `Phrase` | `userDictionary().candidate(spec)` |

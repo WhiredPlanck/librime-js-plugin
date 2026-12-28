@@ -105,6 +105,11 @@ or JSON round trip has no provenance and becomes a new, non-learned candidate.
 Views are valid only for their call (or their candidate stream), so stale use
 throws instead of reading freed state.
 
+A candidate from a native translator query also carries `queryRange`, the
+half-open span in the query input that produced it. It is provenance rather
+than presentation: `with()` and `genuine` preserve it, `start` and `end` stay in
+`context.input` for Rime placement, and `toJSON()` stays plain data.
+
 `type` is neither object identity nor a C++ class tag. Built-in components
 interpret it: `speller` and `single_char_filter` single out `table` and
 `user_table`; `simplifier` skips `excluded_types`; `table_translator` builds

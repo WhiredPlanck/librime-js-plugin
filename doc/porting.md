@@ -68,6 +68,7 @@ with `module@alias`.
 | Subscribe to events, switch schema or inject keys | `context.on()`, `engine.applySchema()`, `engine.processKey()` |
 | Wrap a built-in component | `engine.processor(name, { namespace })`, `engine.translator(name, { namespace })` |
 | Read syllable boundaries | `candidate.syllables`, `composition.syllables` |
+| Read the query span of a native candidate | `candidate.queryRange` |
 | Read or build a raw dictionary entry | not available; lookups return copies, and self-produced candidates use `userDictionary().candidate(spec)` |
 
 ## Common porting patterns
@@ -120,6 +121,13 @@ with `module@alias`.
   exhaustion when `limit` is omitted. Use `query()` for small menus or when the
   script needs every candidate anyway. See the benchmark cases in
   `doc/benchmark.md`.
+- **Keep proxy query coordinates separate.** When a port calls a native
+  translator with a transformed or longer proxy input, `candidate.start` and
+  `candidate.end` remain indices into `context.input` for Rime placement. Use
+  `candidate.queryRange` with the query string to read the consumed code or
+  fill characters, and compute any quality penalty before yielding
+  `candidate.with({ quality })`; native quality counts the proxy input and is
+  not adjusted automatically. `with()` preserves `queryRange`.
 - **Keep learning deliberate.** Plain candidates created by JavaScript are not
   learned by Rime. Use `userDictionary().candidate(spec)` when Rime should learn
   a component's own word and support its native delete/undo; to disable learning

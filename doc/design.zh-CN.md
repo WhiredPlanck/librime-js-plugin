@@ -59,6 +59,8 @@ Rime 只有在能把已选候选项还原为原始候选类型时才会学习。
 
 `type` 是可改写的类型标签，`source` 保存改写前的类型，`genuine` 返回过滤器包装下的原始候选项。普通对象或 JSON 往返没有来源信息，会变成不参与学习的新候选项。视图只在当前调用（或候选序列）的有效期内可用，过期访问会抛错，不会读取已释放状态。
 
+原生翻译器查询产生的候选项还携带 `queryRange`，表示产生它的查询输入中的半开区间。它属于来源信息而不是呈现字段：`with()` 和 `genuine` 会保留它，`start`、`end` 仍使用 `context.input` 以便 Rime 安排位置，`toJSON()` 仍只输出普通数据。
+
 `type` 既不是对象身份，也不是 C++ 类标签。内置组件会按它决定行为：`speller` 和 `single_char_filter` 只特殊处理 `table`/`user_table`，`simplifier` 跳过 `excluded_types`，`table_translator` 用 `table`、`user_table`、`sentence` 组合短语，`punctuator` 只处理 `punct`，`commit_history` 合并相邻的同类型记录。`Phrase` 可以是 `table` 或 `phrase`，`Sentence` 固定为 `sentence`，shadow 候选项保留创建者指定的类型。确认需要新行为时可以改类型标签。
 
 ## 配置、上下文和事件

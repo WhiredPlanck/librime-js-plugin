@@ -8,6 +8,10 @@ for the previous contract breaks.
 
 ### Added
 
+- `Candidate.queryRange` exposes the half-open span in the query input that
+  produced a candidate from `engine.translator().query()` or `iterate()`. It
+  uses query-input JavaScript string indices and survives `with()` and
+  `genuine`.
 - `engine.translator(...).iterate(input, segment?, limit?)` lazily yields native
   translator candidates, running to exhaustion by default and releasing the
   translation on `return()` or a `for...of` break. `query()` remains a

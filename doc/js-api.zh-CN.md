@@ -339,6 +339,10 @@ candidate.with({ type: "hint" }).source === "table"   // 如果原来是 table
 
 `genuine` 去掉过滤器添加的包装，返回 Rime 实际用于学习的候选项。普通候选项的 `genuine` 是自身。`source` 和 `genuine` 只存在于视图上。
 
+原生翻译器的 `query()` 或 `iterate()` 返回的候选视图还有 `queryRange`：产生该候选项的查询输入中的半开区间 `{ start, end }`，使用传入该调用的查询字符串的 JavaScript 字符串索引。它不是 `context.input` 的索引；当查询输入比组合输入更长，或查询分段从输入后部开始时，它可以与 `start`、`end` 不同。候选项的 `start`、`end` 仍会被限制在 `context.input` 内，而 `queryRange` 描述原生翻译器从自己的查询输入中消耗的部分。不是来自原生查询的视图，或者原生范围无法按字符边界落在查询输入内时，值为 `null`。
+
+`queryRange` 是来源信息，不是呈现字段：`with()` 即使覆盖 `start`、`end` 也保留它，`genuine` 返回具有相同来源信息的视图。查询输入和查询分段起点在查询开始时保存，因此 `query()` 返回或迭代器关闭后该范围仍可使用。`queryRange` 不会进入 `toJSON()`，普通候选对象也不能设置它。可以用它配合查询字符串截取消耗的代理编码或辅助码，在调用 `candidate.with({ quality })` 前自行计算补偿；`quality` 不会自动修正。它不改变 `syllables`，后者始终使用 `context.input` 索引。
+
 JSON 往返或手工构造的普通对象没有来源信息，输出时会生成新候选项，不参与原候选项的学习。
 
 ### 普通候选项
@@ -368,6 +372,7 @@ yield {
 | `syllables` | `{ start, end }[]` 或 `null` | 仅视图；Rime 为此候选项计算的音节边界 |
 | `source` | string | 仅视图；产生时的类型 |
 | `genuine` | candidate view | 仅视图；包装下的原始候选项 |
+| `queryRange` | `{ start, end }` 或 `null` | 仅视图；产生候选项的原生查询输入中的半开区间 |
 
 `syllables` 是副本。每项都是 `context.input` 中的半开区间，与 `start`、`end` 使用同一坐标系。不是 Rime 短语的候选项有一个覆盖自身范围的区间；`null` 表示 Rime 没有对应 syllabifier，边界未知，不是“没有音节”。`with()` 修改范围后，短语候选项的音节区间保留原内部边界并裁剪到新范围；非短语候选项得到一个覆盖新范围的区间。`genuine.syllables` 保持 Rime 原来的计算结果。
 
@@ -568,7 +573,7 @@ for (const candidate of custom.iterate(input, segment)) {
 }
 ```
 
-候选项范围始终使用 `context.input` 索引，即使 `input` 只查询组合输入的一部分。
+候选项范围始终使用 `context.input` 索引，即使 `input` 只查询组合输入的一部分。`query()` 和 `iterate()` 产生的候选视图还提供 `queryRange`，即产生该候选项的查询输入中的半开区间，并由 `with()` 和 `genuine` 保留；见[候选项视图](#候选项视图)。
 
 `query()` 返回快照。所有候选项在 `query()` 返回前已经生成，视图在调用后仍有效；后续查询不会使前一次结果失效。结果很小或本来就需要全部候选项时使用它。
 

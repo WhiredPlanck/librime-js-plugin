@@ -131,6 +131,12 @@ function clipSyllables(spans, start, end) {
     return freezeSpans(clipped);
 }
 
+function parseQueryRange(range) {
+    if (range === undefined || range === null) return null;
+    const span = checkSpan(range);
+    return Object.freeze({ start: span.start, end: span.end });
+}
+
 function validateCandidateOverrides(overrides) {
     for (const name of Object.keys(overrides)) {
         if (CANDIDATE_OVERRIDES.has(name)) continue;
@@ -203,6 +209,10 @@ class Candidate {
         return this.#fields.syllables;
     }
 
+    get queryRange() {
+        return this.#fields.queryRange;
+    }
+
     with(overrides) {
         if (typeof overrides !== "object" || overrides === null) {
             throw new TypeError("candidate.with() needs an object");
@@ -226,6 +236,7 @@ class Candidate {
             genuine: base.genuine ?? this,
             input: base.input,
             phrase: base.phrase,
+            queryRange: base.queryRange,
         });
     }
 
@@ -1291,6 +1302,7 @@ function makeCandidate(spec, defaults = {}) {
         syllables,
         input: defaults.input ?? "",
         phrase: spec.syllables !== undefined,
+        queryRange: parseQueryRange(spec.queryRange),
     });
 }
 
