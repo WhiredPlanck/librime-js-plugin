@@ -518,6 +518,8 @@ for (const candidate of custom.query(input, segment)) {
 }
 ```
 
+候选项范围始终使用 `context.input` 索引，即使 `input` 只查询组合输入的一部分。
+
 返回结果是快照。所有候选项在 `query()` 返回前已经生成，视图在调用后仍有效；后续查询不会使前一次结果失效。
 
 ## 读取和修改输入组合

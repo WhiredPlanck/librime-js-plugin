@@ -1,6 +1,7 @@
 #include "bindings/native_translator.h"
 
 #include <rime/candidate.h>
+#include <rime/context.h>
 #include <rime/engine.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
@@ -21,7 +22,12 @@ namespace rime {
 namespace js {
 namespace {
 
-using Native = an<Translator>;
+// The translator's candidates use byte offsets into the engine's composition
+// input, not into the query string, so the handle also keeps the engine.
+struct Native {
+    an<Translator> translator;
+    Engine* engine = nullptr;
+};
 
 Native Self(JSContext* ctx, JSValueConst this_value) {
     return UnwrapHandle<Native>(ctx, this_value,
@@ -54,15 +60,21 @@ JSValue Query(JSContext* ctx,
         if (argc > 2 && JS_IsNumber(argv[2])) {
             limit = ToInt32(ctx, argv[2]);
         }
+        const Native native = Self(ctx, self);
+        if (!native.engine || !native.engine->context()) {
+            throw Exception("the translator has no engine context", "");
+        }
+        Context* context = native.engine->context();
+        const std::string composition_input = context->input();
         JSValue result = JS_NewArray(ctx);
         uint32_t length = 0;
-        an<Translation> translation = Self(ctx, self)->Query(input, *segment);
+        an<Translation> translation = native.translator->Query(input, *segment);
         for (; translation && !translation->exhausted() && length < limit;
              translation->Next()) {
             if (const auto candidate = translation->Peek()) {
                 JSValue view =
                     CandidateToView(ctx, Bindings(ctx).candidate_view,
-                                    candidate, LeaseRef(), input)
+                                    candidate, LeaseRef(), composition_input)
                         .release();
                 if (JS_IsException(view)) {
                     JS_FreeValue(ctx, view);
@@ -104,12 +116,14 @@ JSValue MakeNativeTranslator(JSContext* ctx,
         ticket.schema = engine->schema();
         ticket.name_space = name_space;
         ticket.klass = name;
-        Native translator(component->Create(ticket));
+        an<Translator> translator(component->Create(ticket));
         if (!translator) {
             throw Exception("cannot create the translator '" + name + "'", "");
         }
-        return WrapHandle(ctx, classes.native_translator, std::move(translator),
-                          Runtime::From(ctx)->calls().FrameLease(), "translator")
+        Native native{std::move(translator), engine};
+        return WrapHandle(ctx, classes.native_translator, std::move(native),
+                          Runtime::From(ctx)->calls().FrameLease(),
+                          "translator")
             .release();
     } catch (const std::exception& error) {
         throw Exception(error.what(), "");

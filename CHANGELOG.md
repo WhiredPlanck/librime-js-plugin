@@ -4,6 +4,14 @@ All notable changes to the plugin. The package version, the git tag and
 `rime.apiVersion` are separate: `apiVersion` changes only when a script written
 for the previous contract breaks.
 
+## [Unreleased]
+
+### Fixed
+
+- `engine.translator().query()` reports candidate `start` and `end` in
+  `context.input` indices when the query string is shorter than the
+  composition or the queried segment starts later in the input.
+
 ## [0.4.1] - 2026-12-25
 
 ### Added

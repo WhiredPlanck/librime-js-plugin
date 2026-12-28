@@ -11,6 +11,7 @@
 #include <rime/menu.h>
 #include <rime/schema.h>
 #include <rime/segmentation.h>
+#include <rime/service.h>
 #include <rime/translation.h>
 
 #include <functional>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "bindings/offsets.h"
+#include "dictionary_fixture.h"
 #include "gear/js_filter.h"
 #include "gear/js_segmentor.h"
 #include "gear/js_processor.h"
@@ -120,6 +122,48 @@ TEST_F(GearTest, PartialTranslationKeepsWhatWasYielded) {
     JsTranslator translator(TicketFor("failing_translator"), host_);
     EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
               (std::vector<std::string>{"kept"}));
+}
+
+TEST_F(GearTest, NativeTranslatorRangesUseCompositionInput) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"ni"};
+    WritePrism(deployer.staging_dir, "native_query", syllabary);
+    WriteTable(deployer.staging_dir, "native_query", syllabary, "ni", "你");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("native_query/dictionary", "native_query"));
+    ASSERT_TRUE(config->SetString("native_query/prism", "native_query"));
+    ASSERT_TRUE(config->SetBool("native_query/enable_completion", true));
+
+    WriteModule("native_query_ranges", R"(
+        export function create({ engine }) {
+            const table = engine.translator("table_translator",
+                                            { namespace: "native_query" });
+            return {
+                *translate(input, segment) {
+                    for (const query of ["ni", "n"]) {
+                        const hits = table.query(query, segment);
+                        const ranges = hits
+                            .map((cand) => `${cand.text}@${cand.start}:${cand.end}`)
+                            .join(",");
+                        yield `${query}:${ranges}`;
+                    }
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->Clear();
+    // "你ni" is five UTF-8 bytes but three JavaScript string indices. The
+    // segment starts after the three-byte character, and querying "n" asks
+    // for one byte of that second segment.
+    context->set_input("\xe4\xbd\xa0ni");
+    Segment segment(3, 5);
+    segment.tags.insert("abc");
+
+    JsTranslator translator(TicketFor("native_query_ranges"), host_);
+    EXPECT_EQ(Texts(translator.Query("ni", segment)),
+              (std::vector<std::string>{"ni:你@1:3", "n:你@1:2"}));
 }
 
 TEST_F(GearTest, FilterWithoutAResultLeavesTheUpstreamAlone) {

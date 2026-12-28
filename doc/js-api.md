@@ -618,6 +618,9 @@ for (const candidate of custom.query(input, segment)) {
 }
 ```
 
+Candidate ranges always use `context.input` indices, even when `input` queries
+only part of the composition.
+
 The result is a snapshot: all candidates are materialised before `query()`
 returns, and the views remain valid after the call. A later query does not
 disturb them.

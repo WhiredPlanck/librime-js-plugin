@@ -381,7 +381,10 @@ declare module "rime" {
 
   /** A built-in translator constructed for this schema. rime: a `Translator`. */
   export interface Translator {
-    /** Materialised; the views stay valid after the call. */
+    /**
+     * Materialised; the views stay valid after the call. Candidate ranges
+     * always use context.input indices, even for a shorter query string.
+     */
     query(input: string, segment?: Segment | null, limit?: number): Candidate[];
   }
 

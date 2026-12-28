@@ -2,9 +2,7 @@
 #include <rime/candidate.h>
 #include <rime/config.h>
 #include <rime/context.h>
-#include <rime/dict/prism.h>
 #include <rime/dict/reverse_lookup_dictionary.h>
-#include <rime/dict/table.h>
 #include <rime/dict/vocabulary.h>
 #include <rime/key_event.h>
 #include <rime/menu.h>
@@ -14,11 +12,11 @@
 #include <rime/translation.h>
 
 #include <filesystem>
-#include <iterator>
 #include <string>
 #include <vector>
 
 #include "compat/rime.h"
+#include "dictionary_fixture.h"
 #include "gear/js_processor.h"
 #include "gear/js_translator.h"
 #include "gear_fixture.h"
@@ -39,32 +37,6 @@ void WriteReverseDb(const std::filesystem::path& file) {
     ReverseLookupTable stems;
     ASSERT_TRUE(reverse.Build(nullptr, syllables, vocabulary, stems, 0));
     ASSERT_TRUE(reverse.Save());
-}
-
-// Builds a one-syllable table and the prism it shares with its packs, so the
-// namespace factories read real compiled files rather than a stub.
-void WritePrism(const std::filesystem::path& directory,
-                const std::string& name,
-                const Syllabary& syllabary) {
-    Prism prism(directory / (name + ".prism.bin"));
-    ASSERT_TRUE(prism.Build(syllabary));
-    ASSERT_TRUE(prism.Save());
-}
-
-void WriteTable(const std::filesystem::path& directory,
-                const std::string& name,
-                const Syllabary& syllabary,
-                const std::string& syllable,
-                const std::string& text) {
-    const auto found = syllabary.find(syllable);
-    ASSERT_NE(found, syllabary.end());
-    const auto id =
-        static_cast<SyllableId>(std::distance(syllabary.begin(), found));
-    Vocabulary vocabulary;
-    ASSERT_TRUE(vocabulary.AddEntry(text, &id, 1, 1.0));
-    Table table(directory / (name + ".table.bin"));
-    ASSERT_TRUE(table.Build(syllabary, vocabulary, 1));
-    ASSERT_TRUE(table.Save());
 }
 
 TEST_F(GearTest, RimeModuleExportsTypes) {
