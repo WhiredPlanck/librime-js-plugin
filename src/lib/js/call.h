@@ -63,6 +63,13 @@ private:
     Callback callback_;
 };
 
+// What the current entry point may do. A nested call starts with its own
+// permissions instead of inheriting the caller's.
+struct CallPermissions {
+    bool can_recompose = false;
+    bool can_set_input = false;
+};
+
 // The scopes of the calls in progress. A wrapper created during a call outlives
 // it, so it asks here rather than remembering the call it came from.
 class CallStack {
@@ -75,13 +82,14 @@ public:
                      SegmentAnchor anchor,
                      KeepFunction keep,
                      SharedLease lease = nullptr,
-                     bool can_recompose = false);
+                     CallPermissions permissions = {});
     void Pop();
 
     EntryKind kind() const;
     LeaseRef FrameLease() const;
     SegmentAnchor CurrentSegment() const;
     bool CanRecompose() const;
+    bool CanSetInput() const;
     void Keep(const std::shared_ptr<Subscription>& subscription) const;
 
 private:
@@ -91,7 +99,7 @@ private:
         SharedLease lease;
         bool owns_lease = true;
         KeepFunction keep;
-        bool can_recompose = false;
+        CallPermissions permissions;
     };
 
     std::vector<Scope> scopes_;
@@ -107,7 +115,7 @@ public:
               SegmentAnchor anchor = {},
               CallStack::KeepFunction keep = {},
               SharedLease lease = nullptr,
-              bool can_recompose = false);
+              CallPermissions permissions = {});
     ~CallScope();
 
     CallScope(const CallScope&) = delete;

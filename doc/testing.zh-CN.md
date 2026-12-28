@@ -119,6 +119,7 @@ const host = createHost({
 - 从翻译器构建菜单。
 - 执行 Rime 的引擎策略。
 - 在输入末尾选择候选项后自动上屏；`context.select()` 只把分段标记为已选。
+- 在 `context.on()` 的两个阶段之间执行 Rime 的处理逻辑。宿主会接受并校验 `{ order }`，也会先运行 `before` 回调、再运行 `after` 回调，但两阶段之间没有引擎行为。
 - 实际重新计算组合；`refreshNonConfirmedComposition()` 不执行操作。
 
 依赖这些交互的测试应放进驱动真实引擎的 C++ 测试。

@@ -150,6 +150,9 @@ or apply Rime's engine policy:
 
 - `context.select()` marks the segment selected but does not commit at the end
   of the input.
+- `context.on()` accepts and validates `{ order }` and runs `before` callbacks
+  before `after` callbacks, but there is no Rime handling between the two
+  phases.
 - `refreshNonConfirmedComposition()` does nothing.
 
 Tests that depend on those interactions belong in the C++ gear tests, which

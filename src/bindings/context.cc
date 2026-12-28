@@ -9,9 +9,9 @@
 #include <rime/menu.h>
 
 #include <cstddef>
-#include <cstring>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -56,6 +56,20 @@ void RequireProcessor(JSContext* ctx,
         EntryKind::processor) {
         throw Exception(
             std::string(member) + " is only available to a processor", "");
+    }
+}
+
+// Unlike the other processor-only edits, rewriting the input after Rime has
+// handled a selection is a safe composition boundary.
+void RequireInputEditor(JSContext* ctx,
+                        JSValueConst this_value,
+                        const char* member) {
+    const CallStack& calls = SelfState(ctx, this_value).runtime->calls();
+    if (calls.kind() != EntryKind::processor && !calls.CanSetInput()) {
+        throw Exception(std::string(member) +
+                            " is only available to a processor or an "
+                            "after-select callback",
+                        "");
     }
 }
 
@@ -494,7 +508,7 @@ JSValue SetInput(JSContext* ctx,
                  int argc,
                  JSValueConst* argv) noexcept {
     return Guard(ctx, [&] {
-        RequireProcessor(ctx, self, "setInput");
+        RequireInputEditor(ctx, self, "setInput");
         if (argc < 1) {
             return JS_ThrowTypeError(ctx, "setInput requires text");
         }
@@ -632,19 +646,63 @@ Value MakeSubscription(JSContext* ctx,
     return Value(ctx, object);
 }
 
+enum class EventOrder { before, after };
+
+// Boost.Signals2 runs grouped slots before ungrouped ones. Rime connects its
+// own handlers ungrouped, so group 0 puts "before" subscriptions ahead of
+// them, while "after" stays ungrouped and keeps its place after Rime.
+constexpr int kBeforeRimeGroup = 0;
+
+std::optional<EventOrder> ParseEventOrder(JSContext* ctx,
+                                          JSValueConst options) {
+    if (JS_IsUndefined(options) || JS_IsNull(options)) {
+        return EventOrder::after;
+    }
+    if (!JS_IsObject(options)) {
+        JS_ThrowTypeError(ctx, "on() options must be an object");
+        return std::nullopt;
+    }
+    const Value order = js::GetProperty(ctx, options, "order");
+    if (JS_IsException(order.get())) {
+        return std::nullopt;
+    }
+    if (JS_IsUndefined(order.get()) || JS_IsNull(order.get())) {
+        return EventOrder::after;
+    }
+    if (JS_IsString(order.get())) {
+        const std::string text = ToString(ctx, order.get());
+        if (text == "before") {
+            return EventOrder::before;
+        }
+        if (text == "after") {
+            return EventOrder::after;
+        }
+    }
+    JS_ThrowTypeError(ctx, "on() order must be 'before' or 'after'");
+    return std::nullopt;
+}
+
+CallPermissions PermissionsForEvent(const std::string& event,
+                                    EventOrder order) {
+    CallPermissions permissions;
+    permissions.can_recompose =
+        event == "optionUpdate" || event == "propertyUpdate";
+    permissions.can_set_input = event == "select" && order == EventOrder::after;
+    return permissions;
+}
+
 // Calls the script's callback from a rime signal, where an exception may not
 // escape. `fill` adds the arguments the event carries.
 void Dispatch(Runtime* runtime,
               const std::shared_ptr<Value>& callback,
               const std::function<void(JSContext*, std::vector<Value>&)>& fill,
-              const char* event) {
+              const std::string& event,
+              EventOrder order) {
     Runtime::Access access(runtime);
     JSContext* ctx = access.context();
     try {
-        const bool can_recompose = std::strcmp(event, "optionUpdate") == 0 ||
-                                   std::strcmp(event, "propertyUpdate") == 0;
         CallScope scope(runtime->calls(), EntryKind::event, {}, {}, nullptr,
-                        can_recompose);
+                        PermissionsForEvent(event, order));
         std::vector<Value> arguments;
         if (fill) {
             fill(ctx, arguments);
@@ -662,56 +720,72 @@ void Dispatch(Runtime* runtime,
     }
 }
 
+template <class Signal, class Slot>
+boost::signals2::connection ConnectOrdered(Signal& signal,
+                                           EventOrder order,
+                                           Slot slot) {
+    if (order == EventOrder::before) {
+        return signal.connect(kBeforeRimeGroup, std::move(slot));
+    }
+    return signal.connect(std::move(slot));
+}
+
 // Connects a callback for one event name. Events with an argument fill it in
 // through `fill`.
 boost::signals2::connection Connect(Context* context,
                                     Runtime* runtime,
                                     const std::string& event,
+                                    EventOrder order,
                                     const std::shared_ptr<Value>& callback) {
     using boost::signals2::connection;
-    auto plain = [runtime, callback, event](Context*) {
-        Dispatch(runtime, callback, nullptr, event.c_str());
+    auto plain = [runtime, callback, event, order](Context*) {
+        Dispatch(runtime, callback, nullptr, event, order);
     };
-    auto with_name = [runtime, callback, event](Context*, const string& name) {
+    auto with_name = [runtime, callback, event, order](Context*,
+                                                       const string& name) {
         Dispatch(
             runtime, callback,
             [&name](JSContext* ctx, std::vector<Value>& arguments) {
                 arguments.push_back(NewString(ctx, name));
             },
-            event.c_str());
+            event, order);
     };
-    auto with_key = [runtime, callback, event](Context*, const KeyEvent& key) {
+    auto with_key = [runtime, callback, event, order](Context*,
+                                                      const KeyEvent& key) {
         Dispatch(
             runtime, callback,
             [&key](JSContext* ctx, std::vector<Value>& arguments) {
                 arguments.push_back(KeyEventToValue(ctx, key));
             },
-            event.c_str());
+            event, order);
     };
 
     if (event == "commit") {
-        return context->commit_notifier().connect(plain);
+        return ConnectOrdered(context->commit_notifier(), order, plain);
     }
     if (event == "update") {
-        return context->update_notifier().connect(plain);
+        return ConnectOrdered(context->update_notifier(), order, plain);
     }
     if (event == "select") {
-        return context->select_notifier().connect(plain);
+        return ConnectOrdered(context->select_notifier(), order, plain);
     }
     if (event == "delete") {
-        return context->delete_notifier().connect(plain);
+        return ConnectOrdered(context->delete_notifier(), order, plain);
     }
     if (event == "abort") {
-        return context->abort_notifier().connect(plain);
+        return ConnectOrdered(context->abort_notifier(), order, plain);
     }
     if (event == "optionUpdate") {
-        return context->option_update_notifier().connect(with_name);
+        return ConnectOrdered(context->option_update_notifier(), order,
+                              with_name);
     }
     if (event == "propertyUpdate") {
-        return context->property_update_notifier().connect(with_name);
+        return ConnectOrdered(context->property_update_notifier(), order,
+                              with_name);
     }
     if (event == "unhandledKey") {
-        return context->unhandled_key_notifier().connect(with_key);
+        return ConnectOrdered(context->unhandled_key_notifier(), order,
+                              with_key);
     }
     throw Exception("unknown event '" + event + "'", "");
 }
@@ -729,10 +803,16 @@ JSValue On(JSContext* ctx,
         if (!JS_IsFunction(ctx, argv[1])) {
             return JS_ThrowTypeError(ctx, "on() requires a callback function");
         }
+        const std::optional<EventOrder> order =
+            ParseEventOrder(ctx, argc < 3 ? JS_UNDEFINED : argv[2]);
+        if (!order) {
+            return JS_EXCEPTION;
+        }
         Runtime* runtime = SelfState(ctx, self).runtime;
         auto callback = std::make_shared<Value>(ctx, JS_DupValue(ctx, argv[1]));
         auto subscription = std::make_shared<Subscription>(
-            Connect(Self(ctx, self), runtime, ToString(ctx, argv[0]), callback),
+            Connect(Self(ctx, self), runtime, ToString(ctx, argv[0]), *order,
+                    callback),
             callback);
         runtime->calls().Keep(subscription);
         return MakeSubscription(ctx, Bindings(ctx).subscription, subscription)
@@ -783,7 +863,7 @@ void RegisterContext(JSContext* ctx, JSClassID* class_id) {
         {"setOption", SetOption, 2},
         {"getProperty", GetProperty, 1},
         {"setProperty", SetProperty, 2},
-        {"on", On, 2},
+        {"on", On, 3},
     };
     DefineClass(ctx, "Context", class_id, kMethods,
                 sizeof(kMethods) / sizeof(kMethods[0]),

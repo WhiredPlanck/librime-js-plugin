@@ -869,23 +869,35 @@ class Context {
         unsupported("context.reopenPreviousSelection()", "it needs the engine's segment lifecycle.");
     }
 
-    on(event, callback) {
+    on(event, callback, options) {
         const known = ["commit", "update", "select", "delete", "abort", "optionUpdate", "propertyUpdate", "unhandledKey"];
         if (!known.includes(event)) throw new TypeError(`unknown event: ${event}`);
         if (typeof callback !== "function") throw new TypeError("context.on() needs a callback");
-        const listeners = this.#listeners.get(event) ?? new Set();
+        if (options !== undefined && options !== null &&
+            typeof options !== "object" && typeof options !== "function") {
+            throw new TypeError("context.on() options must be an object");
+        }
+        const order = options?.order ?? "after";
+        if (order !== "before" && order !== "after") {
+            throw new TypeError("context.on() order must be 'before' or 'after'");
+        }
+        const listeners = this.#listeners.get(event) ?? { before: new Set(), after: new Set() };
         const listener = (...args) => callback(...args);
-        listeners.add(listener);
+        listeners[order].add(listener);
         this.#listeners.set(event, listeners);
         const subscription = new Subscription(INTERNAL, () => {
-            this.#listeners.get(event)?.delete(listener);
+            this.#listeners.get(event)?.[order].delete(listener);
         });
         if (this.#scope) this.#scope.subscriptions.push(subscription);
         return subscription;
     }
 
     #fire(event, ...args) {
-        for (const listener of [...(this.#listeners.get(event) ?? [])]) listener(...args);
+        const listeners = this.#listeners.get(event);
+        if (!listeners) return;
+        for (const order of ["before", "after"]) {
+            for (const listener of [...listeners[order]]) listener(...args);
+        }
     }
 
     _notify(event, ...args) {

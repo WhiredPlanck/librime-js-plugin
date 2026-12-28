@@ -306,6 +306,15 @@ declare module "rime" {
   /** An event name, derived from `ContextEventMap`. */
   export type ContextEvent = keyof ContextEventMap;
 
+  /** Options for `Context.on()`. */
+  export interface ContextEventOptions {
+    /**
+     * When to run relative to rime's own handler: `"after"` (default) or
+     * `"before"`. Callbacks in one phase run in subscription order.
+     */
+    order?: "before" | "after";
+  }
+
   /** rime: `Context`. Reads are values or copies, actions are methods. */
   export interface Context {
     readonly input: string;
@@ -356,9 +365,11 @@ declare module "rime" {
     refreshNonConfirmedComposition(): boolean;
     clearNonConfirmedComposition(): boolean;
 
+    // Processor or select-after callback only.
+    setInput(text: string): void;
+
     // Processor only.
     setCaretPos(pos: number): void;
-    setInput(text: string): void;
     clearPreviousSegment(): void;
     reopenPreviousSegment(): void;
     reopenPreviousSelection(): void;
@@ -366,7 +377,7 @@ declare module "rime" {
 
     // rime's notifiers, as named subscriptions. The subscription dies with
     // the component even when `off()` is never called.
-    on: <E extends ContextEvent>(event: E, callback: ContextEventMap[E]) => Subscription;
+    on: <E extends ContextEvent>(event: E, callback: ContextEventMap[E], options?: ContextEventOptions) => Subscription;
   }
 
   /** The result of `context.on()`. rime: a `boost::signals2` connection. */

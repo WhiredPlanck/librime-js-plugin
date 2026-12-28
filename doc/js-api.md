@@ -716,12 +716,30 @@ callback may refresh once so the menu follows a new option; Wanxiang's
 `charset_filter` is that case. An `update` callback runs inside `Compose` and is
 not an allowed boundary.
 
+### Processor or after-select callback only
+
+| Method | Result |
+| --- | --- |
+| `setInput(text)` | nothing |
+
+Calling it elsewhere throws:
+
+```text
+"setInput is only available to a processor or an after-select callback"
+```
+
+A `select` callback runs after Rime's own selection handling by default; see
+[Event subscriptions](#event-subscriptions). Rewriting the input there starts a
+new composition synchronously and emits `update`, so it is allowed after Rime
+has finished with the selection, not in `{ order: "before" }` or in an `update`
+callback it triggers. This is how a schema removes an auxiliary code after
+choosing a candidate.
+
 ### Processor only
 
 | Method | Result |
 | --- | --- |
 | `setCaretPos(pos)` | nothing |
-| `setInput(text)` | nothing |
 | `clearPreviousSegment()` | nothing |
 | `reopenPreviousSegment()` | nothing |
 | `reopenPreviousSelection()` | nothing |
@@ -737,10 +755,12 @@ These actions are restricted to processors.
 
 ## Event subscriptions
 
-Subscribe with `context.on(name, callback)`:
+Subscribe with `context.on(name, callback, options?)`:
 
 ```js
 const subscription = context.on("commit", () => { /* ... */ });
+const beforeSelect =
+    context.on("select", () => { /* ... */ }, { order: "before" });
 subscription.off();
 ```
 
@@ -750,18 +770,45 @@ subscription.off();
 | `optionUpdate`, `propertyUpdate` | the option or property name |
 | `unhandledKey` | `KeyInfo` |
 
-`ContextEventMap` and `ContextEvent` are type-only exports describing callback
-signatures and the event-name union. At runtime an event is a string:
+`options` is optional:
+
+| Option | Type | Meaning |
+| --- | --- | --- |
+| `order` | `"before"` or `"after"` | When to run relative to Rime's own handler; default `"after"` |
+
+- `"after"` (the default) runs after Rime's handler for the event, preserving
+  the behavior of subscriptions without options. `"before"` runs before it.
+- Within one phase callbacks run in subscription order. All `before` callbacks
+  run before Rime's own handler and all `after` callbacks after it, regardless
+  of registration order.
+- In a `select` callback with `{ order: "before" }`, the segment still has status
+  `selected` and Rime has not yet closed, confirmed or advanced the
+  composition. The `"after"` phase sees Rime's updated composition and may call
+  `setInput()` (see the permission section above).
+- A `before` callback for `optionUpdate` or `propertyUpdate` runs before Rime
+  updates the component conditions for the new option or property.
+- An unknown event name throws; non-object `options` or an `order` other than
+  `"before"` or `"after"` throws `TypeError`.
+
+`ContextEventMap`, `ContextEvent` and `ContextEventOptions` are type-only
+exports describing callback signatures, the event-name union, and the options
+object. At runtime an event is a string:
 
 ```ts
-import type { Context, ContextEvent, ContextEventMap } from "rime";
+import type {
+  Context,
+  ContextEvent,
+  ContextEventMap,
+  ContextEventOptions,
+} from "rime";
 
 function once<E extends ContextEvent>(
   context: Context,
   event: E,
   callback: ContextEventMap[E],
+  options?: ContextEventOptions,
 ) {
-  const subscription = context.on(event, callback);
+  const subscription = context.on(event, callback, options);
   // release it later
   return subscription;
 }
@@ -771,7 +818,6 @@ function once<E extends ContextEvent>(
   `off()` was called.
 - It may be created in `create()` or any handler, including while a candidate
   stream is being read.
-- An unknown event name throws.
 - A throwing callback is logged and swallowed; it must not unwind through
   Rime's C++ stack.
 - The `update` callback runs during `Compose`, so treat it as re-entrant.

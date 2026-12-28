@@ -118,6 +118,35 @@ test("context actions emit events and keep commit history", () => {
     assert.deepEqual(updates, ["nih", ""]);
 });
 
+test("context subscriptions accept a phase order", () => {
+    const host = createHost();
+    const context = host.context;
+    assert.throws(
+        () => context.on("select", () => {}, "before"),
+        /options must be an object/,
+    );
+    assert.throws(
+        () => context.on("select", () => {}, { order: "during" }),
+        /'before' or 'after'/,
+    );
+    assert.throws(
+        () => context.on("select", () => {}, { order: 1 }),
+        /'before' or 'after'/,
+    );
+
+    const seen = [];
+    context.on("select", () => seen.push("after"), { order: "after" });
+    context.on("select", () => seen.push("before"), { order: "before" });
+    context.on("select", () => seen.push("default"));
+    context.on("select", () => seen.push("between"), null);
+    host.compose({
+        input: "a",
+        segments: [{ start: 0, end: 1, candidates: [{ text: "甲" }] }],
+    });
+    assert.equal(context.select(0), true);
+    assert.deepEqual(seen, ["before", "after", "default", "between"]);
+});
+
 test("a subscription dies with its component", () => {
     let hits = 0;
     const module = {

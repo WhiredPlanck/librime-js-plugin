@@ -6,6 +6,13 @@ for the previous contract breaks.
 
 ## [Unreleased]
 
+### Added
+
+- `context.on(name, callback, { order })` accepts `"before"` or `"after"`
+  (default) to run a subscription before or after Rime's own event handling.
+  A `select` callback in the `"after"` phase may call `setInput()` to rewrite
+  the input after Rime has handled the selection.
+
 ### Fixed
 
 - `engine.translator().query()` reports candidate `start` and `end` in

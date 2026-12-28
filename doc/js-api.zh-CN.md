@@ -604,12 +604,25 @@ for (const segment of context.segments) {
 
 过滤器不能在正在过滤的轮次中重新计算。选项或属性回调可以刷新一次，让菜单跟随新选项；万象的 `charset_filter` 是这种用法。`update` 回调已经运行在 `Compose` 内，不属于允许的调用边界。
 
+### 仅处理器或选择后回调可用
+
+| 方法 | 结果 |
+| --- | --- |
+| `setInput(text)` | 无返回值 |
+
+从其他入口调用会抛错：
+
+```text
+"setInput is only available to a processor or an after-select callback"
+```
+
+默认情况下，`select` 回调在 Rime 处理完选择之后运行，详见[事件订阅](#事件订阅)。此时改写输入会同步开始新的组合（触发 `update`），所以只允许在 Rime 结束选择处理后调用，不允许在 `{ order: "before" }` 回调或由此触发的 `update` 回调中调用。万象的辅助码上屏逻辑会在选定候选项后去掉辅助码，使用的就是这种边界。
+
 ### 仅处理器可用
 
 | 方法 | 结果 |
 | --- | --- |
 | `setCaretPos(pos)` | 无返回值 |
-| `setInput(text)` | 无返回值 |
 | `clearPreviousSegment()` | 无返回值 |
 | `reopenPreviousSegment()` | 无返回值 |
 | `reopenPreviousSelection()` | 无返回值 |
@@ -625,10 +638,12 @@ for (const segment of context.segments) {
 
 ## 事件订阅
 
-使用 `context.on(name, callback)`：
+使用 `context.on(name, callback, options?)`：
 
 ```js
 const subscription = context.on("commit", () => { /* ... */ });
+const beforeSelect =
+    context.on("select", () => { /* ... */ }, { order: "before" });
 subscription.off();
 ```
 
@@ -638,17 +653,35 @@ subscription.off();
 | `optionUpdate`、`propertyUpdate` | 选项或属性名称 |
 | `unhandledKey` | `KeyInfo` |
 
-`ContextEventMap` 和 `ContextEvent` 是类型导出，分别描述事件回调签名和事件名联合类型。运行时事件仍使用字符串：
+`options` 是可选的：
+
+| 选项 | 类型 | 含义 |
+| --- | --- | --- |
+| `order` | `"before"` 或 `"after"` | 相对 Rime 自身事件处理器的执行时机，默认 `"after"` |
+
+- 默认的 `"after"` 在 Rime 处理该事件之后运行，保持不传选项时的原有行为；`"before"` 在 Rime 之前运行。
+- 同一阶段内按订阅顺序执行。所有 `before` 回调都在 Rime 自身处理器之前，所有 `after` 回调都在其后，与订阅先后无关。
+- `select` 的 `"before"` 回调中，分段仍处于 `selected`，Rime 尚未关闭、确认或推进组合；`"after"` 阶段看到的是 Rime 处理后的组合，因此可以调用 `setInput()`（见上文权限）。
+- `optionUpdate`、`propertyUpdate` 的 `before` 回调在 Rime 更新组件条件之前运行。
+- 未知事件名会抛错；`options` 不是对象，或 `order` 不是 `"before"`、`"after"` 时会抛出 `TypeError`。
+
+`ContextEventMap`、`ContextEvent` 和 `ContextEventOptions` 是类型导出，分别描述事件回调签名、事件名联合类型和选项对象。运行时事件仍使用字符串：
 
 ```ts
-import type { Context, ContextEvent, ContextEventMap } from "rime";
+import type {
+  Context,
+  ContextEvent,
+  ContextEventMap,
+  ContextEventOptions,
+} from "rime";
 
 function once<E extends ContextEvent>(
   context: Context,
   event: E,
   callback: ContextEventMap[E],
+  options?: ContextEventOptions,
 ) {
-  const subscription = context.on(event, callback);
+  const subscription = context.on(event, callback, options);
   // 稍后释放
   return subscription;
 }
@@ -656,7 +689,6 @@ function once<E extends ContextEvent>(
 
 - 组件销毁时自动取消订阅，无论是否调用过 `off()`。
 - 可以在 `create()` 或任何处理函数中订阅，包括候选序列正在被读取时。
-- 未知事件名会抛错。
 - 回调抛错会记录并吞掉，不能让脚本异常穿过 Rime 的 C++ 栈。
 - `update` 回调在 `Compose` 期间运行，应按可重入处理。
 - 没有 `Connection`，也不能脱离组件订阅。

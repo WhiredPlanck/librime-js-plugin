@@ -121,11 +121,15 @@ underlying segment. Composition actions are grouped by side effect:
 - input edits and option changes that may start a new round;
 - synchronous refreshes allowed only from a processor or option/property
   callback;
+- input rewrites allowed after Rime has handled a selection;
 - remaining processor-only actions.
 
 Event subscriptions belong to the component and are dropped when it is
-destroyed. A throwing callback is logged and swallowed so it cannot unwind into
-Rime. The `update` callback runs during composition and may re-enter.
+destroyed. A subscription can run before or after Rime's own handler; the
+`after` phase of `select` is a safe boundary for rewriting input, while the
+`before` phase and nested `update` callbacks are not. A throwing callback is
+logged and swallowed so it cannot unwind into Rime. The `update` callback runs
+during composition and may re-enter.
 
 ## Keys are parsed by Rime
 

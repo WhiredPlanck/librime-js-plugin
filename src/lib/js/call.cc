@@ -18,13 +18,13 @@ SharedLease CallStack::Push(EntryKind kind,
                             SegmentAnchor anchor,
                             KeepFunction keep,
                             SharedLease lease,
-                            bool can_recompose) {
+                            CallPermissions permissions) {
     const bool borrowed = lease != nullptr;
     if (!borrowed) {
         lease = std::make_shared<Lease>();
     }
     scopes_.push_back(Scope{kind, anchor, std::move(lease), !borrowed,
-                            std::move(keep), can_recompose});
+                            std::move(keep), permissions});
     return scopes_.back().lease;
 }
 
@@ -40,9 +40,9 @@ CallScope::CallScope(CallStack& stack,
                      SegmentAnchor anchor,
                      CallStack::KeepFunction keep,
                      SharedLease lease,
-                     bool can_recompose)
+                     CallPermissions permissions)
     : stack_(stack) {
-    stack_.Push(kind, anchor, std::move(keep), std::move(lease), can_recompose);
+    stack_.Push(kind, anchor, std::move(keep), std::move(lease), permissions);
 }
 
 CallScope::~CallScope() {
@@ -68,7 +68,11 @@ SegmentAnchor CallStack::CurrentSegment() const {
 }
 
 bool CallStack::CanRecompose() const {
-    return !scopes_.empty() && scopes_.back().can_recompose;
+    return !scopes_.empty() && scopes_.back().permissions.can_recompose;
+}
+
+bool CallStack::CanSetInput() const {
+    return !scopes_.empty() && scopes_.back().permissions.can_set_input;
 }
 
 void CallStack::Keep(const std::shared_ptr<Subscription>& subscription) const {

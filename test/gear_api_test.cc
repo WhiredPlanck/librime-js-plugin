@@ -39,6 +39,20 @@ void WriteReverseDb(const std::filesystem::path& file) {
     ASSERT_TRUE(reverse.Save());
 }
 
+Segment MakeSelectableSegment(size_t start,
+                              size_t end,
+                              const std::string& input,
+                              const std::string& text) {
+    Segment segment(start, end);
+    segment.status = Segment::kGuess;
+    segment.menu = New<Menu>();
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>(input, start, end, text));
+    segment.menu->AddTranslation(source);
+    segment.menu->Prepare(1);
+    return segment;
+}
+
 TEST_F(GearTest, RimeModuleExportsTypes) {
     WriteModule("typed_translator", R"(
         import {
@@ -778,6 +792,156 @@ TEST_F(GearTest, UpdateCallbackCannotRefreshComposition) {
     EXPECT_EQ(engine_->context()->get_property("update_error"),
               "refreshNonConfirmedComposition is only available to a processor "
               "or an option/property callback");
+}
+
+TEST_F(GearTest, SubscriptionsCanRunBeforeAndAfterRime) {
+    WriteModule("ordered_observer", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            const trace = [];
+            const record = (label) => {
+                const segments = context.segments;
+                trace.push(
+                    `${label}:${segments.length}/${segments[0].status}/` +
+                    `${context.segment.status}`);
+                context.setProperty("trace", trace.join(","));
+            };
+            context.on("select", () => record("after1"));
+            context.on("select", () => record("before1"), { order: "before" });
+            context.on("select", () => record("after2"), { order: "after" });
+            context.on("select", () => record("before2"), { order: "before" });
+            return {};
+        })");
+
+    Context* context = engine_->context();
+    context->set_input("ab");
+    context->composition().clear();
+    ASSERT_TRUE(context->composition().AddSegment(
+        MakeSelectableSegment(0, 2, "ab", "甲")));
+
+    JsProcessor observer(TicketFor("ordered_observer"), host_);
+    ASSERT_TRUE(context->Select(0));
+    EXPECT_EQ(context->get_property("trace"),
+              "before1:1/selected/selected,before2:1/selected/selected,"
+              "after1:2/confirmed/void,after2:2/confirmed/void");
+}
+
+TEST_F(GearTest, SelectAfterCallbackCanRewriteInput) {
+    WriteModule("select_rewriter", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            let stripped = null;
+            context.on("select", () => {
+                const segment = context.composition.back;
+                context.setProperty(
+                    "pre", `${segment.status}/${context.input}`);
+                stripped = context.input.slice(0, -1);
+            }, { order: "before" });
+            context.on("select", () => {
+                context.setInput(stripped);
+                context.setProperty(
+                    "post",
+                    `${context.input}/` +
+                    `${context.composition.hasFinishedComposition()}`);
+                if (context.composition.hasFinishedComposition()) {
+                    context.commit();
+                }
+                stripped = null;
+            });
+            return {};
+        })");
+
+    Context* context = engine_->context();
+    context->set_input("ab");
+    Segmentation& composition = context->composition();
+    composition.clear();
+
+    Segment prefix = MakeSelectableSegment(0, 1, "a", "甲");
+    prefix.status = Segment::kConfirmed;
+    composition.push_back(prefix);
+    composition.push_back(MakeSelectableSegment(1, 2, "b", "乙"));
+
+    std::string committed;
+    engine_->sink().connect(
+        [&committed](const string& text) { committed = text; });
+
+    JsProcessor rewriter(TicketFor("select_rewriter"), host_);
+    ASSERT_TRUE(context->Select(0));
+    EXPECT_EQ(context->get_property("pre"), "selected/ab");
+    EXPECT_EQ(context->get_property("post"), "a/true");
+    EXPECT_EQ(committed, "甲");
+}
+
+TEST_F(GearTest, OnlyProcessorsAndSelectAfterCanSetInput) {
+    WriteModule("input_permissions", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            const attempts = [];
+            const attempt = (name, value) => {
+                try {
+                    context.setInput(value);
+                    attempts.push(`${name}:set:${context.input}`);
+                } catch (error) {
+                    attempts.push(`${name}:${error.message}`);
+                }
+                context.setProperty("attempts", attempts.join("|"));
+            };
+            context.on("select", () => attempt("before", "before"),
+                       { order: "before" });
+            context.on("select", () => attempt("after", "a"));
+            context.on("update", () => attempt("update", "update"));
+            return {};
+        })");
+
+    Context* context = engine_->context();
+    context->set_input("ab");
+    context->composition().clear();
+    ASSERT_TRUE(context->composition().AddSegment(
+        MakeSelectableSegment(0, 2, "ab", "甲")));
+
+    JsProcessor processor(TicketFor("input_permissions"), host_);
+    ASSERT_TRUE(context->Select(0));
+    EXPECT_EQ(
+        context->get_property("attempts"),
+        "before:setInput is only available to a processor or an after-select "
+        "callback|"
+        "update:setInput is only available to a processor or an after-select "
+        "callback|"
+        "after:set:a");
+}
+
+TEST_F(GearTest, SubscriptionOptionsAreValidated) {
+    WriteModule("subscription_options", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            const checks = [];
+            const probe = (label, options) => {
+                try {
+                    context.on("select", () => {}, options);
+                    checks.push(`${label}:accepted`);
+                } catch (error) {
+                    const kind = error instanceof TypeError ? "type" : error.name;
+                    checks.push(`${label}:${kind}:${error.message}`);
+                }
+            };
+            probe("string", "before");
+            probe("number", 1);
+            probe("unknown", { order: "during" });
+            probe("wrong-type", { order: 1 });
+            probe("omitted", undefined);
+            probe("object", {});
+            probe("null", null);
+            context.setProperty("checks", checks.join("|"));
+            return {};
+        })");
+
+    JsProcessor processor(TicketFor("subscription_options"), host_);
+    EXPECT_EQ(engine_->context()->get_property("checks"),
+              "string:type:on() options must be an object|"
+              "number:type:on() options must be an object|"
+              "unknown:type:on() order must be 'before' or 'after'|"
+              "wrong-type:type:on() order must be 'before' or 'after'|"
+              "omitted:accepted|object:accepted|null:accepted");
 }
 
 TEST_F(GearTest, EveryEventNameCanBeSubscribed) {
