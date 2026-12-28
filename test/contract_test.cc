@@ -760,6 +760,56 @@ TEST_F(GearTest, WithRangeRejectsInvalidIndices) {
                   "inverted:candidate end must not come before its start"}));
 }
 
+TEST_F(GearTest, WithRangeRejectsSplittingASurrogatePair) {
+    WriteModule("surrogate_range_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        try {
+                            yield candidate.with({ end: 1 });
+                        } catch (error) {
+                            yield { text: error.message };
+                        }
+                    }
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->set_input(
+        "\xf0\x9f\x98\x80"
+        "a");
+    context->composition().clear();
+    context->composition().AddSegment(Segment(0, 5));
+    JsFilter filter(TicketFor("surrogate_range_filter"), host_);
+    ASSERT_TRUE(filter.AppliesToSegment(&context->composition().back()));
+    CandidateList candidates;
+    an<Translation> result = filter.Apply(ThreeCandidates(), &candidates);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(Texts(std::move(result)),
+              std::vector<std::string>(
+                  3, "end must be on a character boundary in the input"));
+}
+
+TEST_F(GearTest, WithRangeKeepsAZeroLengthSyllableSpan) {
+    WriteModule("zero_range_filter", R"(
+        export function create() {
+            return {
+                *filter(translation) {
+                    for (const candidate of translation) {
+                        const rewritten = candidate.with({ start: 1, end: 1 });
+                        yield { text: JSON.stringify(rewritten.syllables) };
+                    }
+                },
+            };
+        })");
+
+    JsFilter filter(TicketFor("zero_range_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
+              std::vector<std::string>(3, "[{\"start\":1,\"end\":1}]"));
+}
+
 TEST_F(GearTest, WithRangeExtendsSelectionToSegmentEnd) {
     WriteModule("extend_to_segment_filter", R"(
         export function create() {

@@ -74,8 +74,9 @@ void RequireInputEditor(JSContext* ctx,
 }
 
 // A refresh starts a new composition round, so it belongs at a boundary where
-// rime is not already walking the current one. An option or property callback
-// is such a boundary; a translator, filter or segmentor is not.
+// rime is not already walking the current one. An after option or property
+// callback is such a boundary; the before phase still has the old component
+// conditions, and a translator, filter or segmentor is mid-round.
 void RequireRecomposer(JSContext* ctx,
                        JSValueConst this_value,
                        const char* member) {
@@ -83,7 +84,7 @@ void RequireRecomposer(JSContext* ctx,
     if (calls.kind() != EntryKind::processor && !calls.CanRecompose()) {
         throw Exception(
             std::string(member) +
-                " is only available to a processor or an option/property "
+                " is only available to a processor or an after option/property "
                 "callback",
             "");
     }
@@ -686,7 +687,8 @@ CallPermissions PermissionsForEvent(const std::string& event,
                                     EventOrder order) {
     CallPermissions permissions;
     permissions.can_recompose =
-        event == "optionUpdate" || event == "propertyUpdate";
+        order == EventOrder::after &&
+        (event == "optionUpdate" || event == "propertyUpdate");
     permissions.can_set_input = event == "select" && order == EventOrder::after;
     return permissions;
 }

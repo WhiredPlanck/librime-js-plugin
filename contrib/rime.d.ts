@@ -112,7 +112,10 @@ declare module "rime" {
   /** Fields accepted by `UserDictionary.candidate()`. */
   export interface UserDictionaryCandidateSpec {
     text: string;
-    /** Rime's stored code; required and non-empty. */
+    /**
+     * Rime's stored code; required and non-empty. For `script_translator`,
+     * space-separated syllables from the schema dictionary.
+     */
     customCode: string;
     comment?: string;
     preedit?: string;

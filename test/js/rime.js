@@ -94,25 +94,40 @@ function checkSpan(span) {
 
 const CANDIDATE_OVERRIDES = new Set(["text", "comment", "preedit", "quality", "type", "start", "end"]);
 
-function readCandidateIndex(name, value, current, inputLength) {
+function isIndexBoundary(text, index) {
+    for (let at = 0; at < text.length; at += text.codePointAt(at) > 0xffff ? 2 : 1) {
+        if (at === index) return true;
+    }
+    return index === text.length;
+}
+
+function readCandidateIndex(name, value, current, input) {
     if (value === undefined) return current;
     if (typeof value !== "number") throw new TypeError(`${name} must be a number`);
-    if (!Number.isInteger(value) || value < 0 || value > inputLength) {
+    if (!Number.isInteger(value) || value < 0 || value > input.length) {
         throw new TypeError(`${name} must be an integer within the input`);
+    }
+    if (!isIndexBoundary(input, value)) {
+        throw new TypeError(`${name} must be on a character boundary in the input`);
     }
     return value;
 }
 
 function clipSyllables(spans, start, end) {
-    if (spans === null) return null;
-    const vertices = new Set([start, end]);
+    if (spans === null || spans.length === 0) return null;
+    const interior = new Set();
     for (const span of spans) {
-        if (span.start > start && span.start < end) vertices.add(span.start);
-        if (span.end > start && span.end < end) vertices.add(span.end);
+        if (span.start > start && span.start < end) interior.add(span.start);
+        if (span.end > start && span.end < end) interior.add(span.end);
     }
-    const sorted = [...vertices].sort((left, right) => left - right);
+    const sorted = [...interior].sort((left, right) => left - right);
     const clipped = [];
-    for (let i = 1; i < sorted.length; i++) clipped.push({ start: sorted[i - 1], end: sorted[i] });
+    let previous = start;
+    for (const vertex of sorted) {
+        clipped.push({ start: previous, end: vertex });
+        previous = vertex;
+    }
+    clipped.push({ start: previous, end });
     return freezeSpans(clipped);
 }
 
@@ -194,9 +209,9 @@ class Candidate {
         }
         validateCandidateOverrides(overrides);
         const base = this.#fields;
-        const inputLength = (base.input ?? "").length;
-        const start = readCandidateIndex("start", overrides.start, base.start, inputLength);
-        const end = readCandidateIndex("end", overrides.end, base.end, inputLength);
+        const input = base.input ?? "";
+        const start = readCandidateIndex("start", overrides.start, base.start, input);
+        const end = readCandidateIndex("end", overrides.end, base.end, input);
         if (end < start) throw new TypeError("candidate end must not come before its start");
         return new Candidate(INTERNAL, {
             text: overrides.text === undefined ? base.text : String(overrides.text),
@@ -1259,7 +1274,10 @@ function makeCandidate(spec, defaults = {}) {
     let syllables;
     if (spec.syllables === null) syllables = null;
     else if (spec.syllables === undefined) syllables = freezeSpans([{ start, end }]);
-    else syllables = freezeSpans(spec.syllables.map(checkSpan));
+    else {
+        const spans = spec.syllables.map(checkSpan);
+        syllables = spans.length === 0 ? null : freezeSpans(spans);
+    }
     return new Candidate(INTERNAL, {
         text: spec.text,
         comment: spec.comment === undefined ? "" : String(spec.comment),

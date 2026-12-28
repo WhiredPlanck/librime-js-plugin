@@ -273,6 +273,8 @@ Range ReadRange(JSContext* ctx,
         ReadIndexOverride(ctx, object, "start", input_length);
     const std::optional<size_t> end_override =
         ReadIndexOverride(ctx, object, "end", input_length);
+    RequireJsBoundary(input, start_override, "start");
+    RequireJsBoundary(input, end_override, "end");
     if (!start_override && !end_override) {
         return {candidate->start(), candidate->end()};
     }

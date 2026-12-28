@@ -1,9 +1,13 @@
 #include "bindings/user_dictionary.h"
 
+#include <rime/dict/dictionary.h>
 #include <rime/dict/user_dictionary.h>
 #include <rime/dict/vocabulary.h>
+#include <rime/engine.h>
 
+#include <memory>
 #include <string>
+#include <utility>
 
 #include "bindings/handle.h"
 #include "bindings/learnable_candidate.h"
@@ -16,11 +20,40 @@ namespace rime {
 namespace js {
 namespace {
 
-using UserDict = an<rime::UserDictionary>;
+struct UserDictionaryState {
+    an<rime::UserDictionary> user;
+    Engine* engine = nullptr;
+    std::string name_space;
+    an<Dictionary> dictionary;
+    bool looked_up_dictionary = false;
+};
 
-UserDict Self(JSContext* ctx, JSValueConst this_value) {
-    return UnwrapHandle<UserDict>(
+using UserDictionaryHandle = std::shared_ptr<UserDictionaryState>;
+
+UserDictionaryHandle MakeState(an<rime::UserDictionary> user,
+                               Engine* engine = nullptr,
+                               std::string name_space = {}) {
+    auto state = std::make_shared<UserDictionaryState>();
+    state->user = std::move(user);
+    state->engine = engine;
+    state->name_space = std::move(name_space);
+    return state;
+}
+
+UserDictionaryHandle Self(JSContext* ctx, JSValueConst this_value) {
+    return UnwrapHandle<UserDictionaryHandle>(
         ctx, this_value, Bindings(ctx).user_dictionary, "userDictionary");
+}
+
+const an<Dictionary>& DictionaryFor(const UserDictionaryHandle& state) {
+    if (!state->looked_up_dictionary) {
+        state->looked_up_dictionary = true;
+        state->dictionary =
+            state->engine
+                ? compat::TryOpenDictionary(state->engine, state->name_space)
+                : compat::TryOpenDictionary(state->user->name());
+    }
+    return state->dictionary;
 }
 
 Value EntryToValue(JSContext* ctx, const an<DictEntry>& entry) {
@@ -76,8 +109,8 @@ JSValue Lookup(JSContext* ctx,
         }
 
         UserDictEntryIterator iterator;
-        Self(ctx, self)->LookupWords(&iterator, ToString(ctx, argv[0]),
-                                     predictive, limit);
+        Self(ctx, self)->user->LookupWords(&iterator, ToString(ctx, argv[0]),
+                                           predictive, limit);
         Value result = NewArray(ctx);
         uint32_t index = 0;
         while (iterator.Peek()) {
@@ -102,7 +135,8 @@ JSValue Learn(JSContext* ctx,
         if (argc > 1) {
             commits = ToInt32(ctx, argv[1]);
         }
-        return JS_NewBool(ctx, Self(ctx, self)->UpdateEntry(entry, commits));
+        return JS_NewBool(ctx,
+                          Self(ctx, self)->user->UpdateEntry(entry, commits));
     });
 }
 
@@ -115,7 +149,7 @@ JSValue Forget(JSContext* ctx,
             return JS_ThrowTypeError(ctx, "forget requires an entry");
         }
         DictEntry entry = EntryFromValue(ctx, argv[0]);
-        return JS_NewBool(ctx, Self(ctx, self)->UpdateEntry(entry, -1));
+        return JS_NewBool(ctx, Self(ctx, self)->user->UpdateEntry(entry, -1));
     });
 }
 
@@ -127,9 +161,10 @@ JSValue Candidate(JSContext* ctx,
         if (argc < 1) {
             return JS_ThrowTypeError(ctx, "candidate requires a spec object");
         }
-        const UserDict user = Self(ctx, self);
+        const UserDictionaryHandle user = Self(ctx, self);
         return MakeLearnableCandidate(ctx, Bindings(ctx).learnable_candidate,
-                                      user->name(), argv[0])
+                                      user->user->name(), argv[0],
+                                      DictionaryFor(user))
             .release();
     });
 }
@@ -138,8 +173,8 @@ JSValue Reload(JSContext* ctx,
                JSValueConst self,
                int /*argc*/,
                JSValueConst* /*argv*/) noexcept {
-    return Guard(ctx,
-                 [&] { return JS_NewBool(ctx, Self(ctx, self)->Reload()); });
+    return Guard(
+        ctx, [&] { return JS_NewBool(ctx, Self(ctx, self)->user->Reload()); });
 }
 
 }  // namespace
@@ -152,7 +187,7 @@ void RegisterUserDictionary(JSContext* ctx, JSClassID* class_id) {
     };
     DefineClass(ctx, "UserDictionary", class_id, kMethods,
                 sizeof(kMethods) / sizeof(kMethods[0]),
-                DestroyHandle<UserDict>);
+                DestroyHandle<UserDictionaryHandle>);
 }
 
 JSValue MakeUserDictionary(JSContext* ctx,
@@ -160,7 +195,7 @@ JSValue MakeUserDictionary(JSContext* ctx,
                            const std::string& name) {
     try {
         return WrapHandle(ctx, classes.user_dictionary,
-                          compat::OpenUserDictionary(name),
+                          MakeState(compat::OpenUserDictionary(name)),
                           Runtime::From(ctx)->calls().FrameLease(),
                           "userDictionary")
             .release();
@@ -174,10 +209,11 @@ JSValue MakeUserDictionary(JSContext* ctx,
                            Engine* engine,
                            const std::string& name_space) {
     try {
-        return WrapHandle(ctx, classes.user_dictionary,
-                          compat::OpenUserDictionary(engine, name_space),
-                          Runtime::From(ctx)->calls().FrameLease(),
-                          "userDictionary")
+        return WrapHandle(
+                   ctx, classes.user_dictionary,
+                   MakeState(compat::OpenUserDictionary(engine, name_space),
+                             engine, name_space),
+                   Runtime::From(ctx)->calls().FrameLease(), "userDictionary")
             .release();
     } catch (const std::exception& error) {
         throw Exception(error.what(), "");

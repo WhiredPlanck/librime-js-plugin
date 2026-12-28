@@ -79,6 +79,16 @@ test("a candidate can rewrite its range while keeping its genuine candidate", ()
     assert.deepEqual(simple.syllables, [{ start: 0, end: 3 }]);
     assert.deepEqual(simple.with({ start: 1, end: 4 }).syllables, [{ start: 1, end: 4 }]);
     assert.equal(simple.with({ end: 4 }).genuine, simple);
+    assert.deepEqual(simple.with({ start: 1, end: 1 }).syllables, [{ start: 1, end: 1 }]);
+    assert.deepEqual(rewritten.with({ start: 1, end: 1 }).syllables, [{ start: 1, end: 1 }]);
+
+    const unknown = host.addSegment({
+        start: 0,
+        end: 3,
+        candidates: [{ text: "abc", syllables: [] }],
+    }).selectedCandidate;
+    assert.equal(unknown.syllables, null);
+    assert.equal(unknown.with({ end: 2 }).syllables, null);
 });
 
 test("candidate with() validates range overrides", () => {
@@ -94,6 +104,15 @@ test("candidate with() validates range overrides", () => {
     assert.throws(() => candidate.with({ start: "1" }), /start must be a number/);
     assert.throws(() => candidate.with({ start: 2, end: 1 }), /end must not come before its start/);
     assert.throws(() => candidate.with({ source: "x" }), /cannot change 'source'/);
+
+    const emoji_host = createHost();
+    emoji_host.compose({
+        input: "😀a",
+        segments: [{ start: 0, end: 3, candidates: [{ text: "😀" }] }],
+    });
+    const emoji_candidate = emoji_host.context.segments[0].selectedCandidate;
+    assert.throws(() => emoji_candidate.with({ end: 1 }), /character boundary/);
+    assert.equal(emoji_candidate.with({ end: 2 }).end, 2);
 });
 
 test("a candidate has one span unless the test gives it syllables", () => {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 namespace rime {
@@ -13,6 +14,10 @@ namespace js {
 size_t Utf8ToJsIndex(const std::string& text, size_t byte_offset);
 size_t JsToUtf8Index(const std::string& text, size_t js_index);
 size_t JsLength(const std::string& text);
+// Rejects a JavaScript index that falls inside a surrogate pair.
+void RequireJsBoundary(const std::string& text,
+                       const std::optional<size_t>& js_index,
+                       const char* name);
 
 }  // namespace js
 }  // namespace rime

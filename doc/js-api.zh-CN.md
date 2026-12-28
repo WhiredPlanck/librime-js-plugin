@@ -320,7 +320,7 @@ yield candidate.with({ comment: "old" });
 - `start`
 - `end`
 
-`start`、`end` 是 `context.input` 中的 JavaScript 字符串索引。它们用于调整 Rime 排序候选项、关闭分段和安排上屏所用的范围，可以移动、扩展或缩小。值必须是整数，并满足 `0 <= start <= end <= context.input.length`，否则抛错。修改范围只改变外层视图：Rime 仍然从原始候选项学习和删除，因此学习保留原来的编码和身份。`genuine.start`、`genuine.end` 仍是原范围。视图的 `syllables` 会裁剪到新范围，`genuine.syllables` 保留 Rime 计算的边界。修改范围不会自动改动 `text`、`preedit` 或其他字段。
+`start`、`end` 是 `context.input` 中的 JavaScript 字符串索引。它们用于调整 Rime 排序候选项、关闭分段和安排上屏所用的范围，可以移动、扩展或缩小。值必须是位于字符边界上的整数，并满足 `0 <= start <= end <= context.input.length`，否则抛错。校验范围是整个输入，因此范围终点可以超过当前分段的终点；Rime 关闭分段时只会把分段裁剪到更短的候选项终点，不会扩大分段，所以候选项需要被选中时应让范围留在当前分段内。修改范围只改变外层视图：Rime 仍然从原始候选项学习和删除，因此学习保留原来的编码和身份。`genuine.start`、`genuine.end` 仍是原范围。视图的 `syllables` 会裁剪到新范围，`genuine.syllables` 保留 Rime 计算的边界。修改范围不会自动改动 `text`、`preedit` 或其他字段。
 
 ```js
 const shown = candidate.with({
@@ -393,7 +393,7 @@ export function create({ engine }) {
 }
 ```
 
-`userDictionary().candidate(spec)` 返回不透明且冻结的输出，绑定到句柄对应词典的语言。它不是候选视图，没有可读字段。应在翻译器或过滤器中输出它。Rime 会把它转成原生 `Phrase`，因此分段上屏时会通过正常用户词典事务学习该词条，删除候选项会移除它，上屏后按 Backspace 可以撤销学习，也会遵守 `private_mode`。方案中必须存在能记住该语言的原生组件，例如方案自己的 `table_translator`；只打开用户词典句柄不会注册学习组件。应使用 `engine`/`namespace` 形式打开方案的学习词典，并把句柄保存在 `create()` 中。
+`userDictionary().candidate(spec)` 返回不透明且冻结的输出，绑定到句柄对应词典的语言。它不是候选视图，没有可读字段。应在翻译器或过滤器中输出它。Rime 会把它转成原生 `Phrase`，因此分段上屏时会通过正常用户词典事务学习该词条，删除候选项会移除它，上屏后按 Backspace 可以撤销学习，也会遵守 `private_mode`。方案中必须存在能记住该语言的原生组件，例如方案自己的 `table_translator` 或 `script_translator`；只打开用户词典句柄不会注册学习组件。应使用 `engine`/`namespace` 形式打开方案的学习词典，并把句柄保存在 `create()` 中。
 
 `spec` 的可选字段和默认值与普通候选项相同，学习相关字段如下：
 
@@ -404,6 +404,8 @@ export function create({ engine }) {
 | `comment`、`preedit`、`type` | string | 可选 |
 | `quality` | number | 可选 |
 | `start`、`end` | number | 可选；`context.input` 中的 JavaScript 字符串索引 |
+
+`table_translator` 直接保存 `customCode`。`script_translator` 通过聚合的音节编码学习，而不是逐元素的自定义编码，因此使用该翻译器时 `customCode` 必须是由空格分隔、且存在于方案词典中的音节；插件会把它们转换成词典的音节 ID。包含未知音节时聚合编码为空，不会学习。
 
 展开或序列化该输出会得到 `{}`，再输出这个副本会因无法转换候选项而失败。应直接输出原值。输出后，下游过滤器收到的是普通候选视图；`candidate.with()` 可以修改呈现字段，同时保留原始短语及其学习数据。
 
@@ -458,7 +460,7 @@ export function create({ engine }) {
 
 `start`、`end`、`length`、`context.caretPos`、`context.confirmedPos` 都是 JavaScript 字符串 `context.input` 的索引，与 `.length`、`.slice()`、`.indexOf()` 对齐。
 
-Rime 内部保存 UTF-8 字节偏移，宿主在边界转换。候选范围、`getPreedit()`、分段器返回的分段和音节边界也使用相同规则。
+Rime 内部保存 UTF-8 字节偏移，宿主在边界转换。候选范围、`getPreedit()`、分段器返回的分段和音节边界也使用相同规则。候选项范围覆盖和可学习候选项的范围必须落在字符边界上；落在代理对内部的索引会抛错。
 
 ## 配置、方案和引擎
 
@@ -634,22 +636,22 @@ for (const segment of context.segments) {
 
 其中一些操作会重新运行过滤器并开始新一轮组合，因此与单纯读取分开列出。
 
-### 处理器或选项/属性回调专用
+### 仅处理器或选项/属性后回调可用
 
-以下方法只能从处理器或选项/属性回调调用：
+以下方法只能从处理器或 `{ order: "after" }` 的选项/属性回调调用：
 
 | 方法 | 结果 | 说明 |
 | --- | --- | --- |
 | `refreshNonConfirmedComposition()` | boolean | 同步重新计算组合 |
 | `clearNonConfirmedComposition()` | boolean | 丢弃未确认分段 |
 
-从翻译器、过滤器或分段器调用会抛错：
+从翻译器、过滤器、分段器或 `{ order: "before" }` 的选项/属性回调调用会抛错：
 
 ```text
-"<name> is only available to a processor or an option/property callback"
+"<name> is only available to a processor or an after option/property callback"
 ```
 
-过滤器不能在正在过滤的轮次中重新计算。选项或属性回调可以刷新一次，让菜单跟随新选项；万象的 `charset_filter` 是这种用法。`update` 回调已经运行在 `Compose` 内，不属于允许的调用边界。
+过滤器不能在正在过滤的轮次中重新计算。选项或属性的 `after` 回调可以刷新一次，让菜单跟随新选项；万象的 `charset_filter` 是这种用法。`before` 回调在 Rime 更新组件条件之前运行，`update` 回调已经运行在 `Compose` 内，两者都不属于允许的调用边界。
 
 ### 仅处理器或选择后回调可用
 
@@ -709,7 +711,8 @@ subscription.off();
 - 默认的 `"after"` 在 Rime 处理该事件之后运行，保持不传选项时的原有行为；`"before"` 在 Rime 之前运行。
 - 同一阶段内按订阅顺序执行。所有 `before` 回调都在 Rime 自身处理器之前，所有 `after` 回调都在其后，与订阅先后无关。
 - `select` 的 `"before"` 回调中，分段仍处于 `selected`，Rime 尚未关闭、确认或推进组合；`"after"` 阶段看到的是 Rime 处理后的组合，因此可以调用 `setInput()`（见上文权限）。
-- `optionUpdate`、`propertyUpdate` 的 `before` 回调在 Rime 更新组件条件之前运行。
+- `"after"` 是相对于 `context` 上 Rime 自身的事件处理器而言，不保证所有内置组件都已经运行。各组件按创建顺序订阅同一信号；在原生 `Memory` 翻译器之前创建的处理器，可能在原生翻译器更新用户词典之前收到 `commit` 或 `delete`。
+- `optionUpdate`、`propertyUpdate` 的 `before` 回调在 Rime 更新组件条件之前运行，不能调用 `refreshNonConfirmedComposition()` 或 `clearNonConfirmedComposition()`。
 - 未知事件名会抛错；`options` 不是对象，或 `order` 不是 `"before"`、`"after"` 时会抛出 `TypeError`。
 
 `ContextEventMap`、`ContextEvent` 和 `ContextEventOptions` 是类型导出，分别描述事件回调签名、事件名联合类型和选项对象。运行时事件仍使用字符串：

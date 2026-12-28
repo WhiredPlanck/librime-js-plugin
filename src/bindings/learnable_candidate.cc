@@ -10,6 +10,7 @@
 
 #include "bindings/offsets.h"
 #include "compat/candidate.h"
+#include "compat/rime.h"
 #include "lib/js/class.h"
 #include "lib/js/value.h"
 
@@ -27,6 +28,7 @@ struct LearnableSpec {
     double quality = 0.0;
     std::optional<size_t> start;
     std::optional<size_t> end;
+    Code code;
 };
 
 struct Range {
@@ -80,8 +82,9 @@ std::optional<size_t> OptionalIndex(JSContext* ctx,
         throw Exception(std::string(name) + " must be a number", "");
     }
     const double number = ToDouble(ctx, value.get());
+    // SIZE_MAX rounds up to 2^64 as a double, so >= rejects that boundary.
     if (!std::isfinite(number) || std::floor(number) != number || number < 0 ||
-        number > static_cast<double>(std::numeric_limits<size_t>::max())) {
+        number >= static_cast<double>(std::numeric_limits<size_t>::max())) {
         throw Exception(
             std::string(name) + " must be an integer within the input", "");
     }
@@ -146,6 +149,8 @@ Range ResolveRange(const LearnableSpec& spec,
     };
     checked(spec.start, "start");
     checked(spec.end, "end");
+    RequireJsBoundary(input, spec.start, "start");
+    RequireJsBoundary(input, spec.end, "end");
     const size_t js_start =
         spec.start ? *spec.start : Utf8ToJsIndex(input, defaults.start);
     const size_t js_end =
@@ -167,8 +172,13 @@ void RegisterLearnableCandidate(JSContext* ctx, JSClassID* class_id) {
 Value MakeLearnableCandidate(JSContext* ctx,
                              JSClassID class_id,
                              const std::string& language,
-                             JSValueConst input) {
+                             JSValueConst input,
+                             const an<Dictionary>& dictionary) {
     auto spec = std::make_unique<LearnableSpec>(ReadSpec(ctx, input, language));
+    // script_translator learns through the aggregated syllable code rather
+    // than each element's custom_code; encoding the syllables lets that native
+    // path store the same user entry table_translator stores.
+    spec->code = compat::EncodeDictionaryCode(dictionary, spec->custom_code);
     JSValue object = WrapNative(ctx, class_id, spec.get());
     if (JS_IsException(object)) {
         return Value(ctx, object);
@@ -195,6 +205,7 @@ an<Candidate> LearnableCandidateFromValue(JSContext* ctx,
     entry.preedit = spec->preedit;
     entry.comment = spec->comment;
     entry.custom_code = spec->custom_code;
+    entry.code = spec->code;
     const std::string& type = spec->type.empty() ? defaults.type : spec->type;
     return compat::MakeLearnableCandidate(spec->language, type, range.start,
                                           range.end, spec->quality, entry);

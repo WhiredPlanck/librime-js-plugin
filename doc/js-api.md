@@ -382,10 +382,14 @@ the fields passed. It accepts:
 
 `start` and `end` are JavaScript string indices within `context.input`. They
 move, extend or shrink the range Rime uses for menu ordering, segment closing
-and commit placement. Values must be integers with
-`0 <= start <= end <= context.input.length`; anything else throws. A range
-override changes only the outer view: Rime still learns from and deletes the
-genuine candidate, so learning keeps the original code and identity.
+and commit placement. Values must be integers on character boundaries with
+`0 <= start <= end <= context.input.length`; anything else throws. The check is
+against the whole input, so a range may end past the current segment's end.
+Rime's segment closing only trims a segment to a shorter candidate end and does
+not enlarge it, so keep a range within the current segment when the candidate
+must be selected. A range override changes only the outer view: Rime still
+learns from and deletes the genuine candidate, so learning keeps the original
+code and identity.
 `genuine.start` and `genuine.end` remain the original range. The view's
 `syllables` are clipped to the overridden range, while `genuine.syllables`
 keeps the boundaries Rime computed. Range overrides do not change `text`,
@@ -478,9 +482,9 @@ native `Phrase`, so committing the segment learns the word through the normal
 user-dictionary transaction, deleting the candidate removes it, Backspace
 after commit can undo learning, and `private_mode` is honoured. A native
 component with memory for that language must exist in the schema, such as the
-schema's `table_translator`; the user dictionary handle alone does not register
-one. Use the `engine`/`namespace` form for the schema's learning dictionary and
-keep the handle open in `create()`.
+schema's `table_translator` or `script_translator`; the user dictionary handle
+alone does not register one. Use the `engine`/`namespace` form for the schema's
+learning dictionary and keep the handle open in `create()`.
 
 The spec has the same optional fields and defaults as a plain candidate, plus
 the learning fields:
@@ -492,6 +496,13 @@ the learning fields:
 | `comment`, `preedit`, `type` | string | optional |
 | `quality` | number | optional |
 | `start`, `end` | number | optional; JavaScript string indices in `context.input` |
+
+`table_translator` stores `customCode` directly. `script_translator` learns
+through an aggregate syllable code instead of per-element custom codes, so for
+that translator `customCode` must be space-separated syllables present in the
+schema dictionary; the plugin encodes them into the dictionary's syllable ids.
+A code with an unknown syllable leaves the aggregate code empty and does not
+learn.
 
 Spreading or serialising the output gives `{}` and yielding that copy fails
 candidate conversion. Yield the value itself. Once yielded, downstream filters
@@ -568,7 +579,9 @@ cut a partial commit at the Nth syllable. Scripts never hold Rime's `Spans` or
 indices into the JavaScript string `context.input`, matching `.length`,
 `.slice()` and `.indexOf()`. Rime stores UTF-8 byte offsets internally; the
 host converts at the boundary. Candidate ranges, `getPreedit()`, segmentor
-segments and syllable boundaries use the same rule.
+segments and syllable boundaries use the same rule. Candidate range overrides
+and learnable candidate ranges must fall on character boundaries; an index
+inside a surrogate pair throws.
 
 ## Config, schema and engine
 
@@ -771,23 +784,25 @@ These can be called from any component entry point:
 Some of these re-run filters and may start a new round, so they are kept apart
 from plain reads.
 
-### Processor or option/property callback only
+### Processor or after option/property callback only
 
 | Method | Result | Notes |
 | --- | --- | --- |
 | `refreshNonConfirmedComposition()` | boolean | recomposes synchronously |
 | `clearNonConfirmedComposition()` | boolean | drops unconfirmed segments |
 
-Calling one from a translator, filter or segmentor throws:
+Calling one from a translator, filter, segmentor or a `{ order: "before" }`
+option/property callback throws:
 
 ```text
-"<name> is only available to a processor or an option/property callback"
+"<name> is only available to a processor or an after option/property callback"
 ```
 
-A filter must not recompose the round it is filtering. An option or property
-callback may refresh once so the menu follows a new option; Wanxiang's
-`charset_filter` is that case. An `update` callback runs inside `Compose` and is
-not an allowed boundary.
+A filter must not recompose the round it is filtering. An after option or
+property callback may refresh once so the menu follows a new option; Wanxiang's
+`charset_filter` is that case. A `before` callback runs before Rime updates the
+component conditions, and an `update` callback runs inside `Compose`; neither
+is an allowed boundary.
 
 ### Processor or after-select callback only
 
@@ -858,8 +873,14 @@ subscription.off();
   `selected` and Rime has not yet closed, confirmed or advanced the
   composition. The `"after"` phase sees Rime's updated composition and may call
   `setInput()` (see the permission section above).
+- `"after"` is relative to Rime's own handler on `context`, not a guarantee that
+  every built-in component has already run. Components subscribe on the same
+  signal in creation order; a processor created before a native `Memory`
+  translator can receive `commit` or `delete` before that translator updates
+  the user dictionary.
 - A `before` callback for `optionUpdate` or `propertyUpdate` runs before Rime
-  updates the component conditions for the new option or property.
+  updates the component conditions for the new option or property; it cannot
+  call `refreshNonConfirmedComposition()` or `clearNonConfirmedComposition()`.
 - An unknown event name throws; non-object `options` or an `order` other than
   `"before"` or `"after"` throws `TypeError`.
 

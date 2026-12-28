@@ -551,6 +551,11 @@ TEST_F(GearTest, UserDictionaryCandidateValidatesItsSpec) {
                       "start must be an integer within the input",
                   "fractional start");
             check(errorOf(() => user.candidate(
+                      { text: "x", customCode: "x",
+                        start: 18446744073709551616 })) ===
+                      "start must be an integer within the input",
+                  "oversized start");
+            check(errorOf(() => user.candidate(
                       { text: "x", customCode: "x", start: "1" })) ===
                       "start must be a number",
                   "string start");
@@ -659,6 +664,32 @@ TEST_F(GearTest, UserDictionaryCandidateRangeIsCheckedAtYield) {
     EXPECT_TRUE(LogHas("start must be an integer within the input"));
 }
 
+TEST_F(GearTest, UserDictionaryCandidateRangeRejectsSplitSurrogateAtYield) {
+    WriteModule("candidate_surrogate_probe", R"(
+        import { userDictionary } from "rime";
+        export function create() {
+            const user = userDictionary("candidate_surrogate_probe");
+            return {
+                *translate() {
+                    yield user.candidate({
+                        text: "x",
+                        customCode: "x",
+                        start: 1,
+                    });
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("candidate_surrogate_probe"), host_);
+    Context* context = engine_->context();
+    context->set_input(
+        "\xf0\x9f\x98\x80"
+        "a");
+    an<Translation> translation = translator.Query("x", Segment(0, 5));
+    EXPECT_TRUE(!translation || !translation->Peek());
+    EXPECT_TRUE(LogHas("start must be on a character boundary in the input"));
+}
+
 TEST_F(GearTest, UserDictionaryCandidateIsLearnedAndForgottenByNativeMemory) {
     Config* config = engine_->schema()->config();
     ASSERT_TRUE(config->SetBool("english/enable_user_dict", true));
@@ -751,6 +782,92 @@ TEST_F(GearTest, UserDictionaryCandidateIsLearnedAndForgottenByNativeMemory) {
     ASSERT_TRUE(second_filtered->Peek());
     second.menu = New<Menu>();
     second.menu->AddTranslation(second_filtered);
+    second.menu->Prepare(1);
+    ASSERT_TRUE(context->composition().AddSegment(second));
+    ASSERT_TRUE(context->DeleteCandidate(0));
+
+    an<Translation> forgotten = translator.Query("flush", flush_segment);
+    ASSERT_TRUE(forgotten);
+    ASSERT_TRUE(forgotten->Peek());
+    EXPECT_EQ(forgotten->Peek()->text(), "0:");
+}
+
+TEST_F(GearTest, UserDictionaryCandidateLearnsThroughScriptTranslator) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"hao", "ni"};
+    WritePrism(deployer.staging_dir, "script_learn_dict", syllabary);
+    WriteTable(deployer.staging_dir, "script_learn_dict", syllabary, "ni",
+               "你");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("english/dictionary", "script_learn_dict"));
+    ASSERT_TRUE(config->SetString("english/prism", "script_learn_dict"));
+    ASSERT_TRUE(config->SetString("english/user_dict", "script_learn_user"));
+    ASSERT_TRUE(config->SetBool("english/enable_user_dict", true));
+
+    WriteModule("script_learnable_translator", R"(
+        import { userDictionary } from "rime";
+        export function create({ engine }) {
+            const script = engine.translator("script_translator",
+                                             { namespace: "english" });
+            const user = userDictionary(engine, { namespace: "english" });
+            return {
+                script,
+                *translate(input, segment) {
+                    if (input === "flush") {
+                        script.query("flush", segment, 1);
+                        const found = user.lookup("ni hao");
+                        yield {
+                            text: `${found.length}:` +
+                                  `${found[0] ? found[0].text : ""}`,
+                        };
+                        return;
+                    }
+                    yield user.candidate({
+                        text: "LearnWord",
+                        customCode: "ni hao ",
+                        preedit: "LearnWord",
+                        type: "english",
+                    });
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("script_learnable_translator"), host_);
+    Context* context = engine_->context();
+    context->set_input("LearnWord");
+    Segment segment(0, 9);
+    segment.tags.insert("abc");
+    an<Translation> translation = translator.Query("LearnWord", segment);
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    segment.status = Segment::kConfirmed;
+    segment.menu = New<Menu>();
+    segment.menu->AddTranslation(translation);
+    segment.menu->Prepare(1);
+
+    std::string committed;
+    engine_->sink().connect(
+        [&committed](const string& text) { committed = text; });
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+    ASSERT_TRUE(context->Commit());
+    EXPECT_EQ(committed, "LearnWord");
+
+    Segment flush_segment(0, 5);
+    flush_segment.tags.insert("abc");
+    an<Translation> flush = translator.Query("flush", flush_segment);
+    ASSERT_TRUE(flush);
+    ASSERT_TRUE(flush->Peek());
+    EXPECT_EQ(flush->Peek()->text(), "1:LearnWord");
+
+    context->set_input("LearnWord");
+    Segment second(0, 9);
+    second.status = Segment::kSelected;
+    an<Translation> second_translation = translator.Query("LearnWord", second);
+    ASSERT_TRUE(second_translation);
+    ASSERT_TRUE(second_translation->Peek());
+    second.menu = New<Menu>();
+    second.menu->AddTranslation(second_translation);
     second.menu->Prepare(1);
     ASSERT_TRUE(context->composition().AddSegment(second));
     ASSERT_TRUE(context->DeleteCandidate(0));
@@ -948,9 +1065,9 @@ TEST_F(GearTest, ProcessorOnlyMembersAreGated) {
         translation->Peek()->text(),
         "reopenPreviousSelection is only available to a processor|"
         "refreshNonConfirmedComposition is only available to a processor or "
-        "an option/property callback|"
+        "an after option/property callback|"
         "clearNonConfirmedComposition is only available to a processor or an "
-        "option/property callback");
+        "after option/property callback");
 }
 
 TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
@@ -1067,7 +1184,38 @@ TEST_F(GearTest, UpdateCallbackCannotRefreshComposition) {
     engine_->context()->set_input("x");
     EXPECT_EQ(engine_->context()->get_property("update_error"),
               "refreshNonConfirmedComposition is only available to a processor "
-              "or an option/property callback");
+              "or an after option/property callback");
+}
+
+TEST_F(GearTest, BeforeOptionCallbackCannotRefreshComposition) {
+    WriteModule("before_refreshing_observer", R"(
+        export function create({ engine }) {
+            const context = engine.context;
+            context.on("optionUpdate", () => {
+                try {
+                    context.refreshNonConfirmedComposition();
+                    context.setProperty("refresh", "accepted");
+                } catch (error) {
+                    context.setProperty("refresh", error.message);
+                }
+                try {
+                    context.clearNonConfirmedComposition();
+                    context.setProperty("clear", "accepted");
+                } catch (error) {
+                    context.setProperty("clear", error.message);
+                }
+            }, { order: "before" });
+            return {};
+        })");
+
+    JsProcessor processor(TicketFor("before_refreshing_observer"), host_);
+    engine_->context()->set_option("some_option", true);
+    EXPECT_EQ(engine_->context()->get_property("refresh"),
+              "refreshNonConfirmedComposition is only available to a processor "
+              "or an after option/property callback");
+    EXPECT_EQ(engine_->context()->get_property("clear"),
+              "clearNonConfirmedComposition is only available to a processor "
+              "or an after option/property callback");
 }
 
 TEST_F(GearTest, SubscriptionsCanRunBeforeAndAfterRime) {

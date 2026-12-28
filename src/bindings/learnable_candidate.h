@@ -3,6 +3,7 @@
 #include <quickjs.h>
 
 #include <rime/candidate.h>
+#include <rime/common.h>
 
 #include <string>
 
@@ -10,6 +11,9 @@
 #include "lib/js/value.h"
 
 namespace rime {
+
+class Dictionary;
+
 namespace js {
 
 // Registers the opaque value returned by UserDictionary.candidate().
@@ -20,7 +24,8 @@ void RegisterLearnableCandidate(JSContext* ctx, JSClassID* class_id);
 Value MakeLearnableCandidate(JSContext* ctx,
                              JSClassID class_id,
                              const std::string& language,
-                             JSValueConst spec);
+                             JSValueConst spec,
+                             const an<Dictionary>& dictionary);
 
 bool IsLearnableCandidate(JSValueConst value, JSClassID class_id);
 

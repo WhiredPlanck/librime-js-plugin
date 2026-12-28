@@ -4,6 +4,8 @@
 
 #include <cstdint>
 
+#include "lib/js/value.h"
+
 namespace rime {
 namespace js {
 namespace {
@@ -23,6 +25,23 @@ uint32_t NextCodePoint(const char*& at, const char* end) {
 
 size_t Units(uint32_t code_point) {
     return code_point > 0xffff ? 2 : 1;
+}
+
+bool IsJsBoundary(const std::string& text, size_t js_index) {
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const char* at = begin;
+    size_t units = 0;
+    while (at < end) {
+        if (units == js_index) {
+            return true;
+        }
+        if (units > js_index) {
+            return false;
+        }
+        units += Units(NextCodePoint(at, end));
+    }
+    return units == js_index;
 }
 
 }  // namespace
@@ -65,6 +84,16 @@ size_t JsToUtf8Index(const std::string& text, size_t js_index) {
 
 size_t JsLength(const std::string& text) {
     return Utf8ToJsIndex(text, text.size());
+}
+
+void RequireJsBoundary(const std::string& text,
+                       const std::optional<size_t>& js_index,
+                       const char* name) {
+    if (js_index && !IsJsBoundary(text, *js_index)) {
+        throw Exception(
+            std::string(name) + " must be on a character boundary in the input",
+            "");
+    }
 }
 
 }  // namespace js

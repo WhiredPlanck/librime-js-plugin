@@ -2,7 +2,9 @@
 
 #include <rime/algo/algebra.h>
 
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 #include <rime/config.h>
 #include <rime/dict/dictionary.h>
@@ -89,6 +91,60 @@ an<Dictionary> OpenDictionary(Engine* engine, const std::string& name_space) {
                                  name_space + "'");
     }
     return dictionary;
+}
+
+an<Dictionary> TryOpenDictionary(const std::string& name) {
+    if (name.empty()) {
+        return nullptr;
+    }
+    try {
+        return OpenDictionary(name);
+    } catch (const std::exception&) {
+        return nullptr;
+    }
+}
+
+an<Dictionary> TryOpenDictionary(Engine* engine,
+                                 const std::string& name_space) {
+    if (!engine) {
+        return nullptr;
+    }
+    Schema* schema = engine->schema();
+    if (!schema || !schema->config()) {
+        return nullptr;
+    }
+    std::string name;
+    if (!schema->config()->GetString(name_space + "/dictionary", &name) ||
+        name.empty()) {
+        return nullptr;
+    }
+    try {
+        return OpenDictionary(engine, name_space);
+    } catch (const std::exception&) {
+        return nullptr;
+    }
+}
+
+Code EncodeDictionaryCode(const an<Dictionary>& dictionary,
+                          const std::string& custom_code) {
+    if (!dictionary) {
+        return {};
+    }
+    const an<Prism>& prism = dictionary->prism();
+    if (!prism) {
+        return {};
+    }
+    Code code;
+    std::istringstream stream(custom_code);
+    std::string token;
+    while (stream >> token) {
+        int value = -1;
+        if (!prism->GetValue(token, &value) || value < 0) {
+            return {};
+        }
+        code.push_back(static_cast<SyllableId>(value));
+    }
+    return code;
 }
 
 an<ReverseDb> OpenReverse(const std::string& name) {

@@ -21,6 +21,15 @@ for the previous contract breaks.
 
 ### Fixed
 
+- `userDictionary().candidate()` learns through `script_translator` as well as
+  `table_translator` by encoding space-separated syllable codes into the
+  dictionary's syllable ids.
+- `refreshNonConfirmedComposition()` and `clearNonConfirmedComposition()` are
+  rejected in `{ order: "before" }` option/property callbacks, where Rime has
+  not yet updated the component conditions.
+- Candidate range validation rejects indices inside a surrogate pair; the
+  JavaScript test host now matches native zero-length syllable spans and
+  unknown syllables.
 - `engine.translator().query()` reports candidate `start` and `end` in
   `context.input` indices when the query string is shorter than the
   composition or the queried segment starts later in the input.
