@@ -8,6 +8,10 @@ for the previous contract breaks.
 
 ### Added
 
+- `getInstallationId()` reads `installation_id` from
+  `<userDataDir>/installation.yaml` on every call, returning `null` when the
+  file is missing, invalid or has no non-empty value. Unlike `userId`, it is
+  not a startup snapshot.
 - `componentData(engine, { name, scope })` opens a component-owned data
   directory under `js-data/schema/<schemaId>/<name>/` or
   `js-data/user/<name>/`, with `list()`, `exists()`, UTF-8 `readText()` /

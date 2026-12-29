@@ -219,8 +219,11 @@ component-owned files use `componentData(engine, { name, scope })`, whose
 files stay outside `.userdb` and Rime user-dictionary sync. Open one handle per
 component and share only cache/version state through `engine.shared`, never the
 handle itself; `sample/js/sharded_pins.js` and `sample/js/input_stats.js` show
-hash and date shards. `projection()` compiles schema spelling-algebra rules;
-it is not a general regex engine.
+hash and date shards. Use `getInstallationId()` for the current
+`installation.yaml` `installation_id`; it re-reads the file on every call and
+returns `null` when unavailable, unlike the startup `userId` snapshot.
+`projection()` compiles schema spelling-algebra rules; it is not a general
+regex engine.
 
 ## 7. Compare keys the way rime does
 

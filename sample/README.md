@@ -183,8 +183,8 @@ write; the translator lists matching shards across installations and sums
 them. Type `stats` for today, `stats/YYYY`, `stats/YYYYMM` or
 `stats/YYYYMMDD` for a date prefix, or `stats/all` for all stored days.
 
-- `input_stats/installation`: device label used in the path, default `"local"`.
-  Snow reads the real installation id from `installation.yaml` instead.
+- `input_stats/installation`: device label used in the path. When omitted, the
+  sample uses `getInstallationId()` from `installation.yaml`, then `"local"`.
 - `input_stats/prefix`: query prefix, default `"stats"`.
 
 ### `aux_lookup_filter`

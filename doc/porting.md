@@ -108,7 +108,9 @@ with `module@alias`.
   schema-scoped and user-scoped data separate. `sample/js/sharded_pins.js`
   shows hash-sharded schema data shared through `engine.shared`, and
   `sample/js/input_stats.js` shows date-sharded user data summed across
-  installations.
+  installations. Read the current installation name with `getInstallationId()`
+  instead of parsing `installation.yaml` in JavaScript or using `userId`; it
+  reads the file on each call and returns `null` when no id is available.
 - **Read the selected candidate's identity.** `context.segment.selectedCandidate`
   and `getCandidateAt(index)` return live candidate views with `genuine` and
   `with()`. `context.getSelectedCandidate()` returns only a plain copy, so use

@@ -625,6 +625,13 @@ declare module "rime" {
     readonly version: string;
   };
 
+  /**
+   * Reads `installation_id` from `<userDataDir>/installation.yaml` on every
+   * call. Returns `null` when the file is missing, invalid or has no non-empty
+   * value. Unlike `userId`, this is not a startup snapshot.
+   */
+  export function getInstallationId(): string | null;
+
   /** rime: `KeyEvent::Parse()`. `null` when rime rejects the name. */
   export function parseKey(text: string): KeyInfo | null;
   /** rime: `KeySequence::Parse()`, the syntax of `send_sequence`. */

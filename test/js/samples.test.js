@@ -435,6 +435,32 @@ test("input_stats batches daily shards and sums them across installations", () =
     );
 });
 
+test("input_stats uses getInstallationId before local fallback", () => {
+    const schemaId = "sample_input_stats_installation_id";
+    const root = path.join(userDataDir, "js-data", "user", "input_stats");
+    const installationFile = path.join(userDataDir, "installation.yaml");
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(installationFile, { force: true });
+    try {
+        fs.writeFileSync(installationFile, 'installation_id: "laptop"\n');
+        const host = createHost({ schemaId });
+        const processor = host.processor(inputStats, { name: "input_stats" });
+        const translator = host.translator(inputStats, { name: "input_stats" });
+        host.compose({
+            input: "x",
+            segments: [{ start: 0, end: 1, candidates: [{ text: "你好" }] }],
+        });
+        assert.equal(host.context.commit(), true);
+        assert.equal(processor.process("a"), "noop");
+        const day = translator.query("stats")[0];
+        const file = path.join(root, "schemas", schemaId, "laptop", `${day.comment}.json`);
+        assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { commits: 1, chars: 2 });
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+        fs.rmSync(installationFile, { force: true });
+    }
+});
+
 test("numpad_select maps the keypad onto the current page", () => {
     const host = createHost({ config: { keypad_select: { page_size: 5 } } });
     const segment = host.addSegment({

@@ -980,7 +980,8 @@ Other exports:
 | `apiVersion` | number | the contract revision described here; currently `2` |
 | `version` | string | librime's version |
 | `userDataDir`, `sharedDataDir` | string | the directories Rime is using |
-| `userId`, `syncDir` | string | the user id and sync directory |
+| `userId`, `syncDir` | string | the user id and sync directory; startup snapshots from rime's deployer |
+| `getInstallationId()` | `string` or `null` | reads `installation_id` from `<userDataDir>/installation.yaml` on every call |
 | `distribution` | `{ name, codeName, version }` | the running distribution |
 | `KeyModifier` | modifier bit object | bits for `KeyInfo.modifier` |
 | `parseKey(text)` | `KeyInfo` or `null` | parses a key name the way Rime does |
@@ -994,6 +995,19 @@ Other exports:
 | `projection(rules)` | `Projection` | compiles spelling-algebra rules |
 
 For wall-clock milliseconds use `Date.now()`; the module does not wrap it.
+
+`getInstallationId()` reads `<userDataDir>/installation.yaml` afresh on every
+call with Rime's config parser and returns its `installation_id`. It returns
+`null` when the file is missing, cannot be parsed, or has no non-empty value;
+it never returns `"unknown"` or generates an ID. Do not treat the result as a
+stable hardware identifier: users may rename the installation or copy the file
+between devices, and a deployment or edit is visible on the next call. `userId`
+is different: it is the deployer's startup snapshot and can remain `"unknown"`
+until an `installation_update` task runs in the process. Call
+`getInstallationId()` when a component needs the current installation, such as
+when choosing a statistics shard; read it once per component setup rather than
+in a hot loop, and retry later if it is `null` before deployment has created
+the file.
 
 ### `KeyInfo` and modifiers
 

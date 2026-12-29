@@ -768,7 +768,8 @@ import { Context, Config, Schema, Engine } from "rime";
 | `apiVersion` | number | 当前契约版本，为 `2` |
 | `version` | string | librime 版本 |
 | `userDataDir`、`sharedDataDir` | string | Rime 正在使用的数据目录 |
-| `userId`、`syncDir` | string | 用户 ID 和同步目录 |
+| `userId`、`syncDir` | string | 用户 ID 和同步目录；来自 rime deployer 的启动快照 |
+| `getInstallationId()` | `string` 或 `null` | 每次调用重新读取 `<userDataDir>/installation.yaml` 中的 `installation_id` |
 | `distribution` | `{ name, codeName, version }` | 当前发行版 |
 | `KeyModifier` | 修饰键位掩码对象 | 与 `KeyInfo.modifier` 配合 |
 | `parseKey(text)` | `KeyInfo` 或 `null` | 按 Rime 规则解析按键 |
@@ -782,6 +783,9 @@ import { Context, Config, Schema, Engine } from "rime";
 | `projection(rules)` | `Projection` | 编译拼写变换规则 |
 
 墙上时钟毫秒使用 `Date.now()`，`rime` 不再包装。
+
+`getInstallationId()` 每次调用都用 Rime 的配置解析器重新读取
+`<userDataDir>/installation.yaml` 并返回其中的 `installation_id`。文件不存在、解析失败或没有非空值时返回 `null`；它不会返回 `"unknown"`，也不会自行生成 ID。不要把它当作稳定的硬件标识：用户可以改名或在设备间复制该文件，部署或编辑后的新值在下一次调用即可见。`userId` 与此不同，它是 deployer 的启动快照，在本次进程运行过 `installation_update` 任务之前可能一直是 `"unknown"`。组件需要当前安装标识时（例如选择统计分片）调用 `getInstallationId()`；在组件初始化时读取一次即可，不要在热循环中反复调用，部署前读到 `null` 时可以稍后重试。
 
 ### `KeyInfo` 和修饰键
 

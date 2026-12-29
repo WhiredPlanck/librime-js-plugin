@@ -1,7 +1,10 @@
 #include "bindings/rime_module.h"
 
+#include <rime/config.h>
 #include <rime/key_table.h>
 #include <rime/service.h>
+
+#include <filesystem>
 
 #include "bindings/component_data.h"
 #include "bindings/input_spec.h"
@@ -149,6 +152,35 @@ bool ExportKeyModifier(JSContext* ctx, JSModuleDef* module) {
     return ExportValue(ctx, module, "KeyModifier", table);
 }
 
+// Reads installation.yaml afresh on every call. The deployer's user_id stays
+// "unknown" until InstallationUpdate runs in this process, so a frontend that
+// only initialises rime would otherwise export a stale value.
+JSValue GetInstallationId(JSContext* ctx,
+                          JSValueConst /*this_value*/,
+                          int /*argc*/,
+                          JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx, [&]() -> JSValue {
+        const Deployer& deployer = Service::instance().deployer();
+        const std::filesystem::path file =
+            deployer.user_data_dir / "installation.yaml";
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(file, error)) {
+            return JS_NULL;
+        }
+        std::string id;
+        try {
+            Config config;
+            if (!config.LoadFromFile(file) ||
+                !config.GetString("installation_id", &id) || id.empty()) {
+                return JS_NULL;
+            }
+        } catch (...) {
+            return JS_NULL;
+        }
+        return NewString(ctx, id).release();
+    });
+}
+
 bool ExportSettings(JSContext* ctx, JSModuleDef* module) {
     const Deployer& deployer = Service::instance().deployer();
     JSValue distribution = JS_NewObject(ctx);
@@ -245,6 +277,13 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
         status = -1;
     }
     if (status == 0 &&
+        !ExportValue(ctx, module, "getInstallationId",
+                     JS_NewCFunction2(ctx, GetInstallationId,
+                                      "getInstallationId", 0,
+                                      JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
+    if (status == 0 &&
         !ExportValue(ctx, module, "reverse",
                      JS_NewCFunction2(ctx, ReverseFactory, "reverse", 1,
                                       JS_CFUNC_generic, 0))) {
@@ -319,8 +358,8 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     for (const char* name :
          {"apiVersion", "version", "userDataDir", "sharedDataDir", "userId",
           "syncDir", "distribution", "KeyModifier", "parseKey", "parseSequence",
-          "reverse", "reverseFile", "store", "componentData", "dictionary",
-          "userDictionary", "projection"}) {
+          "getInstallationId", "reverse", "reverseFile", "store",
+          "componentData", "dictionary", "userDictionary", "projection"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }

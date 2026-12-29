@@ -9,6 +9,7 @@ import {
     KeyModifier,
     componentData,
     dictionary,
+    getInstallationId,
     parseKey,
     reverse,
     store,
@@ -338,6 +339,28 @@ test("store keeps JSON values, copies them and survives __proto__", () => {
 
     values.clear();
     assert.deepEqual(values.keys(), []);
+});
+
+test("getInstallationId re-reads installation.yaml on every call", () => {
+    const file = path.join(userDataDir, "installation.yaml");
+    fs.rmSync(file, { force: true });
+    try {
+        assert.equal(getInstallationId(), null);
+        fs.writeFileSync(file, "\uFEFFinstallation_id: \"first-id\" # note\r\n");
+        assert.equal(getInstallationId(), "first-id");
+        fs.writeFileSync(file, "installation_id: 'second-id'\n");
+        assert.equal(getInstallationId(), "second-id");
+        fs.writeFileSync(file, "installation_id: \"\"\n");
+        assert.equal(getInstallationId(), null);
+        fs.writeFileSync(file, "installation_id: [a]\n");
+        assert.equal(getInstallationId(), null);
+        fs.writeFileSync(file, "installation_id: [unclosed\n");
+        assert.equal(getInstallationId(), null);
+        fs.rmSync(file);
+        assert.equal(getInstallationId(), null);
+    } finally {
+        fs.rmSync(file, { force: true });
+    }
 });
 
 test("componentData keeps private files per scope and lists them", () => {

@@ -63,9 +63,9 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             Context, Config, Schema, Engine, Candidate, Segment, Composition,
             Subscription, Dictionary, Reverse, Store, ComponentData,
             UserDictionary, Projection, KeyModifier, apiVersion, parseKey,
-            version, userDataDir, sharedDataDir, userId, syncDir, distribution,
-            reverse, reverseFile, store, componentData, dictionary,
-            userDictionary, projection,
+            getInstallationId, version, userDataDir, sharedDataDir, userId,
+            syncDir, distribution, reverse, reverseFile, store, componentData,
+            dictionary, userDictionary, projection,
         } from "rime";
 
         function check(condition, message) {
@@ -109,6 +109,8 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             const control = parseKey("Control+j");
             check(control && (control.modifier & KeyModifier.Control) !== 0,
                   "modifier table matches a parsed key");
+            check(typeof getInstallationId === "function",
+                  "installation id reader");
             check(typeof version === "string", "rime version");
             check(typeof userDataDir === "string", "user data dir");
             check(typeof sharedDataDir === "string", "shared data dir");
@@ -151,6 +153,47 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
     ASSERT_TRUE(translation) << "module failed to load or threw";
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "types ok");
+}
+
+TEST_F(GearTest, GetInstallationIdReadsTheFileOnEveryCall) {
+    const std::filesystem::path file =
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+        "installation.yaml";
+    std::error_code error;
+    std::filesystem::remove(file, error);
+
+    WriteModule("installation_id_probe", R"(
+        import { getInstallationId } from "rime";
+        export function create() {
+            return {
+                *translate() {
+                    const id = getInstallationId();
+                    yield { text: id === null ? "null" : id };
+                },
+            };
+        })");
+    auto read = [&]() -> std::string {
+        JsTranslator translator(TicketFor("installation_id_probe"), host_);
+        an<Translation> translation = translator.Query("x", Segment(0, 1));
+        if (!translation || !translation->Peek()) {
+            return "<missing>";
+        }
+        return translation->Peek()->text();
+    };
+
+    EXPECT_EQ(read(), "null");
+    WriteFile(file, "installation_id: \"first-id\" # comment\n");
+    EXPECT_EQ(read(), "first-id");
+    WriteFile(file, "installation_id: 'second-id'\n");
+    EXPECT_EQ(read(), "second-id");
+    WriteFile(file, "installation_id: \"\"\n");
+    EXPECT_EQ(read(), "null");
+    WriteFile(file, "installation_id: [a]\n");
+    EXPECT_EQ(read(), "null");
+    WriteFile(file, "installation_id: [unclosed\n");
+    EXPECT_EQ(read(), "null");
+    std::filesystem::remove(file, error);
+    EXPECT_EQ(read(), "null");
 }
 
 TEST_F(GearTest, FactoryReceivesThePrescriptionNamespace) {
@@ -1422,9 +1465,10 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
             "Segment", "Dictionary", "Projection", "Reverse",
             "Store", "ComponentData", "Processor", "Translator", "Subscription",
             "UserDictionary", "KeyModifier", "apiVersion", "componentData",
-            "dictionary", "distribution", "parseKey", "parseSequence",
-            "projection", "reverse", "reverseFile", "sharedDataDir", "store",
-            "syncDir", "userDataDir", "userDictionary", "userId", "version",
+            "dictionary", "distribution", "getInstallationId", "parseKey",
+            "parseSequence", "projection", "reverse", "reverseFile",
+            "sharedDataDir", "store", "syncDir", "userDataDir",
+            "userDictionary", "userId", "version",
         ];
 
         function complain(where, names) {

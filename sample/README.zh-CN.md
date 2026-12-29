@@ -150,7 +150,7 @@
 `<userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json`。
 处理器把上屏次数和字数合并进一次原子写入；翻译器列出多个安装下的匹配分片并汇总。输入 `stats` 查看今日，`stats/YYYY`、`stats/YYYYMM`、`stats/YYYYMMDD` 按日期前缀查询，`stats/all` 汇总当前方案的全部记录。
 
-- `input_stats/installation`：路径中使用的设备名，默认 `"local"`。冰雪原版从 `installation.yaml` 读取真实安装 ID。
+- `input_stats/installation`：路径中使用的设备名。省略时先使用 `getInstallationId()` 从 `installation.yaml` 读取，读不到再用 `"local"`。
 - `input_stats/prefix`：查询前缀，默认 `"stats"`。
 
 ### `aux_lookup_filter`

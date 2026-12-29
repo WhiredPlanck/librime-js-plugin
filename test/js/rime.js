@@ -60,6 +60,72 @@ export const apiVersion = 2;
 export const version = "1.18.0-test";
 export const distribution = Object.freeze({ name: "Rime", codeName: "Test", version });
 
+// Mirrors the native reader's contract: installation.yaml is read afresh on
+// each call, and missing, invalid or empty values become null. The test host
+// only needs the top-level scalar that rime writes, not a general YAML parser.
+export function getInstallationId() {
+    let text;
+    try {
+        text = fs.readFileSync(path.join(userDataDir, "installation.yaml"), "utf8");
+    } catch {
+        return null;
+    }
+    if (text.startsWith("\uFEFF")) text = text.slice(1);
+    for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+        const match = /^[ \t]*installation_id[ \t]*:(.*)$/.exec(line);
+        if (!match) continue;
+        const rest = match[1].replace(/^[\t\f\v ]+/, "");
+        if (rest.startsWith('"')) {
+            let value = "";
+            for (let i = 1; i < rest.length; i++) {
+                const char = rest[i];
+                if (char === "\\" && i + 1 < rest.length) {
+                    const escaped = rest[++i];
+                    const map = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" };
+                    if (escaped === "u" && /^[0-9a-fA-F]{4}$/.test(rest.slice(i + 1, i + 5))) {
+                        value += String.fromCharCode(Number.parseInt(rest.slice(i + 1, i + 5), 16));
+                        i += 4;
+                    } else if (escaped in map) {
+                        value += map[escaped];
+                    } else {
+                        return null;
+                    }
+                } else if (char === '"') {
+                    const tail = rest.slice(i + 1).trim();
+                    if (tail && !tail.startsWith("#")) return null;
+                    return value || null;
+                } else {
+                    value += char;
+                }
+            }
+            return null;
+        }
+        if (rest.startsWith("'")) {
+            let value = "";
+            for (let i = 1; i < rest.length; i++) {
+                const char = rest[i];
+                if (char === "'" && rest[i + 1] === "'") {
+                    value += "'";
+                    i++;
+                } else if (char === "'") {
+                    const tail = rest.slice(i + 1).trim();
+                    if (tail && !tail.startsWith("#")) return null;
+                    return value || null;
+                } else {
+                    value += char;
+                }
+            }
+            return null;
+        }
+        const comment = rest.search(/[ \t]#/);
+        const value = (comment >= 0 ? rest.slice(0, comment) : rest).trim();
+        if (!value || /^[\[\]{}]/.test(value) ||
+            /^(?:~|null|Null|NULL)$/.test(value)) return null;
+        return value;
+    }
+    return null;
+}
+
 fs.mkdirSync(sharedDataDir, { recursive: true });
 fs.mkdirSync(syncDir, { recursive: true });
 if (temporaryDataDir) {

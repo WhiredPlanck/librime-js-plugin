@@ -57,6 +57,7 @@ view. They are not two names for different values.
 | learnable candidate | `Phrase` with `Language` | `userDictionary().candidate(spec)` |
 | component-local store | not in rime | `rime.store()` |
 | component data directory | not in rime | `rime.componentData()` |
+| installation id | `installation.yaml` `installation_id` | `rime.getInstallationId()` |
 | spelling algebra | `Projection` | `rime.projection()` |
 | events | `commit_notifier().connect()` | `context.on("commit")` |
 | key parsing | `KeyEvent::Parse()`, `KeySequence::Parse()` | `parseKey()`, `parseSequence()` |
@@ -77,7 +78,9 @@ files), not for a database implementation.
 
 `dictionary` and `reverse` cover static data: read-only schema data shared by
 every user. `userDictionary` holds learned data, while `store` and
-`componentData` hold the component's own state.
+`componentData` hold the component's own state. `getInstallationId()` is a
+function rather than a property because every call re-reads `installation.yaml`
+and may return `null` before deployment; `userId` stays the deployer snapshot.
 
 ## Deliberately not rime's names
 

@@ -10,12 +10,14 @@
 //
 //   <userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json
 //
-// The processor batches all fields of a commit into one atomic file write.
-// The translator lists matching day shards across installations and sums them:
-// `stats` shows today, `stats/2026` or `stats/202607` filters by date prefix,
-// and `stats/all` sums everything stored for the current schema.
+// The installation label comes from `<namespace>/installation`, otherwise from
+// `getInstallationId()`, otherwise "local". The processor batches all fields of
+// a commit into one atomic file write. The translator lists matching day
+// shards across installations and sums them: `stats` shows today, `stats/2026`
+// or `stats/202607` filters by date prefix, and `stats/all` sums everything
+// stored for the current schema.
 
-import { componentData } from "rime";
+import { componentData, getInstallationId } from "rime";
 
 function encodeSegment(value) {
     return encodeURIComponent(value).replace(/\./g, "%2E");
@@ -50,7 +52,8 @@ export function create({ engine, kind, namespace }) {
     const data = componentData(engine, { name: "input_stats", scope: "user" });
 
     if (kind === "processor") {
-        const installation = config.getString(`${namespace}/installation`) ?? "local";
+        const installation = config.getString(`${namespace}/installation`) ??
+            getInstallationId() ?? "local";
         const base = `schemas/${encodeSegment(schemaId)}/${encodeSegment(installation)}/`;
         context.on("commit", () => {
             const chars = Array.from(context.getCommitText()).length;
