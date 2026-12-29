@@ -56,6 +56,7 @@ view. They are not two names for different values.
 | user dictionary | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
 | learnable candidate | `Phrase` with `Language` | `userDictionary().candidate(spec)` |
 | component-local store | not in rime | `rime.store()` |
+| component data directory | not in rime | `rime.componentData()` |
 | spelling algebra | `Projection` | `rime.projection()` |
 | events | `commit_notifier().connect()` | `context.on("commit")` |
 | key parsing | `KeyEvent::Parse()`, `KeySequence::Parse()` | `parseKey()`, `parseSequence()` |
@@ -66,14 +67,17 @@ view. They are not two names for different values.
 Commit, input editing, options and segment fields also keep rime's names in
 camelCase: `commit`, `pushInput`, `getOption`, `segment.status`.
 
-`store` is not a rename of `LevelDb`. `LevelDb` is the backend `UserDb` selects
-through `db_class`; it carries user-dictionary metadata and transactions, and
-it is not exported. Scripts stop at `userDictionary()`. `store` is a
-component-local JSON store with no rime counterpart.
+`store` and `componentData` are not renames of `LevelDb`. `LevelDb` is the
+backend `UserDb` selects through `db_class`; it carries user-dictionary metadata
+and transactions, and it is not exported. Scripts stop at `userDictionary()`.
+`store` is a component-local JSON store with no rime counterpart.
+`componentData` is a component-local file directory, scoped to a schema or the
+user, with no rime counterpart; it is named for the capability (private data
+files), not for a database implementation.
 
 `dictionary` and `reverse` cover static data: read-only schema data shared by
-every user. `userDictionary` holds learned data, and `store` holds the
-component's own state.
+every user. `userDictionary` holds learned data, while `store` and
+`componentData` hold the component's own state.
 
 ## Deliberately not rime's names
 

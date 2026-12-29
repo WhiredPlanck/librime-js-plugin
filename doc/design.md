@@ -14,7 +14,7 @@ Scripts receive plain data, iterables, copies or views with a defined lifetime,
 not librime objects. There is no `Menu`, `Translation`, `Memory`, `UserDb`,
 `LevelDb`, `Service`, `Session` or `Deployer`. Data access is through narrow
 facades: `dictionary()`, `reverse()`, `reverseFile()`, `userDictionary()`,
-`projection()` and `store()`.
+`projection()`, `store()` and `componentData()`.
 
 The alternative is to mirror librime's class graph, as librime-lua does. That
 would make librime's internal representation, ownership and ABI part of every
@@ -37,13 +37,14 @@ State has three places:
 `engine.shared` has no prototype, is not persisted and is not shared across
 engines.
 
-Data also falls into three groups:
+Data also falls into four groups:
 
 | Data | Owner and lifetime | API |
 | --- | --- | --- |
 | Static dictionary, reverse table | schema-owned, read-only, shared by users | `dictionary()`, `reverse()`, `reverseFile()` |
 | User dictionary | user-owned, mutable, survives sync and restart | `userDictionary()` |
 | Component store | component-owned, mutable, survives restart, not learning | `store()` |
+| Component data directory | component-owned files, scoped to a schema or user, survives restart, not learning or synced | `componentData()` |
 
 Keeping these separate matters. Static data in the user dictionary would be
 copied per user, included in backups and sync, and mixed with learned words.
@@ -52,6 +53,19 @@ file on each change. Large JSON or text tables become expensive quickly; a
 `Map` of 40,000 auxiliary-code entries can cost about `15 MB`, while a compact
 typed-array index takes about `2 MB`. `LevelDb` is the user-dictionary backend,
 not a general key-value store, so it is not exposed.
+
+Component data directories give a component a bounded place for files, tables,
+exports and counter shards without turning `.userdb` into a private database.
+A `.userdb` file has Rime-owned metadata, merge rules and a place in
+user-dictionary sync; putting opaque component state there would make it
+indistinguishable from learned words and would tie its format to Rime's
+internal `UserDbValue` layout. `componentData()` instead exposes only
+relative-path file operations under
+`js-data/schema/<schemaId>/<name>/` or `js-data/user/<name>/`, with atomic
+replacement and no automatic sync. Synchronization, if a component ever needs
+it, is a separate protocol layered on its own files rather than a side effect
+of storage. Concurrency is per-file; cross-file transactions and locks are not
+promised.
 
 ## Module identity and config
 
@@ -185,7 +199,7 @@ remove names directly; deprecated names remain for one minor first.
 | Request | Decision |
 | --- | --- |
 | Writable `candidate.genuine` | use `with()`; do not mutate another filter's output |
-| Raw `Memory`, `UserDb`, `LevelDb` | use the dictionary, reverse and user-dictionary facades |
+| Raw `Memory`, `UserDb`, `LevelDb` | use the dictionary, reverse and user-dictionary facades; use `componentData()` for component-private files |
 | Generic component factory | only typed processor and translator proxies |
 | `Spans` or `Phrase` objects | expose plain syllable ranges instead |
 | `eval` / `load` | calculators should parse input |

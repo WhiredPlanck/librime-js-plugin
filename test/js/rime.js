@@ -20,6 +20,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { TextDecoder } from "node:util";
 
 const INTERNAL = Symbol("rime.test.host");
 
@@ -1167,6 +1168,214 @@ export function store(name) {
     return values;
 }
 
+function checkDataSegment(segment, what) {
+    if (segment.length === 0 || segment === "." || segment === "..") {
+        throw new TypeError(`${what} must be a plain path segment`);
+    }
+    if (/[/\\\0:]/.test(segment)) {
+        throw new TypeError(`${what} must be a plain path segment`);
+    }
+}
+
+function dataPathParts(name, operation) {
+    if (typeof name !== "string" || name.length === 0) {
+        throw new TypeError(`${operation} requires a file name`);
+    }
+    if (name.startsWith("/") || name.startsWith("\\")) {
+        throw new Error(`${operation} requires a relative path inside the component data directory`);
+    }
+    const parts = name.split("/");
+    for (const part of parts) {
+        if (part.length === 0) throw new Error(`${operation} path must not contain empty components`);
+        if (part === ".tmp") throw new Error(`${operation} path uses the reserved .tmp directory`);
+        checkDataSegment(part, "file name");
+    }
+    return parts;
+}
+
+function dataPrefix(prefix) {
+    if (prefix.length === 0) return "";
+    if (prefix.startsWith("/") || prefix.startsWith("\\")) {
+        throw new Error("list prefix must be relative");
+    }
+    const trailing = prefix.endsWith("/");
+    const parts = trailing ? prefix.slice(0, -1).split("/") : prefix.split("/");
+    for (const part of parts) {
+        if (part.length === 0) throw new Error("list prefix must not contain empty components");
+        if (part === ".tmp") throw new Error("list prefix uses the reserved .tmp directory");
+        checkDataSegment(part, "list prefix");
+    }
+    return parts.join("/") + (trailing ? "/" : "");
+}
+
+let nextTemporaryId = 0;
+
+class ComponentData {
+    #directory;
+
+    constructor(token, directory) {
+        if (token !== INTERNAL) {
+            throw new TypeError("new ComponentData() is not available; componentData() opens one");
+        }
+        this.#directory = directory;
+    }
+
+    #resolve(name, operation) {
+        return path.join(this.#directory, ...dataPathParts(name, operation));
+    }
+
+    #write(target, bytes, name) {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        const temporaryDirectory = path.join(this.#directory, ".tmp");
+        fs.mkdirSync(temporaryDirectory, { recursive: true });
+        const temporary = path.join(
+            temporaryDirectory,
+            `write-${process.pid}-${Date.now()}-${nextTemporaryId++}`,
+        );
+        try {
+            fs.writeFileSync(temporary, bytes);
+            fs.renameSync(temporary, target);
+        } catch (error) {
+            try {
+                fs.unlinkSync(temporary);
+            } catch {
+                // The temporary file may not exist if opening it failed.
+            }
+            throw new Error(`cannot write '${name}': ${error.message}`);
+        }
+    }
+
+    list(prefix = undefined) {
+        if (prefix !== undefined && prefix !== null && typeof prefix !== "string") {
+            throw new TypeError("list prefix must be a string");
+        }
+        const wanted = dataPrefix(prefix ?? "");
+        let stats;
+        try {
+            stats = fs.statSync(this.#directory);
+        } catch (error) {
+            if (error.code === "ENOENT") return [];
+            throw error;
+        }
+        if (!stats.isDirectory()) throw new Error("component data path is not a directory");
+        const files = [];
+        const walk = (directory, relative) => {
+            for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+                const entryPath = relative ? `${relative}/${entry.name}` : entry.name;
+                if (entryPath === ".tmp" || entryPath.startsWith(".tmp/")) continue;
+                if (entry.isDirectory()) {
+                    walk(path.join(directory, entry.name), entryPath);
+                } else if (entry.isFile() && (!wanted || entryPath.startsWith(wanted))) {
+                    files.push(entryPath);
+                }
+            }
+        };
+        walk(this.#directory, "");
+        files.sort();
+        return files;
+    }
+
+    exists(name) {
+        const target = this.#resolve(name, "exists");
+        try {
+            return fs.statSync(target).isFile();
+        } catch (error) {
+            if (error.code === "ENOENT") return false;
+            throw error;
+        }
+    }
+
+    readText(name) {
+        const target = this.#resolve(name, "readText");
+        let bytes;
+        try {
+            if (!fs.statSync(target).isFile()) throw new Error(`'${name}' is not a file`);
+            bytes = fs.readFileSync(target);
+        } catch (error) {
+            if (error.code === "ENOENT") return null;
+            throw error;
+        }
+        try {
+            return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        } catch {
+            throw new Error(`'${name}' is not valid UTF-8`);
+        }
+    }
+
+    writeText(name, text) {
+        if (typeof name !== "string" || typeof text !== "string") {
+            throw new TypeError("writeText requires a file name and text strings");
+        }
+        this.#write(this.#resolve(name, "writeText"), Buffer.from(text, "utf8"), name);
+    }
+
+    readBytes(name) {
+        const target = this.#resolve(name, "readBytes");
+        let bytes;
+        try {
+            if (!fs.statSync(target).isFile()) throw new Error(`'${name}' is not a file`);
+            bytes = fs.readFileSync(target);
+        } catch (error) {
+            if (error.code === "ENOENT") return null;
+            throw error;
+        }
+        return new Uint8Array(bytes);
+    }
+
+    writeBytes(name, bytes) {
+        if (typeof name !== "string") {
+            throw new TypeError("writeBytes requires a file name and bytes");
+        }
+        let copy;
+        if (bytes instanceof Uint8Array) copy = Buffer.from(bytes);
+        else if (bytes instanceof ArrayBuffer) copy = Buffer.from(new Uint8Array(bytes));
+        else throw new TypeError("writeBytes requires a Uint8Array or ArrayBuffer");
+        this.#write(this.#resolve(name, "writeBytes"), copy, name);
+    }
+
+    remove(name) {
+        const target = this.#resolve(name, "remove");
+        try {
+            if (!fs.statSync(target).isFile()) throw new Error(`'${name}' is not a file`);
+            fs.unlinkSync(target);
+            return true;
+        } catch (error) {
+            if (error.code === "ENOENT") return false;
+            throw error;
+        }
+    }
+}
+Object.freeze(ComponentData.prototype);
+
+export function componentData(engine, options) {
+    if (!(engine instanceof Engine)) {
+        throw new TypeError("componentData requires an engine");
+    }
+    if (!options || typeof options !== "object") {
+        throw new TypeError("componentData options must be an object");
+    }
+    if (typeof options.name !== "string") {
+        throw new TypeError("componentData requires a name string");
+    }
+    checkDataSegment(options.name, "componentData name");
+    const scope = options.scope ?? "schema";
+    if (scope !== "schema" && scope !== "user") {
+        throw new TypeError('componentData scope must be "schema" or "user"');
+    }
+    let directory;
+    if (scope === "schema") {
+        const schemaId = engine.schema?.schemaId;
+        if (typeof schemaId !== "string") {
+            throw new Error("componentData requires an active schema for schema scope");
+        }
+        checkDataSegment(schemaId, "schema id");
+        directory = path.join(userDataDir, "js-data", "schema", schemaId, options.name);
+    } else {
+        directory = path.join(userDataDir, "js-data", "user", options.name);
+    }
+    return new ComponentData(INTERNAL, directory);
+}
+
 function hostOnly(name) {
     const facade = function () {
         throw new TypeError(`new ${name}() is not available; the host owns every instance`);
@@ -1356,6 +1565,7 @@ export {
     Engine,
     Subscription,
     Store,
+    ComponentData,
     Projection,
     Dictionary,
     UserDictionary,

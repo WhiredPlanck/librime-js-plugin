@@ -34,6 +34,8 @@ struct Classes {
     JSClassID reverse = 0;
     // A component-owned key/value store.
     JSClassID store = 0;
+    // A component's private data directory.
+    JSClassID component_data = 0;
     // A static dictionary.
     JSClassID dictionary = 0;
     // A user dictionary.
@@ -67,6 +69,7 @@ void RegisterCompositionView(JSContext* ctx, JSClassID* class_id);
 void RegisterSubscription(JSContext* ctx, JSClassID* class_id);
 void RegisterReverse(JSContext* ctx, JSClassID* class_id);
 void RegisterStore(JSContext* ctx, JSClassID* class_id);
+void RegisterComponentData(JSContext* ctx, JSClassID* class_id);
 void RegisterDictionary(JSContext* ctx, JSClassID* class_id);
 void RegisterUserDictionary(JSContext* ctx, JSClassID* class_id);
 void RegisterProjection(JSContext* ctx, JSClassID* class_id);

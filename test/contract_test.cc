@@ -2068,6 +2068,141 @@ TEST_F(GearTest, StoreKeptPastTheComponentIsRefused) {
               (std::vector<std::string>{"refused"}));
 }
 
+TEST_F(GearTest, ComponentDataKeptPastTheComponentIsRefused) {
+    WriteModule("component_data_hoarder", R"(
+        import { componentData } from "rime";
+        export function create({ engine }) {
+            globalThis.keptComponentData =
+                componentData(engine, { name: "lease_data" });
+            return {};
+        })");
+    WriteModule("component_data_caller", R"(
+        export function create() {
+            return {
+                *translate() {
+                    let message = "";
+                    try {
+                        globalThis.keptComponentData.list();
+                    } catch (error) {
+                        message = error.message;
+                    }
+                    yield { text: message.includes("no longer live") ? "refused" : message };
+                },
+            };
+        })");
+    {
+        JsTranslator old(TicketFor("component_data_hoarder"), host_);
+    }
+    JsTranslator translator(TicketFor("component_data_caller"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"refused"}));
+}
+
+TEST_F(GearTest, ComponentDataRoundTripsTextBytesAndLists) {
+    WriteModule("component_data_roundtrip", R"(
+        import { componentData } from "rime";
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    const data = componentData(engine, { name: "roundtrip_data" });
+                    data.writeText("nested/notes.txt", "你好\n");
+                    data.writeBytes("blob.bin", new Uint8Array([0, 255, 1, 128]));
+                    data.writeBytes("buffer.bin", new Uint8Array([7, 8]).buffer);
+                    const text = data.readText("nested/notes.txt");
+                    const copy = data.readBytes("blob.bin");
+                    copy[0] = 9;
+                    const bytes = Array.from(data.readBytes("blob.bin"));
+                    const arrayBufferBytes =
+                        Array.from(data.readBytes("buffer.bin"));
+                    const listed = data.list().join(",");
+                    const prefixed = data.list("nested/").join(",");
+                    const exists = `${data.exists("nested/notes.txt")}/` +
+                        `${data.exists("nested/missing")}`;
+                    const missing = `${data.readText("missing")}/` +
+                        `${data.readBytes("missing")}`;
+                    const removed = data.remove("nested/notes.txt");
+                    const removedAgain = data.remove("nested/notes.txt");
+                    yield {
+                        text: `${text === "你好\n"}/${bytes.join(":")}/` +
+                            `${arrayBufferBytes.join(":")}/${listed}/` +
+                            `${prefixed}/${exists}/${missing}/` +
+                            `${removed}/${removedAgain}/` +
+                            `${data.list().join(",")}`,
+                    };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("component_data_roundtrip"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{
+                  "true/0:255:1:128/7:8/blob.bin,buffer.bin,nested/notes.txt/"
+                  "nested/notes.txt/true/false/null/null/true/false/"
+                  "blob.bin,buffer.bin"}));
+}
+
+TEST_F(GearTest, ComponentDataSeparatesScopesAndRejectsEscapes) {
+    WriteModule("component_data_scopes", R"(
+        import { componentData } from "rime";
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    const schema = componentData(engine, {
+                        name: "scope_data",
+                        scope: "schema",
+                    });
+                    const user = componentData(engine, {
+                        name: "scope_data",
+                        scope: "user",
+                    });
+                    schema.writeText("same.txt", "schema");
+                    user.writeText("same.txt", "user");
+                    const separated = `${schema.readText("same.txt")}/` +
+                        `${user.readText("same.txt")}`;
+
+                    let traversal = false;
+                    try { schema.readText("../escape.txt"); } catch { traversal = true; }
+                    let absolute = false;
+                    try { schema.readText("/escape.txt"); } catch { absolute = true; }
+                    let backslash = false;
+                    try { schema.readText("a\\\\b.txt"); } catch { backslash = true; }
+                    let temporary = false;
+                    try { schema.readText(".tmp/file.txt"); } catch { temporary = true; }
+                    let badName = false;
+                    try {
+                        componentData(engine, { name: "bad/name" });
+                    } catch { badName = true; }
+                    let badScope = false;
+                    try {
+                        componentData(engine, { name: "scope_data", scope: "other" });
+                    } catch { badScope = true; }
+
+                    schema.writeBytes("bad.utf8", new Uint8Array([255, 254]));
+                    let invalidUtf8 = false;
+                    try { schema.readText("bad.utf8"); } catch { invalidUtf8 = true; }
+                    const raw = Array.from(schema.readBytes("bad.utf8")).join(":");
+
+                    schema.writeText("keep.txt", "old");
+                    let badBytes = false;
+                    try { schema.writeBytes("keep.txt", new Uint16Array(1)); }
+                    catch { badBytes = true; }
+                    const kept = schema.readText("keep.txt");
+                    schema.writeText("keep.txt", "new");
+
+                    yield {
+                        text: `${separated}/${traversal}/${absolute}/${backslash}/` +
+                            `${temporary}/${badName}/${badScope}/${invalidUtf8}/${raw}/` +
+                            `${badBytes}/${kept}/${schema.readText("keep.txt")}`,
+                    };
+                },
+            };
+        })");
+    JsTranslator translator(TicketFor("component_data_scopes"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{
+                  "schema/user/true/true/true/true/true/true/true/255:254/"
+                  "true/old/new"}));
+}
+
 TEST_F(GearTest, GetCandidateAtReadsTheMenu) {
     WriteModule("menu_reader", R"(
 export function create({ engine }) {

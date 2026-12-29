@@ -759,7 +759,7 @@ function once<E extends ContextEvent>(
 import { Context, Config, Schema, Engine } from "rime";
 ```
 
-这些构造函数用于 `instanceof`，脚本不能自行创建实例，所有对象由宿主持有。模块也以同样方式导出 `Candidate`、`Segment`、`Composition`、`Subscription`、`Reverse`、`Store`、`Processor`、`Translator`、`Dictionary`、`UserDictionary` 和 `Projection`。
+这些构造函数用于 `instanceof`，脚本不能自行创建实例，所有对象由宿主持有。模块也以同样方式导出 `Candidate`、`Segment`、`Composition`、`Subscription`、`Reverse`、`Store`、`ComponentData`、`Processor`、`Translator`、`Dictionary`、`UserDictionary` 和 `Projection`。
 
 其他导出：
 
@@ -776,6 +776,7 @@ import { Context, Config, Schema, Engine } from "rime";
 | `reverse(name)` | `Reverse` | 打开反查词典 |
 | `reverseFile(file)` | `Reverse` | 从数据文件打开反查词典 |
 | `store(name)` | `Store` | 打开组件自己的小型持久存储 |
+| `componentData(engine, { name, scope })` | `ComponentData` | 打开组件自己的私有数据目录 |
 | `dictionary(name)` / `dictionary(engine, { namespace })` | `Dictionary` | 打开编译后的静态词典 |
 | `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | 打开用于学习和查询的用户词典 |
 | `projection(rules)` | `Projection` | 编译拼写变换规则 |
@@ -926,6 +927,33 @@ p.apply("123");   // null
 | `entries()` | 无原型的普通对象，包含解析后的值 |
 | `clear()` | 删除所有条目 |
 
+### `ComponentData`
+
+`componentData(engine, { name, scope })` 打开组件自己的私有目录，用于保存组件文件。它不是 Rime 的用户词典，不会写入 `.userdb` 数据库，也不参与 Rime 的用户词典同步。适合保存 `store()` 不适合承载的较大或按文件组织的数据，例如紧凑表、计数分片或固定词导出文件。学习词条仍属于 `userDictionary()`，真正静态的方案数据仍应放在方案词典或反查文件中。
+
+`scope` 默认为 `"schema"`，对应两种位置：
+
+| 作用域 | 目录 |
+| --- | --- |
+| `"schema"` | `<userDataDir>/js-data/schema/<schemaId>/<name>/` |
+| `"user"` | `<userDataDir>/js-data/user/<name>/` |
+
+`name` 是普通目录名，不是路径；应选择对使用它的组件或子系统唯一的名称，例如 `snow.fixed` 或 `snow.statistics`。句柄绑定到打开它的组件：在 `create()` 中打开并复用该句柄。回调内打开的句柄只在当前调用期间有效。
+
+所有文件名都是该目录内的相对路径。绝对路径、`..`、反斜杠、NUL、盘符冒号以及保留的 `.tmp` 目录都会被拒绝。写入时会自动创建父目录。接口中的路径使用 `/`；`list()` 返回排序后的 `/` 分隔相对路径，并可按相对路径前缀过滤（`"dir/"` 只列出该目录下的文件）。
+
+| 方法 | 结果 |
+| --- | --- |
+| `list(prefix?)` | 排序后的普通文件相对路径，可按前缀过滤 |
+| `exists(name)` | boolean；普通文件存在时为 `true` |
+| `readText(name)` | UTF-8 文本；文件不存在时为 `null`，UTF-8 无效时抛错 |
+| `writeText(name, text)` | 以原子替换方式写入 UTF-8 文本 |
+| `readBytes(name)` | 新的 `Uint8Array` 副本；不存在时为 `null` |
+| `writeBytes(name, bytes)` | 以原子替换方式写入 `Uint8Array` 或 `ArrayBuffer` |
+| `remove(name)` | boolean；文件原先存在时为 `true` |
+
+读取不存在的文件返回 `null`；目标是目录或其他非文件条目时抛错。写入是原子的：临时文件先放在私有 `.tmp` 目录，再重命名覆盖目标，因此写入失败不会破坏旧文件。`list()` 不显示 `.tmp`。接口不提供跨文件事务或文件锁；并发写入的组件应通过组件状态协调，或写入不同文件。失败或中断的写入不会损坏已有文件，但可能在 `.tmp` 中留下未被引用的文件。
+
 ## 日志
 
 `console` 写入 Rime 日志，不写 stdout，因此在守护进程和终端中行为一致。
@@ -975,7 +1003,7 @@ js: 'date_translator': unexpected input "2000-13-01"
 - 同一引擎的组件通过 `engine.shared` 共享状态，最后一个组件销毁时释放。
 - 组件随创建它的引擎存活，在引擎重载或关闭时销毁。
 
-`engine`、`engine.context`、`engine.schema`、`engine.schema.config` 以及词典句柄都有有效期。组件存活期间可以使用，组件销毁后继续使用会抛错：
+`engine`、`engine.context`、`engine.schema`、`engine.schema.config`、词典句柄以及组件数据句柄都有有效期。组件存活期间可以使用，组件销毁后继续使用会抛错：
 
 ```text
 "<name> is no longer live; it belonged to a component that has been destroyed"

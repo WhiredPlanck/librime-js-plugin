@@ -96,6 +96,7 @@ const host = createHost({
 - `Context` 包括输入、光标、已确认位置、分段、上屏历史、选项、属性、读取辅助函数、组合操作和事件。操作会触发相应通知。
 - `Config` 支持 `/` 分隔路径、类型化读写；另有 `Schema`、`Engine`、`engine.shared`。
 - `store` 使用相同的 JSON 值规则、文件封装和原子写入。
+- `componentData` 使用相同的目录布局、路径限制、UTF-8 检查和按文件原子写入。
 - `reverse()` 查询注册表。
 - `harness.key("Control+d")` 使用 Rime 的 X11 keysym 和修饰键掩码构造 `KeyInfo`，让处理器看到对应的 `repr`、`keycode` 和标志。
 - 翻译器、过滤器和分段器采用与插件相同的默认值；字符串会转成带组件类型和分段范围的候选项。

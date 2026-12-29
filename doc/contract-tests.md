@@ -14,8 +14,9 @@ ctest --test-dir build -R rime-js
 - `test/contract_test.cc`: behaviour tests for handlers, candidates, config,
   context, events, lifetime and module loading.
 - `test/gear_api_test.cc`: checks the exported `rime` surface and names that
-  must stay absent, plus `userDictionary().candidate()` validation,
-  materialisation and native learning/deletion.
+  must stay absent, including `componentData` types and factories, plus
+  `userDictionary().candidate()` validation, materialisation and native
+  learning/deletion.
 - `test/schema_test.cc`: composes a whole schema through the plugin.
 - `test/js/`: the Node test host and sample tests. It runs separately with
   `npm test`; see [testing without librime](testing.md).
@@ -53,7 +54,7 @@ When changing behaviour, cover the relevant public contract:
 - context reads, composition actions and entry-point permissions;
 - event subscriptions, errors and destruction;
 - module resolution, aliases, identity and config namespaces;
-- `engine.shared`, `store` and JSON validation;
+- `engine.shared`, `store`, `componentData` and file/path/UTF-8 validation;
 - JavaScript string indices, syllable boundaries and lifetime errors.
 
 Tests should assert public effects, not precise log wording. The learning

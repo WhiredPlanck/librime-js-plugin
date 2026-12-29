@@ -521,6 +521,22 @@ declare module "rime" {
     clear(): void;
   }
 
+  /** A component's private data directory. Not rime's userdb or a raw database. */
+  export interface ComponentData {
+    /** Relative file paths with `/`, sorted; optionally filtered by path prefix. */
+    list(prefix?: string): string[];
+    /** Whether a regular file exists at the relative path. */
+    exists(name: string): boolean;
+    /** UTF-8 text, or `null` when absent; invalid UTF-8 throws. */
+    readText(name: string): string | null;
+    writeText(name: string, text: string): void;
+    /** A fresh copy, or `null` when absent. */
+    readBytes(name: string): Uint8Array | null;
+    writeBytes(name: string, bytes: Uint8Array | ArrayBuffer): void;
+    /** Removes the file; returns whether it existed. */
+    remove(name: string): boolean;
+  }
+
   /** A compiled spelling-algebra rule list. rime: `Projection`. */
   export interface Projection {
     apply(text: string): string | null;
@@ -632,6 +648,15 @@ declare module "rime" {
   /** Opens a small component-local map under the user data directory. */
   export function store(name: string): Store;
 
+  /**
+   * Opens a component's private data directory under the user data directory.
+   * `scope` defaults to `"schema"`.
+   */
+  export function componentData(
+    engine: Engine,
+    options: { name: string; scope?: "schema" | "user" },
+  ): ComponentData;
+
   /** Compiles spelling-algebra rules. */
   export function projection(rules: string[]): Projection;
 
@@ -651,6 +676,7 @@ declare module "rime" {
   export const Dictionary: Constructor<Dictionary>;
   export const Reverse: Constructor<Reverse>;
   export const Store: Constructor<Store>;
+  export const ComponentData: Constructor<ComponentData>;
   export const UserDictionary: Constructor<UserDictionary>;
   export const Projection: Constructor<Projection>;
   export const Processor: Constructor<Processor>;

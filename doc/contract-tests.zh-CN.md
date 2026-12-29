@@ -11,7 +11,7 @@ ctest --test-dir build -R rime-js
 ## 测试文件
 
 - `test/contract_test.cc`：处理函数、候选项、配置、上下文、事件、生命周期和模块加载的行为测试。
-- `test/gear_api_test.cc`：检查 `rime` 的公开接口和不得出现的名称，以及 `userDictionary().candidate()` 的字段校验、原生短语生成和原生学习/删除。
+- `test/gear_api_test.cc`：检查 `rime` 的公开接口和不得出现的名称，包括 `componentData` 类型和工厂，以及 `userDictionary().candidate()` 的字段校验、原生短语生成和原生学习/删除。
 - `test/schema_test.cc`：通过插件组合完整方案。
 - `test/js/`：Node 测试宿主和示例测试，单独用 `npm test` 运行，见 [不构建 librime 的组件测试](testing.zh-CN.md)。
 
@@ -42,7 +42,7 @@ ctest --test-dir build -R rime-js
 - 上下文读取、组合操作和入口权限；
 - 事件订阅、异常和销毁；
 - 模块解析、别名、模块标识和配置命名空间；
-- `engine.shared`、`store` 和 JSON 校验；
+- `engine.shared`、`store`、`componentData` 以及文件/路径/UTF-8 校验；
 - JavaScript 字符串索引、音节边界和句柄生命周期。
 
 测试应断言公开行为，不固定日志文案。学习身份检查使用 `Candidate::GetGenuineCandidate`：原样输出的上游 `Phrase` 必须仍是同一个对象。该检查不需要真实词典或用户词典写入。

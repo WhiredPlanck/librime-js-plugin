@@ -8,7 +8,7 @@
 
 输入方案可以添加翻译器、过滤器、处理器和分段器。脚本能接触到的接口都服务于这四类组件。
 
-脚本得到普通数据、可迭代对象、副本或带明确有效期的视图，而不是 librime 对象。这里没有 `Menu`、`Translation`、`Memory`、`UserDb`、`LevelDb`、`Service`、`Session` 或 `Deployer`。数据访问由窄接口承担：`dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()`、`projection()` 和 `store()`。
+脚本得到普通数据、可迭代对象、副本或带明确有效期的视图，而不是 librime 对象。这里没有 `Menu`、`Translation`、`Memory`、`UserDb`、`LevelDb`、`Service`、`Session` 或 `Deployer`。数据访问由窄接口承担：`dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()`、`projection()`、`store()` 和 `componentData()`。
 
 另一种做法是像 librime-lua 一样镜像 librime 的类图。这会把 librime 的内部表示、对象所有权和 ABI 带入脚本契约，后续升级会更困难。
 
@@ -24,15 +24,18 @@
 
 `engine.shared` 没有原型，不持久化，也不跨引擎共享。
 
-数据同样分三类：
+数据同样分四类：
 
 | 数据 | 所有者和生命周期 | 接口 |
 | --- | --- | --- |
 | 静态词典、反查表 | 方案所有，只读，用户共享 | `dictionary()`、`reverse()`、`reverseFile()` |
 | 用户词典 | 用户所有，可写，跨同步和重启保留 | `userDictionary()` |
 | 组件存储 | 组件所有，可写，跨重启保留，不参与学习 | `store()` |
+| 组件数据目录 | 组件所有的文件，按方案或用户隔离，跨重启保留，不参与学习也不自动同步 | `componentData()` |
 
-三者不能混用。静态数据写进用户词典会为每个用户复制一份，进入备份和同步，还会和学习结果混在一起。`store` 用于少量状态：它把所有值放在内存里，每次修改重写一个 JSON 文件。大表不适合放进去；保存 40,000 条辅助码的 `Map` 可能占用约 `15 MB`，紧凑的 typed-array 索引约需 `2 MB`。`LevelDb` 是用户词典后端，不是通用键值存储，因此不公开。
+四者不能混用。静态数据写进用户词典会为每个用户复制一份，进入备份和同步，还会和学习结果混在一起。`store` 用于少量状态：它把所有值放在内存里，每次修改重写一个 JSON 文件。大表不适合放进去；保存 40,000 条辅助码的 `Map` 可能占用约 `15 MB`，紧凑的 typed-array 索引约需 `2 MB`。`LevelDb` 是用户词典后端，不是通用键值存储，因此不公开。
+
+组件数据目录为组件提供有边界的文件空间，用于存放表格、导出文件、计数分片等数据，而不把 `.userdb` 变成私有数据库。`.userdb` 带有 Rime 管理的元数据、合并规则，并参与用户词典同步；把不透明的组件状态放进去，会让它和学习词条无法区分，还会把组件格式绑死到 Rime 内部的 `UserDbValue` 布局。`componentData()` 只公开 `js-data/schema/<schemaId>/<name>/` 或 `js-data/user/<name>/` 下的相对路径文件操作，提供原子替换，不做自动同步。组件将来确实需要同步时，应在自己的文件之上实现独立协议，而不是让存储自动附带同步语义。并发粒度是单文件，不承诺跨文件事务或文件锁。
 
 ## 模块标识和配置
 
@@ -102,7 +105,7 @@ Rime 只有在能把已选候选项还原为原始候选类型时才会学习。
 | 请求 | 决定 |
 | --- | --- |
 | 可写的 `candidate.genuine` | 使用 `with()`；不改写其他过滤器的输出 |
-| 原始 `Memory`、`UserDb`、`LevelDb` | 使用词典、反查和用户词典接口 |
+| 原始 `Memory`、`UserDb`、`LevelDb` | 使用词典、反查和用户词典接口；组件私有文件使用 `componentData()` |
 | 通用组件工厂 | 只提供有类型的处理器和翻译器代理 |
 | `Spans`、`Phrase` 对象 | 改为普通音节区间 |
 | `eval` / `load` | 计算器应解析输入 |

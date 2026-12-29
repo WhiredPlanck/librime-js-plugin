@@ -61,11 +61,11 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
     WriteModule("typed_translator", R"(
         import {
             Context, Config, Schema, Engine, Candidate, Segment, Composition,
-            Subscription, Dictionary, Reverse, Store, UserDictionary, Projection,
-            KeyModifier, apiVersion, parseKey,
+            Subscription, Dictionary, Reverse, Store, ComponentData,
+            UserDictionary, Projection, KeyModifier, apiVersion, parseKey,
             version, userDataDir, sharedDataDir, userId, syncDir, distribution,
-            reverse, reverseFile, store, dictionary, userDictionary,
-            projection,
+            reverse, reverseFile, store, componentData, dictionary,
+            userDictionary, projection,
         } from "rime";
 
         function check(condition, message) {
@@ -124,6 +124,9 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(typeof reverseFile === "function", "reverse file factory");
             check(typeof Store === "function", "store type");
             check(typeof store === "function", "store factory");
+            check(typeof ComponentData === "function", "component data type");
+            check(typeof componentData === "function",
+                  "component data factory");
             check(typeof Dictionary === "function", "dictionary type");
             check(typeof dictionary === "function", "dictionary factory");
             check(typeof UserDictionary === "function", "user dictionary type");
@@ -134,7 +137,7 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
 
             // The types are exported so instanceof works, never to be built.
             for (const type of [Context, Config, Schema, Engine, Composition,
-                                 UserDictionary, Projection]) {
+                                 UserDictionary, Projection, ComponentData]) {
                 let refused = false;
                 try { new type(); } catch { refused = true; }
                 check(refused, `${type.name} can be constructed`);
@@ -1417,11 +1420,11 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
         const exported = [
             "Candidate", "Composition", "Config", "Context", "Engine", "Schema",
             "Segment", "Dictionary", "Projection", "Reverse",
-            "Store", "Processor", "Translator", "Subscription",
-            "UserDictionary", "KeyModifier", "apiVersion", "dictionary",
-            "distribution", "parseKey", "parseSequence", "projection", "reverse",
-            "reverseFile", "sharedDataDir", "store", "syncDir",
-            "userDataDir", "userDictionary", "userId", "version",
+            "Store", "ComponentData", "Processor", "Translator", "Subscription",
+            "UserDictionary", "KeyModifier", "apiVersion", "componentData",
+            "dictionary", "distribution", "parseKey", "parseSequence",
+            "projection", "reverse", "reverseFile", "sharedDataDir", "store",
+            "syncDir", "userDataDir", "userDictionary", "userId", "version",
         ];
 
         function complain(where, names) {

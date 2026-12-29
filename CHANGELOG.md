@@ -8,6 +8,12 @@ for the previous contract breaks.
 
 ### Added
 
+- `componentData(engine, { name, scope })` opens a component-owned data
+  directory under `js-data/schema/<schemaId>/<name>/` or
+  `js-data/user/<name>/`, with `list()`, `exists()`, UTF-8 `readText()` /
+  `writeText()`, binary `readBytes()` / `writeBytes()` and `remove()`.
+  Writes use atomic replacement, paths stay inside the directory, and the
+  files are not `.userdb` databases or part of Rime user-dictionary sync.
 - `Candidate.queryRange` exposes the half-open span in the query input that
   produced a candidate from `engine.translator().query()` or `iterate()`. It
   uses query-input JavaScript string indices and survives `with()` and

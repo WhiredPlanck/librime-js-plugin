@@ -214,8 +214,10 @@ p.apply("ABC");   // "abc" or null
 
 These handles are not `Memory`/`UserDb`/`LevelDb`. `userDictionary()` writes
 the user database explicitly and does not replace the composition's native
-learning transaction. `projection()` compiles schema spelling-algebra rules;
-it is not a general regex engine.
+learning transaction. `store(name)` holds small JSON state; for larger
+component-owned files use `componentData(engine, { name, scope })`, whose
+files stay outside `.userdb` and Rime user-dictionary sync. `projection()`
+compiles schema spelling-algebra rules; it is not a general regex engine.
 
 ## 7. Compare keys the way rime does
 

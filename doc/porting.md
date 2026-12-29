@@ -94,13 +94,18 @@ with `module@alias`.
   and yield it from a translator or filter; native memory then learns it on
   commit and deletes it with the candidate. Use `candidate.with()` in a filter
   to change presentation without losing that identity.
-- **Persist component data.** Use `store(name)` for small JSON state. Static
-  tables belong in the schema as dictionaries or reverse files; learned words
-  belong in `userDictionary()`. A Lua `LevelDb` used only for a component's own
-  records, such as per-code pin lists, maps to `store()`; it is not a way to
-  reach Rime's user-dictionary database. `sample/js/user_pin.js` stores pin
+- **Persist component data.** Use `store(name)` for small JSON state, or
+  `componentData(engine, { name, scope })` for component-owned files, compact
+  tables, counter shards and exports. Static tables belong in the schema as
+  dictionaries or reverse files; learned words belong in `userDictionary()`. A
+  Lua `LevelDb` used only for a component's own records, such as per-code pin
+  lists, can use `store()` for small data or `componentData()` for larger
+  file-shaped data; it is not a way to reach Rime's user-dictionary database
+  and does not need to mimic `.userdb` sync. `sample/js/user_pin.js` stores pin
   lists through one `store()` record shared by its processor, filter and
-  translator. Keep records small because each change rewrites the file.
+  translator. Keep `store` records small because each change rewrites the
+  file; `componentData()` writes individual files atomically and keeps
+  schema-scoped and user-scoped data separate.
 - **Read the selected candidate's identity.** `context.segment.selectedCandidate`
   and `getCandidateAt(index)` return live candidate views with `genuine` and
   `with()`. `context.getSelectedCandidate()` returns only a plain copy, so use
@@ -142,7 +147,7 @@ with `module@alias`.
 
 ## Data and state rules
 
-Three data kinds have different owners:
+Four data kinds have different owners:
 
 - Static schema data: `dictionary()`, `reverse()`, `reverseFile()`. Read-only
   and shared by all users.
@@ -153,6 +158,10 @@ Three data kinds have different owners:
 - Component state: `store()`. Small JSON values, kept in memory and rewritten
   as one file on each change. It is not the user dictionary or a general
   `LevelDb` replacement.
+- Component files: `componentData()`. Schema-scoped or user-scoped files under
+  `js-data/`, with atomic per-file replacement. They are not `.userdb`
+  databases, are not learned data and are not part of Rime's user-dictionary
+  sync.
 
 Do not put a large static table in `store` or the user dictionary. The
 rime-frost auxiliary-code table is the reference case: about 40,000 rows fit
@@ -166,7 +175,7 @@ The original load-to-table path can be mapped as follows:
 Lua/Memory lookup       -> dictionary() or userDictionary()
 Lua ReverseLookup       -> reverse() or reverseFile()
 Lua shared file table   -> static data in the schema, or a compact script index
-Lua per-component state -> create() closure, or store() if it must persist
+Lua per-component state -> create() closure; store() for small JSON, componentData() for files
 ```
 
 ## Before treating a feature as missing
@@ -178,6 +187,7 @@ Check whether an existing API covers the same outcome. Common workarounds are:
 | Delete or suppress a dictionary entry | Filter by yielding nothing; persist marks in `store` when a processor must hide them across sessions. Real deletion stays a dictionary operation. |
 | Test whether a candidate is learned | Check its `type` (`user_table`/`user_phrase`) unless the dictionary renames types. |
 | Persist a small per-code list such as pins or counters | `store(name)` with one small JSON record shared by the components; see `sample/js/user_pin.js`. A LevelDb database used only for this is not exposed. |
+| Persist larger component tables, exports or counter shards | `componentData(engine, { name, scope })`: relative-path text/binary files with atomic writes; schema or user scope, no userdb sync. |
 | Move the selection after a filter reorders the menu | `refreshNonConfirmedComposition()` then `context.highlight(index)`. |
 | Observe or override composition mode | Wrap `ascii_composer` with `engine.processor()` and delegate when needed. |
 | Condition the selector on input or copy `popping` | Processor proxies over `selector` and `speller`; `schema.selectKeys` is writable. |

@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { Candidate, KeyModifier, dictionary, parseKey, reverse, store, userDataDir } from "rime";
+import {
+    Candidate,
+    ComponentData,
+    KeyModifier,
+    componentData,
+    dictionary,
+    parseKey,
+    reverse,
+    store,
+    userDataDir,
+} from "rime";
 import { createHost, key } from "./harness.js";
 
 test("a candidate is a view with no own fields", () => {
@@ -328,6 +338,69 @@ test("store keeps JSON values, copies them and survives __proto__", () => {
 
     values.clear();
     assert.deepEqual(values.keys(), []);
+});
+
+test("componentData keeps private files per scope and lists them", () => {
+    const name = `host_component_data_scopes_${process.pid}`;
+    const first = componentData(createHost({ schemaId: "alpha" }).engine, { name });
+    const second = componentData(createHost({ schemaId: "beta" }).engine, { name });
+    const user = componentData(createHost({ schemaId: "alpha" }).engine, {
+        name,
+        scope: "user",
+    });
+
+    first.writeText("nested/notes.txt", "你好\n");
+    first.writeText("top.txt", "top");
+    second.writeText("top.txt", "beta");
+    user.writeText("top.txt", "user");
+    const temporary = path.join(userDataDir, "js-data", "schema", "alpha", name, ".tmp");
+    fs.mkdirSync(temporary, { recursive: true });
+    fs.writeFileSync(path.join(temporary, "leftover"), "hidden");
+
+    assert.equal(first.readText("nested/notes.txt"), "你好\n");
+    assert.equal(second.readText("top.txt"), "beta");
+    assert.equal(user.readText("top.txt"), "user");
+    assert.deepEqual(first.list(), ["nested/notes.txt", "top.txt"]);
+    assert.deepEqual(first.list("nested/"), ["nested/notes.txt"]);
+    assert.equal(first.exists("nested/notes.txt"), true);
+    assert.equal(first.exists("nested/missing.txt"), false);
+    assert.equal(first.readText("missing.txt"), null);
+    assert.equal(first.readBytes("missing.txt"), null);
+    assert.equal(first.remove("nested/notes.txt"), true);
+    assert.equal(first.remove("nested/notes.txt"), false);
+    assert.deepEqual(first.list(), ["top.txt"]);
+    assert.throws(() => new ComponentData(), TypeError);
+    assert.equal(first instanceof ComponentData, true);
+});
+
+test("componentData round-trips bytes and rejects escapes and bad UTF-8", () => {
+    const name = `host_component_data_bytes_${process.pid}`;
+    const data = componentData(createHost().engine, { name });
+
+    data.writeBytes("blob.bin", new Uint8Array([0, 255, 1, 128]));
+    const bytes = data.readBytes("blob.bin");
+    assert.deepEqual([...bytes], [0, 255, 1, 128]);
+    bytes[0] = 9;
+    assert.deepEqual([...data.readBytes("blob.bin")], [0, 255, 1, 128]);
+
+    const buffer = new Uint8Array([4, 5, 6]).buffer;
+    data.writeBytes("buffer.bin", buffer);
+    assert.deepEqual([...data.readBytes("buffer.bin")], [4, 5, 6]);
+    assert.throws(() => data.writeBytes("blob.bin", new Uint16Array(1)), TypeError);
+    assert.deepEqual([...data.readBytes("blob.bin")], [0, 255, 1, 128]);
+
+    data.writeBytes("bad.utf8", new Uint8Array([255, 254]));
+    assert.throws(() => data.readText("bad.utf8"), /not valid UTF-8/);
+
+    assert.throws(() => data.readText("../escape.txt"), /path segment|relative path/);
+    assert.throws(() => data.readText("/escape.txt"), /relative path/);
+    assert.throws(() => data.readText("a\\b.txt"), /plain path segment/);
+    assert.throws(() => data.readText(".tmp/file.txt"), /reserved/);
+    assert.throws(() => data.list("../"), /path segment|list prefix/);
+    assert.throws(() => componentData(createHost().engine, { name: "../name" }), /plain path segment/);
+    assert.throws(() => componentData(createHost().engine, { name, scope: "other" }), /scope/);
+    assert.throws(() => componentData(null, { name }), TypeError);
+    assert.throws(() => componentData(createHost().engine), TypeError);
 });
 
 test("shared state is one object per host and has no prototype", () => {

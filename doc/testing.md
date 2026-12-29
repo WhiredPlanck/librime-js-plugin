@@ -121,6 +121,7 @@ implement `reverseFile()`.
 - `Config` with `/`-separated paths and typed getters and setters, plus
   `Schema` and `Engine` (including `shared`).
 - `store` with the same JSON rules, file envelope and atomic write.
+- `componentData` with the same directory layout, path checks, UTF-8 validation and per-file atomic write.
 - `reverse()` over the registered table.
 - `KeyInfo` through `harness.key("Control+d")`, using Rime's X11 keysyms and
   modifier masks so a processor sees the same `repr`, `keycode` and flags.

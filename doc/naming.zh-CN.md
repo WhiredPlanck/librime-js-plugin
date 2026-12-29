@@ -45,6 +45,7 @@
 | 用户词典 | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
 | 可学习候选项 | 带 `Language` 的 `Phrase` | `userDictionary().candidate(spec)` |
 | 组件存储 | rime 中没有对应概念 | `rime.store()` |
+| 组件数据目录 | rime 中没有对应概念 | `rime.componentData()` |
 | 拼写变换 | `Projection` | `rime.projection()` |
 | 事件 | `commit_notifier().connect()` | `context.on("commit")` |
 | 按键解析 | `KeyEvent::Parse()`、`KeySequence::Parse()` | `parseKey()`、`parseSequence()` |
@@ -54,9 +55,9 @@
 
 上屏、输入编辑、选项和分段字段也沿用 rime 的名称并改为 camelCase，例如 `commit`、`pushInput`、`getOption`、`segment.status`。
 
-`store` 不是 `LevelDb` 的改名。`LevelDb` 是 `UserDb` 根据 `db_class` 选择的后端，包含用户词典元数据和事务，而且没有导出。脚本通过 `userDictionary()` 使用用户词典，通过 `store()` 保存组件自己的 JSON 状态。
+`store` 和 `componentData` 都不是 `LevelDb` 的改名。`LevelDb` 是 `UserDb` 根据 `db_class` 选择的后端，包含用户词典元数据和事务，而且没有导出。脚本通过 `userDictionary()` 使用用户词典，通过 `store()` 保存组件自己的 JSON 状态。`componentData` 是组件自己的文件目录，按方案或用户隔离，rime 中没有对应概念；它的名称取自能力（组件私有数据文件），不是某种数据库实现。
 
-`dictionary` 和 `reverse` 对应静态数据：只读、随方案分发、由所有用户共享。`userDictionary` 保存学习结果，`store` 保存组件自己的状态。
+`dictionary` 和 `reverse` 对应静态数据：只读、随方案分发、由所有用户共享。`userDictionary` 保存学习结果，`store` 和 `componentData` 保存组件自己的状态。
 
 ## 宿主新增的概念
 

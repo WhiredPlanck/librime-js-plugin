@@ -969,8 +969,9 @@ import { Context, Config, Schema, Engine } from "rime";
 
 The constructors exist for `instanceof`; scripts cannot create instances because
 the host owns every one. The module also exports `Candidate`, `Segment`,
-`Composition`, `Subscription`, `Reverse`, `Store`, `Processor`, `Translator`,
-`Dictionary`, `UserDictionary` and `Projection` the same way.
+`Composition`, `Subscription`, `Reverse`, `Store`, `ComponentData`,
+`Processor`, `Translator`, `Dictionary`, `UserDictionary` and `Projection` the
+same way.
 
 Other exports:
 
@@ -987,6 +988,7 @@ Other exports:
 | `reverse(name)` | `Reverse` | opens a reverse lookup dictionary |
 | `reverseFile(file)` | `Reverse` | opens a reverse lookup dictionary from a data file |
 | `store(name)` | `Store` | opens a small persistent store for component state |
+| `componentData(engine, { name, scope })` | `ComponentData` | opens a component's private data directory |
 | `dictionary(name)` / `dictionary(engine, { namespace })` | `Dictionary` | opens a compiled static dictionary |
 | `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | opens the user dictionary for learning and lookup |
 | `projection(rules)` | `Projection` | compiles spelling-algebra rules |
@@ -1178,6 +1180,53 @@ reuse that handle. A handle opened inside a callback is leased to that call.
 | `entries()` | a plain prototype-less object of parsed values |
 | `clear()` | removes every entry |
 
+### `ComponentData`
+
+`componentData(engine, { name, scope })` opens a private directory for a
+component's own files. It is not Rime's user dictionary, is never stored in a
+`.userdb` database, and is not included in Rime's user-dictionary sync. Use it
+for data that is too large or too file-shaped for `store()`, such as a compact
+table, a counter shard, or a fixed-word export file. Learned words still belong
+in `userDictionary()`, and truly static schema data still belongs in schema
+dictionaries or reverse files.
+
+`scope` defaults to `"schema"` and selects one of two locations:
+
+| Scope | Directory |
+| --- | --- |
+| `"schema"` | `<userDataDir>/js-data/schema/<schemaId>/<name>/` |
+| `"user"` | `<userDataDir>/js-data/user/<name>/` |
+
+`name` is a plain directory name, not a path; choose a name unique to the
+component or subsystem using it, such as `snow.fixed` or `snow.statistics`. The
+handle is bound to the component that opened it: open it in `create()` and
+reuse that handle. A handle opened inside a callback is leased to that call.
+
+All file names are relative paths inside the directory. Absolute paths, `..`,
+backslashes, NUL, drive/colon separators and the reserved `.tmp` directory are
+rejected. Parent directories are created by writes. Paths use `/` in the API;
+`list()` returns `/`-separated relative paths in sorted order, optionally
+filtered by a relative path prefix (`"dir/"` lists that directory's files).
+
+| Method | Result |
+| --- | --- |
+| `list(prefix?)` | sorted relative paths of regular files, optionally filtered by prefix |
+| `exists(name)` | boolean, true for a regular file |
+| `readText(name)` | UTF-8 text, or `null` when the file is absent; invalid UTF-8 throws |
+| `writeText(name, text)` | writes UTF-8 text through an atomic replacement |
+| `readBytes(name)` | a fresh `Uint8Array` copy, or `null` when absent |
+| `writeBytes(name, bytes)` | writes a `Uint8Array` or `ArrayBuffer` through an atomic replacement |
+| `remove(name)` | boolean, true when the file existed |
+
+Reads return `null` for a missing file and throw for a directory or other
+non-file entry. Writes are atomic: a temporary file under the private `.tmp`
+directory is renamed over the target, so a failed write leaves the previous
+file intact. `list()` hides `.tmp`. There are no cross-file transactions or
+file locks; components that write concurrently should coordinate through their
+own component state or write separate files. A failed or interrupted write
+does not corrupt an existing file, but it may leave an unreferenced file under
+`.tmp`.
+
 ## Logging
 
 `console` writes to Rime's log, not stdout, so it behaves the same under a
@@ -1241,9 +1290,9 @@ There is one JavaScript runtime per process, shared by every engine and session.
 - Components live as long as the engine that created them and are destroyed on
   reload or shutdown.
 
-`engine`, `engine.context`, `engine.schema`, `engine.schema.config` and
-dictionary handles are leased. They work while the component is alive; using one
-after destruction throws:
+`engine`, `engine.context`, `engine.schema`, `engine.schema.config`,
+dictionary handles and component data handles are leased. They work while the
+component is alive; using one after destruction throws:
 
 ```text
 "<name> is no longer live; it belonged to a component that has been destroyed"

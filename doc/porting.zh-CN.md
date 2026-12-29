@@ -59,7 +59,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 - **处理按键和编辑组合。** 处理器可以使用输入编辑方法和 `setInput()`、`setCaretPos()` 等仅处理器可用操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。
 - **读取按键绑定。** `accept` 用 `parseKey()`，`send_sequence` 用 `parseSequence()`；比较 keycode 和 modifier，不要比较 `repr` 文本。
 - **让 Rime 学会组件自己生成的词条。** 用 `userDictionary(engine, { namespace }).candidate({ text, customCode, ... })` 构造，并从翻译器或过滤器输出；原生内存在上屏时学习它，删除候选项时移除。过滤器可用 `candidate.with()` 修改呈现，不丢失学习身份。
-- **持久化组件数据。** 小型 JSON 状态使用 `store(name)`。静态表作为方案的词典或反查文件；学习内容使用 `userDictionary()`。如果原组件只是用 `LevelDb` 保存自己的记录（例如按编码保存的固定词列表），应改用 `store()`；它不能用来访问 Rime 的用户词典数据库。`sample/js/user_pin.js` 把固定词列表保存为一条 `store()` 记录，由它的处理器、过滤器和翻译器共享。记录应保持较小，因为每次修改都会重写整个文件。
+- **持久化组件数据。** 小型 JSON 状态使用 `store(name)`。静态表作为方案的词典或反查文件；学习内容使用 `userDictionary()`。如果原组件只是用 `LevelDb` 保存自己的记录（例如按编码保存的固定词列表），小型数据可用 `store()`，较大或按文件组织的数据可用 `componentData(engine, { name, scope })`；它不能用来访问 Rime 的用户词典数据库，也不需要模仿 `.userdb` 的同步格式。`sample/js/user_pin.js` 把固定词列表保存为一条 `store()` 记录，由它的处理器、过滤器和翻译器共享。记录应保持较小，因为每次修改都会重写整个文件。
 - **读取已选候选项的身份。** `context.segment.selectedCandidate` 和 `getCandidateAt(index)` 返回带 `genuine`、`with()` 的实时候选视图；`context.getSelectedCandidate()` 只返回普通副本。移植需要学习身份或改写原候选项时，应使用视图。在事件回调中，除非回调必须早于 Rime 推进组合，否则应重新读取实时视图；`select` 钩子默认在 Rime 的处理器之后运行，需要前置处理时使用 `{ order: "before" }`。
 - **改写后移动菜单选择。** 调用 `refreshNonConfirmedComposition()`，再调用 `context.highlight(index)`。索引未变化时 `highlight()` 返回 `false`，发出的是 `update` 而不是 `select`；它不等同于直接给旧的 `selected_index` 赋值。
 - **流式读取原生翻译器。** `engine.translator(name, { namespace })` 提供惰性迭代 `iterate(input, segment?, limit?)`，以及返回已生成快照的 `query(input, segment?, limit?)`（默认最多 1,000 项）。Lua 翻译器循环如果提前退出或只预读少量候选项，应移植到 `iterate()`：它每次 `next()` 只拉取一个候选项，循环跳出或调用 `return()` 时立即关闭原生翻译对象，省略 `limit` 时一直运行到耗尽。结果很小或脚本本来就需要全部候选项时使用 `query()`。见 `doc/benchmark.zh-CN.md` 中的基准用例。
@@ -70,11 +70,12 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 
 ## 数据与状态
 
-三类数据所有者不同：
+四类数据所有者不同：
 
 - 静态方案数据：`dictionary()`、`reverse()`、`reverseFile()`，只读且所有用户共享。
 - 学习数据：`userDictionary()`。`learn()` 和 `forget()` 立即写入，不等于当前组合的原生学习事务；`userDictionary().candidate()` 输出的候选项在该事务中由 Rime 原生内存学习和删除。
 - 组件状态：`store()`，小型 JSON 值，全量保存在内存，每次修改重写文件。它不是用户词典，也不是通用的 `LevelDb` 替代品。
+- 组件文件：`componentData()`，位于 `js-data/` 下的方案级或用户级文件，支持按文件原子替换。它们不是 `.userdb` 数据库，不是学习数据，也不参与 Rime 的用户词典同步。
 
 不要把大型静态表放进 `store` 或用户词典。rime-frost 的辅助码表是典型例子：约 40,000 行数据用紧凑 typed-array 索引即可；用代码数组组成的 `Map` 会占用更多内存。具体数字和边界见 [设计说明](design.zh-CN.md)。
 
@@ -84,7 +85,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 Lua/Memory 查询       -> dictionary() 或 userDictionary()
 Lua ReverseLookup     -> reverse() 或 reverseFile()
 Lua 共享文本表        -> 方案静态数据，或紧凑的脚本索引
-Lua 组件内状态        -> create() 闭包；需要跨进程时用 store()
+Lua 组件内状态        -> create() 闭包；小型 JSON 用 store()，文件用 componentData()
 ```
 
 ## 把某项能力视为缺失之前
@@ -96,6 +97,7 @@ Lua 组件内状态        -> create() 闭包；需要跨进程时用 store()
 | 删除或屏蔽词典条目 | 过滤器不输出即可隐藏；需要跨会话时由处理器把标记存入 `store`。真正删除仍是词典操作。 |
 | 判断候选项是否已学习 | 检查 `type`（`user_table`/`user_phrase`），除非词典改写了类型名。 |
 | 保存固定词、计数等小型按编码列表 | 用 `store(name)` 保存一条由多个组件共享的小型 JSON 记录；见 `sample/js/user_pin.js`。只为这种用途存在的 `LevelDb` 不会暴露。 |
+| 保存较大的组件表、导出文件或计数分片 | 用 `componentData(engine, { name, scope })` 读写相对路径文本/二进制文件；支持方案或用户作用域和原子写入，不参与 userdb 同步。 |
 | 过滤器重排后移动选择 | 先 `refreshNonConfirmedComposition()`，再 `context.highlight(index)`。 |
 | 观察或覆盖组合模式 | 用 `engine.processor()` 包装 `ascii_composer`，需要时委托给它。 |
 | 根据输入条件选择候选或复制 `popping` | 用处理器代理包装 `selector`、`speller`；`schema.selectKeys` 可写。 |

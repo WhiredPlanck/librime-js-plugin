@@ -3,6 +3,7 @@
 #include <rime/key_table.h>
 #include <rime/service.h>
 
+#include "bindings/component_data.h"
 #include "bindings/input_spec.h"
 #include "bindings/learnable_candidate.h"
 #include "bindings/composition_view.h"
@@ -205,6 +206,8 @@ const ClassExport kClassExports[] = {
      RegisterSubscription},
     {"Reverse", "reverse", &Classes::reverse, RegisterReverse},
     {"Store", "store", &Classes::store, RegisterStore},
+    {"ComponentData", "component_data", &Classes::component_data,
+     RegisterComponentData},
     {"Dictionary", "dictionary", &Classes::dictionary, RegisterDictionary},
     {"UserDictionary", "user_dictionary", &Classes::user_dictionary,
      RegisterUserDictionary},
@@ -256,6 +259,12 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     if (status == 0 && !ExportValue(ctx, module, "store",
                                     JS_NewCFunction2(ctx, StoreFactory, "store",
                                                      1, JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
+    if (status == 0 && !ExportValue(ctx, module, "componentData",
+                                    JS_NewCFunction2(ctx, ComponentDataFactory,
+                                                     "componentData", 2,
+                                                     JS_CFUNC_generic, 0))) {
         status = -1;
     }
     if (status == 0 &&
@@ -310,8 +319,8 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
     for (const char* name :
          {"apiVersion", "version", "userDataDir", "sharedDataDir", "userId",
           "syncDir", "distribution", "KeyModifier", "parseKey", "parseSequence",
-          "reverse", "reverseFile", "store", "dictionary", "userDictionary",
-          "projection"}) {
+          "reverse", "reverseFile", "store", "componentData", "dictionary",
+          "userDictionary", "projection"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }
