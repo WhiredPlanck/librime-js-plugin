@@ -940,6 +940,97 @@ TEST_F(SampleTest, UserPin) {
     EXPECT_EQ(reordered->Peek()->text(), "hello");
 }
 
+TEST_F(SampleTest, ShardedPins) {
+    const std::string schema_id = engine_->schema()->schema_id();
+    std::error_code error;
+    const auto root =
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+        "js-data" / "schema" / schema_id / "sharded_pins";
+    std::filesystem::remove_all(root, error);
+
+    Context* context = engine_->context();
+    JsProcessor processor(TicketFor("sharded_pins"), host_);
+    JsFilter filter(TicketFor("sharded_pins"), host_);
+
+    context->Clear();
+    context->set_input("nihao");
+    Segment segment(0, 5);
+    segment.status = Segment::kGuess;
+    segment.menu = New<Menu>();
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("table", 0, 5, "你好"));
+    segment.menu->AddTranslation(source);
+    segment.menu->Prepare(1);
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+    ASSERT_TRUE(context->HasMenu());
+    EXPECT_EQ(processor.ProcessKeyEvent(KeyEvent("Control+t")), kAccepted);
+    EXPECT_TRUE(std::filesystem::exists(root / "shards" / "20.json"));
+
+    context->Clear();
+    context->set_input("nihao");
+    Segment filtered_segment(0, 5);
+    filtered_segment.status = Segment::kGuess;
+    filtered_segment.tags.insert("abc");
+    ASSERT_TRUE(filter.AppliesToSegment(&filtered_segment));
+    auto upstream = New<FifoTranslation>();
+    upstream->Append(New<SimpleCandidate>("table", 0, 5, "拟好"));
+    CandidateList candidates;
+    an<Translation> pinned = filter.Apply(upstream, &candidates);
+    ASSERT_TRUE(pinned);
+    ASSERT_TRUE(pinned->Peek());
+    EXPECT_EQ(pinned->Peek()->text(), "你好");
+    EXPECT_EQ(pinned->Peek()->comment(), "📌");
+    EXPECT_EQ(pinned->Peek()->type(), "pinned");
+    ASSERT_TRUE(pinned->Next());
+    ASSERT_TRUE(pinned->Peek());
+    EXPECT_EQ(pinned->Peek()->text(), "拟好");
+
+    std::filesystem::remove_all(root, error);
+}
+
+TEST_F(SampleTest, InputStats) {
+    std::error_code error;
+    const auto root =
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+        "js-data" / "user" / "input_stats";
+    std::filesystem::remove_all(root, error);
+
+    Context* context = engine_->context();
+    JsProcessor processor(TicketFor("input_stats"), host_);
+    JsTranslator translator(TicketFor("input_stats"), host_);
+
+    context->Clear();
+    context->set_input("nihao");
+    Segment segment(0, 5);
+    segment.status = Segment::kSelected;
+    segment.menu = New<Menu>();
+    auto source = New<FifoTranslation>();
+    source->Append(New<SimpleCandidate>("input_stats", 0, 5, "你好"));
+    segment.menu->AddTranslation(source);
+    segment.menu->Prepare(1);
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+    ASSERT_TRUE(context->Commit());
+    EXPECT_EQ(context->commit_history().latest_text(), "你好");
+
+    const std::vector<std::string> today =
+        Texts(translator.Query("stats", Segment(0, 5)));
+    ASSERT_EQ(today.size(), 1U);
+    EXPECT_EQ(today[0], "统计：1 条，2 字");
+    EXPECT_TRUE(Texts(translator.Query("stats/1999", Segment(0, 9))).empty());
+
+    ASSERT_TRUE(std::filesystem::exists(root / "schemas"));
+    int files = 0;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(root)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".json") {
+            ++files;
+        }
+    }
+    EXPECT_EQ(files, 1);
+
+    std::filesystem::remove_all(root, error);
+}
+
 TEST_F(SampleTest, SingleFileLayout) {
     host_->runtime()->SetSharedNamespace(
         host_->runtime()->EvaluateModule(kSampleDir / "rime.js"));

@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// A small user-scoped daily counter, following the date-shard layout used by
+// rime-snow-pinyin's statistics. One module serves the processor and translator
+// roles:
+//
+//   engine/processors:  - js_processor@input_stats
+//   engine/translators: - js_translator@input_stats
+//
+// Each commit updates one JSON shard under the user-scoped private directory:
+//
+//   <userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json
+//
+// The processor batches all fields of a commit into one atomic file write.
+// The translator lists matching day shards across installations and sums them:
+// `stats` shows today, `stats/2026` or `stats/202607` filters by date prefix,
+// and `stats/all` sums everything stored for the current schema.
+
+import { componentData } from "rime";
+
+function encodeSegment(value) {
+    return encodeURIComponent(value).replace(/\./g, "%2E");
+}
+
+function dateKey(date = new Date()) {
+    const year = String(date.getFullYear()).padStart(4, "0");
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}${month}${day}`;
+}
+
+function parseCounts(text) {
+    if (!text) return null;
+    try {
+        const value = JSON.parse(text);
+        if (!value || typeof value !== "object" ||
+            !Number.isFinite(value.commits) || value.commits < 0 ||
+            !Number.isFinite(value.chars) || value.chars < 0) {
+            return null;
+        }
+        return { commits: value.commits, chars: value.chars };
+    } catch {
+        return null;
+    }
+}
+
+export function create({ engine, kind, namespace }) {
+    const context = engine.context;
+    const config = engine.schema.config;
+    const schemaId = engine.schema.schemaId;
+    const data = componentData(engine, { name: "input_stats", scope: "user" });
+
+    if (kind === "processor") {
+        const installation = config.getString(`${namespace}/installation`) ?? "local";
+        const base = `schemas/${encodeSegment(schemaId)}/${encodeSegment(installation)}/`;
+        context.on("commit", () => {
+            const chars = Array.from(context.getCommitText()).length;
+            if (chars === 0) return;
+            const file = `${base}${dateKey()}.json`;
+            const counts = parseCounts(data.readText(file)) ?? { commits: 0, chars: 0 };
+            counts.commits += 1;
+            counts.chars += chars;
+            data.writeText(file, `${JSON.stringify(counts)}\n`);
+        });
+        return {
+            process() {
+                return "noop";
+            },
+        };
+    }
+
+    const prefix = config.getString(`${namespace}/prefix`) ?? "stats";
+    return {
+        *translate(input) {
+            let datePrefix;
+            if (input === prefix) datePrefix = dateKey();
+            else if (input === `${prefix}/all`) datePrefix = "";
+            else if (input.startsWith(`${prefix}/`)) {
+                datePrefix = input.slice(prefix.length + 1);
+            } else return;
+            if (!/^\d*$/.test(datePrefix)) return;
+
+            const base = `schemas/${encodeSegment(schemaId)}/`;
+            let commits = 0;
+            let chars = 0;
+            for (const file of data.list(base)) {
+                const relative = file.slice(base.length);
+                const slash = relative.indexOf("/");
+                if (slash <= 0) continue;
+                const basename = relative.slice(slash + 1);
+                if (!basename.endsWith(".json")) continue;
+                const date = basename.slice(0, -5);
+                if (!/^\d{8}$/.test(date) || !date.startsWith(datePrefix)) continue;
+                const counts = parseCounts(data.readText(file));
+                if (!counts) continue;
+                commits += counts.commits;
+                chars += counts.chars;
+            }
+            if (commits === 0) return;
+            yield {
+                text: `统计：${commits} 条，${chars} 字`,
+                type: "input_stats",
+                comment: datePrefix || "全部",
+            };
+        },
+    };
+}

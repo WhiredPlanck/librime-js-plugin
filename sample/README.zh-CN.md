@@ -60,6 +60,8 @@
 | `js/force_upper_aux.js` | 把辅助码锁定到输入中，通过订阅记住首个候选项 |
 | `js/numpad_select.js` | 小键盘选词，区分翻页；数字键行继续正常输入 |
 | `js/user_pin.js` | 同一模块承担处理器、过滤器和翻译器角色；用 `rime.store` 保存固定词，更新提示并订阅上屏事件 |
+| `js/sharded_pins.js` | 方案作用域的 `componentData()` 哈希分片；处理器和过滤器通过 `engine.shared` 共用缓存 |
+| `js/input_stats.js` | 用户作用域的 `componentData()` 按日分片；每次上屏批量写一个文件，翻译器跨安装汇总 |
 
 ### 识别分段
 
@@ -133,6 +135,24 @@
 - `user_pin/prompt`：提示前缀，默认 `"〔加词〕"`。
 - `user_pin/toggle`、`user_pin/up`、`user_pin/down`：按键名，默认分别为 `Control+t`、`Control+minus`、`Control+equal`。
 
+### `sharded_pins`
+
+`user_pin` 的 `componentData()` 对照示例，演示类似冰雪固定词覆盖的小型方案作用域分片表。模块需要同时启用为处理器和过滤器：Ctrl+t 切换所选候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序。固定词按 32 个哈希桶存放在
+`<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`，修改一个编码只重写它所在的桶；两个角色通过 `engine.shared` 共用一份缓存。可选配置：
+
+- `sharded_pins/indicator`：候选项注释，默认 `"📌"`。
+- `sharded_pins/max`：每个编码保留的固定词数量，默认 `8`。
+- `sharded_pins/toggle`、`sharded_pins/up`、`sharded_pins/down`：按键名，默认分别为 `Control+t`、`Control+minus`、`Control+equal`。
+
+### `input_stats`
+
+演示冰雪统计所用的按日分片布局，是用户作用域的小型计数器。模块需要同时启用为处理器和翻译器。每次上屏会更新
+`<userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json`。
+处理器把上屏次数和字数合并进一次原子写入；翻译器列出多个安装下的匹配分片并汇总。输入 `stats` 查看今日，`stats/YYYY`、`stats/YYYYMM`、`stats/YYYYMMDD` 按日期前缀查询，`stats/all` 汇总当前方案的全部记录。
+
+- `input_stats/installation`：路径中使用的设备名，默认 `"local"`。冰雪原版从 `installation.yaml` 读取真实安装 ID。
+- `input_stats/prefix`：查询前缀，默认 `"stats"`。
+
 ### `aux_lookup_filter`
 
 读取 `aux_lookup_filter/file` 和 `frost_aux_filter/trigger_key`。触发键默认是反引号 `` ` ``。
@@ -179,9 +199,11 @@ patch:
     - js_translator@calculator_translator
     - js_translator@english_case_translator
     - js_translator@user_pin
+    - js_translator@input_stats
     - script_translator
   engine/filters:
     - js_filter@user_pin
+    - js_filter@sharded_pins
     - uniquifier
     - js_filter@drop_short_filter
     - js_filter@long_word_filter
@@ -204,6 +226,8 @@ patch:
     - js_processor@force_upper_aux
     - js_processor@numpad_select
     - js_processor@user_pin
+    - js_processor@sharded_pins
+    - js_processor@input_stats
 ```
 
 `unicode_translator` 和 `calculator_translator` 只处理带相应标签的分段，所以还要在同一个补丁中设置 recognizer：

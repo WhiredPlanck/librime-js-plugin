@@ -65,6 +65,8 @@ its table from `js/utils/lunar.js` and needs no separate `.db` file.
 | `js/force_upper_aux.js` | locking auxiliary codes onto the input and remembering the first candidate via a subscription |
 | `js/numpad_select.js` | page-aware selection from the numeric keypad while the digit row keeps typing |
 | `js/user_pin.js` | one module in processor, filter and translator roles; persistent pins through `rime.store`, prompt updates and a commit hook |
+| `js/sharded_pins.js` | schema-scoped `componentData()` hash shards shared by a processor and filter through `engine.shared` |
+| `js/input_stats.js` | user-scoped `componentData()` daily shards written in one batch per commit and summed across installations by a translator |
 
 ### Recognise segments
 
@@ -155,6 +157,36 @@ settings:
 - `user_pin/toggle`, `user_pin/up`, `user_pin/down`: key names, defaulting to
   `Control+t`, `Control+minus` and `Control+equal`.
 
+### `sharded_pins`
+
+The `componentData()` counterpart to `user_pin`, showing a small schema-scoped
+sharded table like snow's fixed-word overrides. Enable the module as both a
+processor and a filter. Ctrl+t toggles the selected candidate's pin; Ctrl+minus
+and Ctrl+equal reorder pins. Pins live in 32 hash buckets under
+`<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`; editing a
+code rewrites only its bucket, and both roles share one cache through
+`engine.shared`. Optional settings:
+
+- `sharded_pins/indicator`: candidate comment, default `"📌"`.
+- `sharded_pins/max`: pins kept per code, default `8`.
+- `sharded_pins/toggle`, `sharded_pins/up`, `sharded_pins/down`: key names,
+  defaulting to `Control+t`, `Control+minus` and `Control+equal`.
+
+### `input_stats`
+
+Shows a small user-scoped daily counter with the shard layout used by snow's
+statistics. Enable the module as both a processor and a translator. Each commit
+increments one day file under
+`<userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json`.
+The processor batches the commit count and character count into one atomic
+write; the translator lists matching shards across installations and sums
+them. Type `stats` for today, `stats/YYYY`, `stats/YYYYMM` or
+`stats/YYYYMMDD` for a date prefix, or `stats/all` for all stored days.
+
+- `input_stats/installation`: device label used in the path, default `"local"`.
+  Snow reads the real installation id from `installation.yaml` instead.
+- `input_stats/prefix`: query prefix, default `"stats"`.
+
 ### `aux_lookup_filter`
 
 Reads `aux_lookup_filter/file` and `frost_aux_filter/trigger_key`. The trigger
@@ -213,9 +245,11 @@ patch:
     - js_translator@calculator_translator
     - js_translator@english_case_translator
     - js_translator@user_pin
+    - js_translator@input_stats
     - script_translator
   engine/filters:
     - js_filter@user_pin
+    - js_filter@sharded_pins
     - uniquifier
     - js_filter@drop_short_filter
     - js_filter@long_word_filter
@@ -238,6 +272,8 @@ patch:
     - js_processor@force_upper_aux
     - js_processor@numpad_select
     - js_processor@user_pin
+    - js_processor@sharded_pins
+    - js_processor@input_stats
 ```
 
 `unicode_translator` and `calculator_translator` only act on a tagged segment,

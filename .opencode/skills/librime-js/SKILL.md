@@ -216,8 +216,11 @@ These handles are not `Memory`/`UserDb`/`LevelDb`. `userDictionary()` writes
 the user database explicitly and does not replace the composition's native
 learning transaction. `store(name)` holds small JSON state; for larger
 component-owned files use `componentData(engine, { name, scope })`, whose
-files stay outside `.userdb` and Rime user-dictionary sync. `projection()`
-compiles schema spelling-algebra rules; it is not a general regex engine.
+files stay outside `.userdb` and Rime user-dictionary sync. Open one handle per
+component and share only cache/version state through `engine.shared`, never the
+handle itself; `sample/js/sharded_pins.js` and `sample/js/input_stats.js` show
+hash and date shards. `projection()` compiles schema spelling-algebra rules;
+it is not a general regex engine.
 
 ## 7. Compare keys the way rime does
 

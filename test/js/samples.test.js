@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 
-import { store } from "rime";
+import { store, userDataDir } from "rime";
 import { createHost } from "./harness.js";
 
 import * as calculator from "../../sample/js/calculator_translator.js";
@@ -9,8 +11,10 @@ import * as coldWordDrop from "../../sample/js/cold_word_drop.js";
 import * as dateSegmentor from "../../sample/js/date_segmentor.js";
 import * as dateTranslator from "../../sample/js/date_translator.js";
 import * as forceUpperAux from "../../sample/js/force_upper_aux.js";
+import * as inputStats from "../../sample/js/input_stats.js";
 import * as numpadSelect from "../../sample/js/numpad_select.js";
 import * as partialCommit from "../../sample/js/partial_commit.js";
+import * as shardedPins from "../../sample/js/sharded_pins.js";
 import * as userPin from "../../sample/js/user_pin.js";
 
 test("date_translator answers its own input", () => {
@@ -319,6 +323,116 @@ test("user_pin updates and clears the add-word prompt", () => {
     });
     assert.equal(host.context.commit(), true);
     assert.deepEqual(store("user_pin").get("pins"), { nihao: ["again"] });
+});
+
+test("sharded_pins writes one schema-scoped shard per code bucket", () => {
+    const schemaId = "sample_sharded_pins";
+    const root = path.join(userDataDir, "js-data", "schema", schemaId, "sharded_pins");
+    fs.rmSync(root, { recursive: true, force: true });
+    const host = createHost({
+        schemaId,
+        config: { sharded_pins: { indicator: "★", max: 2 } },
+    });
+    const processor = host.processor(shardedPins, { name: "sharded_pins" });
+    const filter = host.filter(shardedPins, { name: "sharded_pins" });
+
+    host.compose({
+        input: "nihao",
+        segments: [{ start: 0, end: 5, candidates: [{ text: "你好" }, { text: "拟好" }] }],
+    });
+    assert.equal(processor.process("Control+t"), "accepted");
+    const pinned = filter.apply([{ text: "你好" }, { text: "拟好" }]);
+    assert.deepEqual(pinned.map((candidate) => candidate.text), ["你好", "你好", "拟好"]);
+    assert.equal(pinned[0].comment, "★");
+    assert.equal(pinned[0].type, "pinned");
+
+    const shardDir = path.join(root, "shards");
+    assert.deepEqual(fs.readdirSync(shardDir), ["20.json"]);
+    assert.deepEqual(
+        JSON.parse(fs.readFileSync(path.join(shardDir, "20.json"), "utf8")),
+        [["nihao", ["你好"]]],
+    );
+
+    host.compose({
+        input: "ma",
+        segments: [{ start: 0, end: 2, candidates: [{ text: "妈" }] }],
+    });
+    assert.equal(processor.process("Control+t"), "accepted");
+    assert.deepEqual(fs.readdirSync(shardDir).sort(), ["20.json", "27.json"]);
+
+    host.compose({
+        input: "nihao",
+        segments: [{ start: 0, end: 5, candidates: [{ text: "拟好" }, { text: "你好" }] }],
+    });
+    assert.equal(processor.process("Control+t"), "accepted");
+    assert.deepEqual(
+        JSON.parse(fs.readFileSync(path.join(shardDir, "20.json"), "utf8")),
+        [["nihao", ["拟好", "你好"]]],
+    );
+
+    const fresh = createHost({ schemaId });
+    const freshFilter = fresh.filter(shardedPins, { name: "sharded_pins" });
+    fresh.compose({
+        input: "nihao",
+        segments: [{ start: 0, end: 5, candidates: [{ text: "你好" }] }],
+    });
+    assert.deepEqual(
+        freshFilter.apply([{ text: "你好" }]).map((candidate) => candidate.text),
+        ["拟好", "你好", "你好"],
+    );
+});
+
+test("input_stats batches daily shards and sums them across installations", () => {
+    const schemaId = "sample_input_stats";
+    const root = path.join(userDataDir, "js-data", "user", "input_stats");
+    fs.rmSync(root, { recursive: true, force: true });
+
+    const host = createHost({ schemaId });
+    const processor = host.processor(inputStats, { name: "input_stats" });
+    const translator = host.translator(inputStats, { name: "input_stats" });
+    const commit = (target, text) => {
+        target.compose({
+            input: "x",
+            segments: [{ start: 0, end: 1, candidates: [{ text }] }],
+        });
+        assert.equal(target.context.commit(), true);
+    };
+
+    commit(host, "你好");
+    commit(host, "世界a");
+    assert.equal(processor.process("a"), "noop");
+
+    const day = translator.query("stats")[0];
+    assert.equal(day.text, "统计：2 条，5 字");
+    assert.match(day.comment, /^\d{8}$/);
+    const dayFile = path.join(
+        root, "schemas", schemaId, "local", `${day.comment}.json`,
+    );
+    assert.deepEqual(JSON.parse(fs.readFileSync(dayFile, "utf8")), {
+        commits: 2,
+        chars: 5,
+    });
+
+    const phone = createHost({
+        schemaId,
+        config: { input_stats: { installation: "phone" } },
+    });
+    const phoneProcessor = phone.processor(inputStats, { name: "input_stats" });
+    assert.equal(phoneProcessor.process("a"), "noop");
+    commit(phone, "好");
+    assert.equal(translator.query("stats")[0].text, "统计：3 条，6 字");
+    assert.equal(translator.query(`stats/${day.comment.slice(0, 4)}`)[0].text,
+                 "统计：3 条，6 字");
+    assert.equal(translator.query("stats/all")[0].text, "统计：3 条，6 字");
+    assert.deepEqual(translator.query("stats/1999"), []);
+
+    const fresh = createHost({ schemaId });
+    const freshTranslator = fresh.translator(inputStats, { name: "input_stats" });
+    assert.equal(freshTranslator.query("stats")[0].text, "统计：3 条，6 字");
+    assert.deepEqual(
+        fs.readdirSync(path.join(root, "schemas", schemaId)).sort(),
+        ["local", "phone"],
+    );
 });
 
 test("numpad_select maps the keypad onto the current page", () => {

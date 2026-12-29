@@ -105,7 +105,10 @@ with `module@alias`.
   lists through one `store()` record shared by its processor, filter and
   translator. Keep `store` records small because each change rewrites the
   file; `componentData()` writes individual files atomically and keeps
-  schema-scoped and user-scoped data separate.
+  schema-scoped and user-scoped data separate. `sample/js/sharded_pins.js`
+  shows hash-sharded schema data shared through `engine.shared`, and
+  `sample/js/input_stats.js` shows date-sharded user data summed across
+  installations.
 - **Read the selected candidate's identity.** `context.segment.selectedCandidate`
   and `getCandidateAt(index)` return live candidate views with `genuine` and
   `with()`. `context.getSelectedCandidate()` returns only a plain copy, so use
