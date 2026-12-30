@@ -72,9 +72,10 @@ Each gear loader calls the module's `create()` with `engine`, `name`,
 component reads them, as `sample/js/calculator_translator.js` does with `name`.
 
 Set the composition through `host.compose()`. A candidate spec may carry
-`syllables`, standing in for the spans of a `Phrase`, and `kind`/`phrase` to
-model its native class and metadata. Those fields are test-host extensions, not
-part of a plain candidate's contract:
+`syllables`, standing in for the spans of a `Phrase`, `kind`/`phrase` to model
+its native class and metadata, and `queryRange` to model native query
+provenance. The first three are test-host extensions, not part of a plain
+candidate's contract:
 
 ```js
 host.compose({
@@ -118,11 +119,18 @@ implement `reverseFile()`.
   `setPrompt()` mutate the live segment; `tags` itself is a read-only array.
 - `Context`: input, caret, confirmed position, segments, commit history,
   options, properties, read helpers, composition actions and events. Actions
-  fire the notifier a subscription would receive.
-- `Config` with `/`-separated paths and typed getters and setters, plus
-  `Schema` and `Engine` (including `shared`).
+  fire the notifier a subscription would receive. Entry-point permissions,
+  native index clamping, event-callback scopes and error containment follow the
+  runtime contract.
+- `Config` with `/`-separated paths, `@N` list entries, scalar coercion on
+  read, typed getters and setters, plus `Schema` and `Engine` (including
+  `shared`).
 - `store` with the same JSON rules, file envelope and atomic write.
-- `componentData` with the same directory layout, path checks, UTF-8 validation and per-file atomic write.
+- `componentData` with the same directory layout, symlink/path checks, UTF-8
+  validation and per-file atomic write.
+- Handler failures apply the documented fallbacks and log through
+  `console.error`; subscriptions made during `create()`, handlers or event
+  callbacks are released by `dispose()`.
 - `reverse()` over the registered table.
 - `KeyInfo` through `harness.key("Control+d")`, using Rime's X11 keysyms and
   modifier masks so a processor sees the same `repr`, `keycode` and flags.
@@ -156,7 +164,11 @@ or apply Rime's engine policy:
 - `context.on()` accepts and validates `{ order }` and runs `before` callbacks
   before `after` callbacks, but there is no Rime handling between the two
   phases.
-- `refreshNonConfirmedComposition()` does nothing.
+- `refreshNonConfirmedComposition()` checks permissions but does nothing.
+- Handles and views are not invalidated after `dispose()`; tests for lease
+  errors and call-scoped view lifetimes belong in the C++ gear tests.
+- `getInstallationId()` reads the simple top-level scalar written by Rime, not
+  the full YAML grammar.
 
 Tests that depend on those interactions belong in the C++ gear tests, which
 drive a real engine.

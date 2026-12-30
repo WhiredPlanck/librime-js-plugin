@@ -472,6 +472,36 @@ TEST_F(SampleTest, CalculatorTranslator) {
     EXPECT_EQ(stringMethod[0], "c");
     EXPECT_EQ(stringMethod[1], "\"abc\".at(-1)=c");
 
+    const auto run = [&](const std::string& source) {
+        Segment tagged(0, source.size());
+        tagged.tags.insert("calculator");
+        return Texts(translator.Query(source, tagged));
+    };
+    const std::vector<std::string> replaced =
+        run("=\"aba\".replaceAll(\"b\",\"x\")");
+    ASSERT_EQ(replaced.size(), 2U);
+    EXPECT_EQ(replaced[0], "axa");
+    const std::vector<std::string> flat = run("=[1,[2,3]].flat().join(\"-\")");
+    ASSERT_EQ(flat.size(), 2U);
+    EXPECT_EQ(flat[0], "1-2-3");
+    const std::vector<std::string> padded = run("=\"ab\".padStart(4,\"0\")");
+    ASSERT_EQ(padded.size(), 2U);
+    EXPECT_EQ(padded[0], "00ab");
+    const std::vector<std::string> hasOwn = run("=Object.hasOwn({a:1},\"a\")");
+    ASSERT_EQ(hasOwn.size(), 2U);
+    EXPECT_EQ(hasOwn[0], "true");
+    const std::vector<std::string> unicode = run("=\"\\u{4F60}\"");
+    ASSERT_EQ(unicode.size(), 2U);
+    EXPECT_EQ(unicode[0], "你");
+
+    // Property escape and result-length limit errors become error candidates.
+    const std::vector<std::string> constructor = run("=({}).constructor");
+    ASSERT_EQ(constructor.size(), 1U);
+    EXPECT_EQ(constructor[0], "({}).constructor");
+    const std::vector<std::string> repeat = run("=\"x\".repeat(5000)");
+    ASSERT_EQ(repeat.size(), 1U);
+    EXPECT_EQ(repeat[0], "\"x\".repeat(5000)");
+
     // Without the tag, the prefix means nothing.
     EXPECT_FALSE(translator.Query("=1+2", Segment(0, 4)));
 }

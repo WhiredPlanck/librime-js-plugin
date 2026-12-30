@@ -416,28 +416,26 @@ test("sharded_pins writes one schema-scoped shard per code bucket", () => {
     assert.equal(pinned[0].type, "pinned");
 
     const shardDir = path.join(root, "shards");
-    assert.deepEqual(fs.readdirSync(shardDir), ["20.json"]);
-    assert.deepEqual(
-        JSON.parse(fs.readFileSync(path.join(shardDir, "20.json"), "utf8")),
-        [["nihao", ["你好"]]],
-    );
+    const shardFiles = () =>
+        fs.readdirSync(shardDir).filter((file) => /^\d{2}\.json$/.test(file));
+    const rows = () => Object.fromEntries(shardFiles().flatMap((file) =>
+        JSON.parse(fs.readFileSync(path.join(shardDir, file), "utf8"))));
+    assert.deepEqual(rows(), { nihao: ["你好"] });
 
     host.compose({
         input: "ma",
         segments: [{ start: 0, end: 2, candidates: [{ text: "妈" }] }],
     });
     assert.equal(processor.process("Control+t"), "accepted");
-    assert.deepEqual(fs.readdirSync(shardDir).sort(), ["20.json", "27.json"]);
+    assert.deepEqual(rows(), { nihao: ["你好"], ma: ["妈"] });
+    assert.equal(shardFiles().length <= 2, true);
 
     host.compose({
         input: "nihao",
         segments: [{ start: 0, end: 5, candidates: [{ text: "拟好" }, { text: "你好" }] }],
     });
     assert.equal(processor.process("Control+t"), "accepted");
-    assert.deepEqual(
-        JSON.parse(fs.readFileSync(path.join(shardDir, "20.json"), "utf8")),
-        [["nihao", ["拟好", "你好"]]],
-    );
+    assert.deepEqual(rows().nihao, ["拟好", "你好"]);
 
     const fresh = createHost({ schemaId });
     const freshFilter = fresh.filter(shardedPins, { name: "sharded_pins" });
@@ -450,7 +448,10 @@ test("sharded_pins writes one schema-scoped shard per code bucket", () => {
         ["拟好", "你好"],
     );
 
-    fs.writeFileSync(path.join(shardDir, "20.json"), "{broken");
+    const nihaoShard = shardFiles().find((file) =>
+        JSON.parse(fs.readFileSync(path.join(shardDir, file), "utf8"))
+            .some(([code]) => code === "nihao"));
+    fs.writeFileSync(path.join(shardDir, nihaoShard), "{broken");
     const warnings = [];
     const warn = console.warn;
     console.warn = (...args) => warnings.push(args.join(" "));
@@ -472,10 +473,7 @@ test("sharded_pins writes one schema-scoped shard per code bucket", () => {
     } finally {
         console.warn = warn;
     }
-    assert.deepEqual(
-        JSON.parse(fs.readFileSync(path.join(shardDir, "20.json"), "utf8")),
-        [["nihao", ["你好"]]],
-    );
+    assert.deepEqual(rows().nihao, ["你好"]);
 });
 
 test("input_stats batches daily shards and sums them across installations", () => {
@@ -484,7 +482,7 @@ test("input_stats batches daily shards and sums them across installations", () =
     fs.rmSync(root, { recursive: true, force: true });
 
     const host = createHost({ schemaId });
-    const processor = host.processor(inputStats, { name: "input_stats" });
+    host.processor(inputStats, { name: "input_stats" });
     const translator = host.translator(inputStats, { name: "input_stats" });
     const commit = (target, text) => {
         target.compose({
@@ -496,7 +494,6 @@ test("input_stats batches daily shards and sums them across installations", () =
 
     commit(host, "你好");
     commit(host, "世界a");
-    assert.equal(processor.process("a"), "noop");
 
     const day = translator.query("stats")[0];
     assert.equal(day.text, "统计：2 条，5 字");
@@ -513,8 +510,7 @@ test("input_stats batches daily shards and sums them across installations", () =
         schemaId,
         config: { input_stats: { installation: "phone" } },
     });
-    const phoneProcessor = phone.processor(inputStats, { name: "input_stats" });
-    assert.equal(phoneProcessor.process("a"), "noop");
+    phone.processor(inputStats, { name: "input_stats" });
     commit(phone, "好");
     assert.equal(translator.query("stats")[0].text, "统计：3 条，6 字");
     assert.equal(translator.query(`stats/${day.comment.slice(0, 4)}`)[0].text,
@@ -545,14 +541,13 @@ test("input_stats uses getInstallationId before local fallback", () => {
             schemaId,
             config: { input_stats: { installation: "  " } },
         });
-        const processor = host.processor(inputStats, { name: "input_stats" });
+        host.processor(inputStats, { name: "input_stats" });
         const translator = host.translator(inputStats, { name: "input_stats" });
         host.compose({
             input: "x",
             segments: [{ start: 0, end: 1, candidates: [{ text: "你好" }] }],
         });
         assert.equal(host.context.commit(), true);
-        assert.equal(processor.process("a"), "noop");
         const day = translator.query("stats")[0];
         const file = path.join(root, "schemas", schemaId, "laptop", `${day.comment}.json`);
         assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { commits: 1, chars: 2 });

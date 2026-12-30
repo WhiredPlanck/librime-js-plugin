@@ -82,6 +82,26 @@ for the previous contract breaks.
 
 ### Fixed
 
+- Native candidate views snapshot phrase language metadata instead of keeping a
+  pointer owned by the translator; `query()` and `iterate()` validate limits;
+  event callbacks keep their component scope for nested subscriptions; and
+  `componentData()`, `configFile()` and `opencc()` reject paths that escape
+  their allowed roots or write through symlinks.
+- The expression evaluator carries limits into synchronous host callbacks and
+  bulk array/string operations, validates replacement expansion sizes before
+  allocating, and rejects duplicate arrow parameters and legacy octal escapes.
+- The JavaScript test host scopes subscriptions created in handlers and event
+  callbacks to their component, applies the documented handler and event error
+  fallbacks, enforces context permissions, matches native config list/scalar
+  and index conversions, and rejects componentData symlink escapes.
+- Native config list-index parsing rejects overflow, componentData rejects
+  symlinked component directories, and benchmark I/O failures exit non-zero
+  instead of printing an empty result.
+- `user_pin` and `sharded_pins` scope prompts and learned pins to the active
+  segment, avoid duplicate upstream candidates, validate settings and keep
+  shard files deterministic and recoverable after corruption. `input_stats`
+  ignores blank installation labels, validates date prefixes and requires
+  integer counters.
 - Candidate dictionary-code encoding resolves canonical syllable strings
   through the dictionary's primary table metadata instead of prism spelling
   ids, so `script_translator` learning encodes real dictionary syllables.
