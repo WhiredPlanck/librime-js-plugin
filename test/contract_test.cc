@@ -876,7 +876,7 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
         import { Candidate, Segment } from "rime";
 
         const methods = ["toJSON", "with"];
-        const fields = ["text", "comment", "preedit", "type", "quality", "start", "end", "source", "genuine", "queryRange", "syllables"];
+        const fields = ["text", "comment", "preedit", "type", "quality", "kind", "phrase", "start", "end", "source", "genuine", "queryRange", "syllables"];
         // A copy is data: provenance is not part of it.
         const data = ["text", "comment", "preedit", "type", "quality", "start", "end"];
         const absent = ["toPhrase", "toSentence", "getGenuine", "getGenuineCandidates",

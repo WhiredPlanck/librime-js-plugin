@@ -11,7 +11,7 @@ ctest --test-dir build -R rime-js
 ## 测试文件
 
 - `test/contract_test.cc`：处理函数、候选项、配置、上下文、事件、生命周期和模块加载的行为测试。
-- `test/gear_api_test.cc`：检查 `rime` 的公开接口和不得出现的名称，包括 `componentData` 类型和工厂，以及 `userDictionary().candidate()` 的字段校验、原生短语生成和原生学习/删除。
+- `test/gear_api_test.cc`：检查 `rime` 的公开接口和不得出现的名称，包括 `componentData` 类型和工厂、词典词条元数据和短语构造、解码和候选项元数据，以及 `userDictionary().candidate()` 的字段校验、原生短语生成和原生学习/删除。
 - `test/schema_test.cc`：通过插件组合完整方案。
 - `test/js/`：Node 测试宿主和示例测试，单独用 `npm test` 运行，见 [不构建 librime 的组件测试](testing.zh-CN.md)。
 
@@ -37,7 +37,9 @@ ctest --test-dir build -R rime-js
 - 原生候选项 `queryRange` 的查询坐标、保留规则和不可表示时的回退；
 - 惰性候选流、预读、回放和清理；
 - 候选项身份、`with()` 字段与范围覆盖、视图有效期和普通数据；
-- 可学习候选项的字段、原生短语生成和用户词典学习/删除；
+- 候选项 `kind`/`phrase` 元数据、shadow/genuine 继承和 `toJSON()` 排除；
+- 词典词条的 `spellings`/`commitCount`、`dictionary().decode()` 与 `dictionary().candidate()` 的字段校验、语言解析、元数据及原生短语生成；
+- 可学习候选项的字段、`weight`/`commitCount`、原生短语生成和用户词典学习/删除；
 - 配置路径、列表索引和类型转换；
 - 上下文读取、组合操作和入口权限；
 - 事件订阅、异常和销毁；
@@ -49,7 +51,7 @@ ctest --test-dir build -R rime-js
 
 ## 接口清单测试
 
-`test/gear_api_test.cc` 在运行时读取模块，检查导出列表和禁止出现的名称。给 `Config` 增加 `saveToFile`、增加通用构造函数，或暴露 `Menu`、`Context.setComposition`，都应使测试失败。
+`test/gear_api_test.cc` 在运行时读取模块，检查导出列表和禁止出现的名称。给 `Config` 增加 `saveToFile`、增加通用构造函数，暴露 `Menu`、`Context.setComposition`，或公开 `remainingCodeLength` 等评分内部字段，都应使测试失败。
 
 新增 API 成员时，同时更新 [API 文档](js-api.zh-CN.md)、`contrib/rime.d.ts`、绑定表和接口清单测试。
 

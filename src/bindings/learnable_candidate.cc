@@ -1,10 +1,13 @@
 #include "bindings/learnable_candidate.h"
 
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include <rime/dict/vocabulary.h>
 
@@ -26,9 +29,12 @@ struct LearnableSpec {
     std::string preedit;
     std::string type;
     double quality = 0.0;
+    double weight = 0.0;
+    int commit_count = 0;
     std::optional<size_t> start;
     std::optional<size_t> end;
     Code code;
+    std::vector<std::string> spellings;
 };
 
 struct Range {
@@ -60,15 +66,77 @@ std::string OptionalString(JSContext* ctx,
     return ToString(ctx, value.get());
 }
 
-double OptionalQuality(JSContext* ctx, JSValueConst object) {
-    const Value value = GetProperty(ctx, object, "quality");
+double OptionalNumber(JSContext* ctx,
+                      JSValueConst object,
+                      const char* name,
+                      double fallback) {
+    const Value value = GetProperty(ctx, object, name);
     if (JS_IsUndefined(value.get()) || JS_IsNull(value.get())) {
-        return 0.0;
+        return fallback;
     }
     if (!JS_IsNumber(value.get())) {
-        throw Exception("quality must be a number", "");
+        throw Exception(std::string(name) + " must be a number", "");
     }
     return ToDouble(ctx, value.get());
+}
+
+int OptionalCommitCount(JSContext* ctx, JSValueConst object) {
+    const Value value = GetProperty(ctx, object, "commitCount");
+    if (JS_IsUndefined(value.get()) || JS_IsNull(value.get())) {
+        return 0;
+    }
+    if (!JS_IsNumber(value.get())) {
+        throw Exception("commitCount must be a number", "");
+    }
+    const double number = ToDouble(ctx, value.get());
+    if (!std::isfinite(number) || std::floor(number) != number || number < 0 ||
+        number > static_cast<double>((std::numeric_limits<int>::max)())) {
+        throw Exception("commitCount must be a non-negative integer", "");
+    }
+    return static_cast<int>(number);
+}
+
+std::vector<std::string> OptionalSpellings(JSContext* ctx,
+                                           JSValueConst object) {
+    static constexpr const char* kInvalidSpelling =
+        "spellings must be non-empty strings without whitespace";
+    const Value value = GetProperty(ctx, object, "spellings");
+    if (JS_IsUndefined(value.get()) || JS_IsNull(value.get())) {
+        return {};
+    }
+    if (!JS_IsArray(value.get())) {
+        throw Exception("spellings must be an array of strings", "");
+    }
+    int64_t length = 0;
+    if (JS_GetLength(ctx, value.get(), &length) < 0) {
+        ThrowPending(ctx);
+    }
+    if (length == 0) {
+        throw Exception("spellings must not be empty", "");
+    }
+    if (length > std::numeric_limits<uint32_t>::max()) {
+        throw Exception("spellings must be an array of strings", "");
+    }
+    std::vector<std::string> spellings;
+    spellings.reserve(static_cast<size_t>(length));
+    for (int64_t index = 0; index < length; ++index) {
+        const Value item =
+            GetElement(ctx, value.get(), static_cast<uint32_t>(index));
+        if (!JS_IsString(item.get())) {
+            throw Exception(kInvalidSpelling, "");
+        }
+        std::string spelling = ToString(ctx, item.get());
+        if (spelling.empty()) {
+            throw Exception(kInvalidSpelling, "");
+        }
+        for (unsigned char c : spelling) {
+            if (std::isspace(c)) {
+                throw Exception(kInvalidSpelling, "");
+            }
+        }
+        spellings.push_back(std::move(spelling));
+    }
+    return spellings;
 }
 
 std::optional<size_t> OptionalIndex(JSContext* ctx,
@@ -107,7 +175,8 @@ LearnableSpec* Live(JSContext* ctx, JSValueConst value, JSClassID class_id) {
 
 LearnableSpec ReadSpec(JSContext* ctx,
                        JSValueConst input,
-                       const std::string& language) {
+                       const std::string& language,
+                       bool require_custom_code) {
     if (!JS_IsObject(input)) {
         throw Exception("candidate() requires a spec object", "");
     }
@@ -115,16 +184,34 @@ LearnableSpec ReadSpec(JSContext* ctx,
     spec.language = language;
     spec.text = RequiredString(ctx, input, "text",
                                "candidate() requires a text string");
-    spec.custom_code = RequiredString(
-        ctx, input, "customCode", "candidate() requires a customCode string");
-    if (spec.custom_code.empty()) {
-        throw Exception("candidate() requires a non-empty customCode string",
-                        "");
+    if (require_custom_code) {
+        spec.custom_code =
+            RequiredString(ctx, input, "customCode",
+                           "candidate() requires a customCode string");
+        if (spec.custom_code.empty()) {
+            throw Exception(
+                "candidate() requires a non-empty customCode string", "");
+        }
+    } else {
+        const Value custom = GetProperty(ctx, input, "customCode");
+        if (!JS_IsUndefined(custom.get()) && !JS_IsNull(custom.get())) {
+            if (!JS_IsString(custom.get())) {
+                throw Exception("customCode must be a string", "");
+            }
+            spec.custom_code = ToString(ctx, custom.get());
+        }
+        spec.spellings = OptionalSpellings(ctx, input);
+        if (spec.spellings.empty() && spec.custom_code.empty()) {
+            throw Exception(
+                "candidate() requires spellings or a customCode string", "");
+        }
     }
     spec.comment = OptionalString(ctx, input, "comment");
     spec.preedit = OptionalString(ctx, input, "preedit");
     spec.type = OptionalString(ctx, input, "type");
-    spec.quality = OptionalQuality(ctx, input);
+    spec.quality = OptionalNumber(ctx, input, "quality", 0.0);
+    spec.weight = OptionalNumber(ctx, input, "weight", 0.0);
+    spec.commit_count = OptionalCommitCount(ctx, input);
     spec.start = OptionalIndex(ctx, input, "start");
     spec.end = OptionalIndex(ctx, input, "end");
     if (spec.start && spec.end && *spec.end < *spec.start) {
@@ -173,12 +260,29 @@ Value MakeLearnableCandidate(JSContext* ctx,
                              JSClassID class_id,
                              const std::string& language,
                              JSValueConst input,
-                             const an<Dictionary>& dictionary) {
-    auto spec = std::make_unique<LearnableSpec>(ReadSpec(ctx, input, language));
-    // script_translator learns through the aggregated syllable code rather
-    // than each element's custom_code; encoding the syllables lets that native
-    // path store the same user entry table_translator stores.
-    spec->code = compat::EncodeDictionaryCode(dictionary, spec->custom_code);
+                             const compat::DictionaryCodec& codec,
+                             bool require_custom_code) {
+    auto spec = std::make_unique<LearnableSpec>(
+        ReadSpec(ctx, input, language, require_custom_code));
+    if (!spec->spellings.empty()) {
+        std::string code_text;
+        for (const std::string& spelling : spec->spellings) {
+            if (!code_text.empty()) {
+                code_text += ' ';
+            }
+            code_text += spelling;
+        }
+        spec->code = codec.Encode(code_text);
+        if (spec->code.empty()) {
+            throw Exception("spellings must name syllables in the dictionary",
+                            "");
+        }
+    } else {
+        // script_translator learns through the aggregated syllable code rather
+        // than each element's custom_code; encoding the syllables lets that
+        // native path store the same user entry table_translator stores.
+        spec->code = codec.Encode(spec->custom_code);
+    }
     JSValue object = WrapNative(ctx, class_id, spec.get());
     if (JS_IsException(object)) {
         return Value(ctx, object);
@@ -206,6 +310,8 @@ an<Candidate> LearnableCandidateFromValue(JSContext* ctx,
     entry.comment = spec->comment;
     entry.custom_code = spec->custom_code;
     entry.code = spec->code;
+    entry.weight = spec->weight;
+    entry.commit_count = spec->commit_count;
     const std::string& type = spec->type.empty() ? defaults.type : spec->type;
     return compat::MakeLearnableCandidate(spec->language, type, range.start,
                                           range.end, spec->quality, entry);

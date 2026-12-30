@@ -1,11 +1,19 @@
 #include "bindings/dictionary.h"
 
+#include <rime/candidate.h>
 #include <rime/dict/dictionary.h>
 #include <rime/dict/vocabulary.h>
 
+#include <memory>
 #include <string>
+#include <utility>
+#include <vector>
+
+#include "bindings/candidate_view.h"
 #include "bindings/handle.h"
+#include "bindings/learnable_candidate.h"
 #include "bindings/rime_module.h"
+#include "compat/candidate.h"
 #include "compat/rime.h"
 #include "lib/js/class.h"
 #include "lib/js/runtime.h"
@@ -14,11 +22,61 @@ namespace rime {
 namespace js {
 namespace {
 
-using Lookup = an<Dictionary>;
+struct DictionaryState {
+    an<Dictionary> dictionary;
+    std::string language;
+    std::unique_ptr<compat::DictionaryCodec> codec;
+};
 
-Lookup Self(JSContext* ctx, JSValueConst this_value) {
-    return UnwrapHandle<Lookup>(ctx, this_value, Bindings(ctx).dictionary,
-                                "dictionary");
+using DictionaryHandle = std::shared_ptr<DictionaryState>;
+
+DictionaryHandle MakeState(an<Dictionary> dictionary, std::string language) {
+    auto state = std::make_shared<DictionaryState>();
+    state->dictionary = std::move(dictionary);
+    state->language = std::move(language);
+    return state;
+}
+
+DictionaryHandle Self(JSContext* ctx, JSValueConst this_value) {
+    return UnwrapHandle<DictionaryHandle>(
+        ctx, this_value, Bindings(ctx).dictionary, "dictionary");
+}
+
+const compat::DictionaryCodec& CodecFor(const DictionaryHandle& state) {
+    if (!state->codec) {
+        state->codec =
+            std::make_unique<compat::DictionaryCodec>(state->dictionary);
+    }
+    return *state->codec;
+}
+
+Value StringsToValue(JSContext* ctx, const std::vector<std::string>& strings) {
+    Value result = NewArray(ctx);
+    uint32_t index = 0;
+    for (const std::string& text : strings) {
+        SetElement(ctx, result.get(), index++, NewString(ctx, text).get());
+    }
+    return result;
+}
+
+Value EntryToValue(JSContext* ctx,
+                   const an<Dictionary>& dictionary,
+                   const an<DictEntry>& entry) {
+    Value object = NewObject(ctx);
+    SetProperty(ctx, object.get(), "text", NewString(ctx, entry->text).get());
+    SetProperty(ctx, object.get(), "comment",
+                NewString(ctx, entry->comment).get());
+    SetProperty(ctx, object.get(), "preedit",
+                NewString(ctx, entry->preedit).get());
+    SetProperty(ctx, object.get(), "weight",
+                NewNumber(ctx, entry->weight).get());
+    SetProperty(ctx, object.get(), "spellings",
+                StringsToValue(
+                    ctx, compat::DecodeDictionaryCode(dictionary, entry->code))
+                    .get());
+    SetProperty(ctx, object.get(), "commitCount",
+                NewNumber(ctx, static_cast<double>(entry->commit_count)).get());
+    return object;
 }
 
 JSValue LookupWords(JSContext* ctx,
@@ -41,26 +99,56 @@ JSValue LookupWords(JSContext* ctx,
             }
         }
 
+        const DictionaryHandle state = Self(ctx, self);
         DictEntryIterator iterator;
-        Self(ctx, self)->LookupWords(&iterator, ToString(ctx, argv[0]),
-                                     predictive, limit);
+        state->dictionary->LookupWords(&iterator, ToString(ctx, argv[0]),
+                                       predictive, limit);
         Value result = NewArray(ctx);
         uint32_t index = 0;
         while (iterator.Peek()) {
-            const an<DictEntry> entry = iterator.Peek();
-            Value object = NewObject(ctx);
-            SetProperty(ctx, object.get(), "text",
-                        NewString(ctx, entry->text).get());
-            SetProperty(ctx, object.get(), "comment",
-                        NewString(ctx, entry->comment).get());
-            SetProperty(ctx, object.get(), "preedit",
-                        NewString(ctx, entry->preedit).get());
-            SetProperty(ctx, object.get(), "weight",
-                        NewNumber(ctx, entry->weight).get());
+            Value object =
+                EntryToValue(ctx, state->dictionary, iterator.Peek());
             SetElement(ctx, result.get(), index++, object.get());
             iterator.Next();
         }
         return result.release();
+    });
+}
+
+JSValue Decode(JSContext* ctx,
+               JSValueConst self,
+               int argc,
+               JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        const JSClassID candidate_view = Bindings(ctx).candidate_view;
+        if (argc < 1 || !IsCandidateView(argv[0], candidate_view)) {
+            return JS_ThrowTypeError(ctx, "decode requires a candidate view");
+        }
+        const DictionaryHandle state = Self(ctx, self);
+        const an<Candidate> candidate =
+            CandidateFromView(argv[0], candidate_view);
+        const auto spellings =
+            compat::DecodeCandidateSpellings(state->dictionary, candidate);
+        if (!spellings) {
+            return JS_NULL;
+        }
+        return StringsToValue(ctx, *spellings).release();
+    });
+}
+
+JSValue Candidate(JSContext* ctx,
+                  JSValueConst self,
+                  int argc,
+                  JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "candidate requires a spec object");
+        }
+        const DictionaryHandle state = Self(ctx, self);
+        return MakeLearnableCandidate(ctx, Bindings(ctx).learnable_candidate,
+                                      state->language, argv[0], CodecFor(state),
+                                      false)
+            .release();
     });
 }
 
@@ -69,16 +157,21 @@ JSValue LookupWords(JSContext* ctx,
 void RegisterDictionary(JSContext* ctx, JSClassID* class_id) {
     static const Method kMethods[] = {
         {"lookup", LookupWords, 2},
+        {"decode", Decode, 1},
+        {"candidate", Candidate, 1},
     };
     DefineClass(ctx, "Dictionary", class_id, kMethods,
-                sizeof(kMethods) / sizeof(kMethods[0]), DestroyHandle<Lookup>);
+                sizeof(kMethods) / sizeof(kMethods[0]),
+                DestroyHandle<DictionaryHandle>);
 }
 
 JSValue MakeDictionary(JSContext* ctx,
                        const Classes& classes,
                        const std::string& name) {
     try {
-        return WrapHandle(ctx, classes.dictionary, compat::OpenDictionary(name),
+        return WrapHandle(ctx, classes.dictionary,
+                          MakeState(compat::OpenDictionary(name),
+                                    compat::LanguageComponent(name)),
                           Runtime::From(ctx)->calls().FrameLease(),
                           "dictionary")
             .release();
@@ -92,10 +185,11 @@ JSValue MakeDictionary(JSContext* ctx,
                        Engine* engine,
                        const std::string& name_space) {
     try {
-        return WrapHandle(ctx, classes.dictionary,
-                          compat::OpenDictionary(engine, name_space),
-                          Runtime::From(ctx)->calls().FrameLease(),
-                          "dictionary")
+        return WrapHandle(
+                   ctx, classes.dictionary,
+                   MakeState(compat::OpenDictionary(engine, name_space),
+                             compat::ResolveMemoryLanguage(engine, name_space)),
+                   Runtime::From(ctx)->calls().FrameLease(), "dictionary")
             .release();
     } catch (const std::exception& error) {
         throw Exception(error.what(), "");

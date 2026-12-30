@@ -12,6 +12,7 @@
 #include <rime/dict/reverse_lookup_dictionary.h>
 #include <rime/service.h>
 #include <rime/dict/user_dictionary.h>
+#include <rime/language.h>
 #include <rime/schema.h>
 #include <rime/ticket.h>
 
@@ -125,26 +126,85 @@ an<Dictionary> TryOpenDictionary(Engine* engine,
     }
 }
 
-Code EncodeDictionaryCode(const an<Dictionary>& dictionary,
-                          const std::string& custom_code) {
-    if (!dictionary) {
-        return {};
+DictionaryCodec::DictionaryCodec(const an<Dictionary>& dictionary) {
+    if (!dictionary || !dictionary->primary_table()) {
+        return;
     }
-    const an<Prism>& prism = dictionary->prism();
-    if (!prism) {
+    const an<Table>& table = dictionary->primary_table();
+    const auto* metadata = table->metadata();
+    if (!metadata) {
+        return;
+    }
+    // Prism::GetValue returns a spelling id, not a syllable id; the table's
+    // syllabary is the exported way to map a canonical syllable to its id.
+    syllable_ids_.reserve(metadata->num_syllables);
+    for (uint32_t id = 0; id < metadata->num_syllables; ++id) {
+        std::string syllable = table->GetSyllableById(static_cast<int>(id));
+        if (!syllable.empty()) {
+            syllable_ids_.emplace(std::move(syllable),
+                                  static_cast<SyllableId>(id));
+        }
+    }
+}
+
+Code DictionaryCodec::Encode(const std::string& custom_code) const {
+    if (syllable_ids_.empty()) {
         return {};
     }
     Code code;
     std::istringstream stream(custom_code);
     std::string token;
     while (stream >> token) {
-        int value = -1;
-        if (!prism->GetValue(token, &value) || value < 0) {
+        const auto found = syllable_ids_.find(token);
+        if (found == syllable_ids_.end()) {
             return {};
         }
-        code.push_back(static_cast<SyllableId>(value));
+        code.push_back(found->second);
     }
     return code;
+}
+
+std::vector<std::string> DecodeDictionaryCode(const an<Dictionary>& dictionary,
+                                              const Code& code) {
+    if (!dictionary) {
+        return {};
+    }
+    std::vector<std::string> result;
+    if (!dictionary->Decode(code, &result)) {
+        return {};
+    }
+    return result;
+}
+
+std::string LanguageComponent(const std::string& name) {
+    const size_t dot = name.find('.');
+    if (dot != std::string::npos && dot != 0) {
+        return name.substr(0, dot);
+    }
+    return name;
+}
+
+std::string ResolveMemoryLanguage(Engine* engine,
+                                  const std::string& name_space) {
+    if (!engine) {
+        throw std::runtime_error("dictionary needs an engine");
+    }
+    Schema* schema = engine->schema();
+    if (!schema || !schema->config()) {
+        throw std::runtime_error("the engine has no schema");
+    }
+    Config* config = schema->config();
+    bool enable_user_dict = true;
+    config->GetBool(name_space + "/enable_user_dict", &enable_user_dict);
+    std::string dict_name;
+    config->GetString(name_space + "/dictionary", &dict_name);
+    if (enable_user_dict) {
+        std::string user_dict_name;
+        if (config->GetString(name_space + "/user_dict", &user_dict_name)) {
+            return user_dict_name;
+        }
+    }
+    return LanguageComponent(dict_name);
 }
 
 an<ReverseDb> OpenReverse(const std::string& name) {

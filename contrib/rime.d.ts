@@ -103,6 +103,28 @@ declare module "rime" {
     readonly end: number;
   }
 
+  /**
+   * The concrete rime candidate class. Unlike `Candidate.type`, this is not a
+   * behaviour label and cannot be changed by `with()`.
+   */
+  export type CandidateKind =
+    | "sentence"
+    | "phrase"
+    | "simple"
+    | "shadow"
+    | "uniquified"
+    | "other";
+
+  /** Read-only metadata of a native rime Phrase candidate. */
+  export interface CandidatePhrase {
+    /** Phrase::language()->name(), or null when the Phrase has no language. */
+    readonly language: string | null;
+    /** The underlying DictEntry weight, separate from candidate quality. */
+    readonly weight: number;
+    /** The underlying DictEntry commit_count. */
+    readonly commitCount: number;
+  }
+
   /** One syllable, in JavaScript string indices into `context.input`. */
   export interface SyllableSpan {
     readonly start: number;
@@ -132,25 +154,61 @@ declare module "rime" {
     type?: string;
     /** Higher sorts first. */
     quality?: number;
+    /** rime DictEntry::weight; defaults to 0. */
+    weight?: number;
+    /** rime DictEntry::commit_count; defaults to 0. */
+    commitCount?: number;
+    /** JS string indices; both default to the current segment's range. */
+    start?: number;
+    end?: number;
+  }
+
+  /** Fields accepted by `Dictionary.candidate()`. */
+  export interface DictionaryCandidateSpec {
+    text: string;
+    /**
+     * Canonical syllables from this dictionary; encoded into DictEntry::code.
+     * At least one of `spellings` or `customCode` must be provided.
+     */
+    spellings?: readonly string[];
+    /**
+     * Rime's user code; written to DictEntry::custom_code and, when spellings
+     * are absent, encoded into DictEntry::code when possible.
+     */
+    customCode?: string;
+    comment?: string;
+    preedit?: string;
+    /** Defaults to the component identity. */
+    type?: string;
+    /** Higher sorts first. */
+    quality?: number;
+    /** rime DictEntry::weight; defaults to 0. */
+    weight?: number;
+    /** rime DictEntry::commit_count; defaults to 0. */
+    commitCount?: number;
     /** JS string indices; both default to the current segment's range. */
     start?: number;
     end?: number;
   }
 
   /**
-   * An opaque, frozen candidate output from `UserDictionary.candidate()`.
-   * Yield it from a translator or filter to let Rime's native memory learn it;
-   * it has no readable fields. Once yielded, downstream filters receive a
-   * normal candidate view whose `with()` keeps the learning identity.
+   * An opaque, frozen candidate output from Dictionary.candidate() or
+   * UserDictionary.candidate(). Yield it from a translator or filter to let
+   * Rime turn it into a native Phrase; it has no readable fields. Once yielded,
+   * downstream filters receive a normal candidate view whose `with()` keeps
+   * the learning identity.
    */
-  export interface UserDictionaryCandidate {}
+  export interface NativeCandidate {}
+
+  /** Alias for the output of `UserDictionary.candidate()`. */
+  export type UserDictionaryCandidate = NativeCandidate;
 
   /** What `filter` and `translate` may yield. A view keeps its identity. */
   export type CandidateOutput =
     | string
     | CandidateSpec
     | Candidate
-    | UserDictionaryCandidate;
+    | NativeCandidate;
 
   /** The fields `candidate.with()` may change. */
   export interface CandidateOverrides {
@@ -198,6 +256,10 @@ declare module "rime" {
     readonly comment: string;
     readonly preedit: string;
     readonly weight: number;
+    /** Canonical syllables decoded from the dictionary code. */
+    readonly spellings: readonly string[];
+    /** Stored commit count; 0 for static entries. */
+    readonly commitCount: number;
   }
 
   /** One entry from `userDictionary().lookup()`. */
@@ -237,6 +299,10 @@ declare module "rime" {
     readonly quality: number;
     /** The kind rime acts on. A filter may relabel it. */
     readonly type: string;
+    /** The concrete native candidate class; view only. */
+    readonly kind: CandidateKind;
+    /** Read-only Phrase metadata; null when this candidate is not a Phrase. */
+    readonly phrase: CandidatePhrase | null;
     /** The kind the candidate was produced with, before any relabel. */
     readonly source: string;
     /** The candidate under any shadow; a plain candidate is its own genuine. */
@@ -490,6 +556,13 @@ declare module "rime" {
   /** A read-only static dictionary. rime: the `Memory` + `Prism` pair. */
   export interface Dictionary {
     lookup(code: string, options?: LookupOptions): DictionaryEntry[];
+    /**
+     * Decodes the candidate's genuine native Phrase code through this
+     * dictionary; null when it is not a Phrase or the code cannot be decoded.
+     */
+    decode(candidate: Candidate): string[] | null;
+    /** Builds a native phrase candidate bound to this dictionary's language. */
+    candidate(spec: DictionaryCandidateSpec): NativeCandidate;
   }
 
   /** The schema's user dictionary. rime: `UserDictionary`. */
@@ -498,7 +571,7 @@ declare module "rime" {
     learn(entry: UserDictionaryUpdate, commits?: number): boolean;
     forget(entry: UserDictionaryUpdate): boolean;
     /** Builds an opaque candidate output for Rime's native memory to learn. */
-    candidate(spec: UserDictionaryCandidateSpec): UserDictionaryCandidate;
+    candidate(spec: UserDictionaryCandidateSpec): NativeCandidate;
     reload(): boolean;
   }
 

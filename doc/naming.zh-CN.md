@@ -41,9 +41,13 @@
 | 来源类型 | shadow / genuine type | `candidate.source` |
 | 原始候选项 | `Candidate::GetGenuineCandidate()` | `candidate.genuine` |
 | 原生查询区间 | rime 中没有对应成员 | `candidate.queryRange` |
+| 原生候选项类别 | `Sentence`、`Phrase`、`SimpleCandidate`、`ShadowCandidate`、`UniquifiedCandidate` | `candidate.kind` |
+| 短语元数据 | `Phrase::language()`、`Phrase::weight()`、`DictEntry::commit_count` | `candidate.phrase` |
+| 短语音节编码 | `Dictionary::Decode(Phrase::code())` | `dictionary().decode(candidate)` |
 | 静态词典、反查 | `Memory`、`ReverseDb` | `rime.dictionary()`、`rime.reverse()` |
 | 用户词典 | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
 | 可学习候选项 | 带 `Language` 的 `Phrase` | `userDictionary().candidate(spec)` |
+| 词典短语候选项 | 带 `Language` 的 `Phrase` | `dictionary().candidate(spec)` |
 | 组件存储 | rime 中没有对应概念 | `rime.store()` |
 | 组件数据目录 | rime 中没有对应概念 | `rime.componentData()` |
 | 安装标识 | `installation.yaml` 的 `installation_id` | `rime.getInstallationId()` |
@@ -65,7 +69,8 @@
 - `context.segment` 是当前调用的分段，不一定是最后一个分段。
 - `candidate.with()` 取代直接写字段，同时保留候选项身份。
 - `engine.shared`、`engine.processor()`、`engine.translator()` 是宿主设施，没有对应的 C++ 成员。
-- `userDictionary().candidate(spec)` 为 Rime 内存构造原生短语，但不暴露 `Phrase`、`Language` 或 `DictEntry`。
+- `userDictionary().candidate(spec)` 和 `dictionary().candidate(spec)` 构造原生短语，但不暴露 `Phrase`、`Language` 或 `DictEntry`。
+- `candidate.kind`、`candidate.phrase` 和 `dictionary().decode(candidate)` 是只读元数据视图或副本，不是 librime 对象或句柄。
 - `context.on()` 返回 `Subscription`，而 rime 返回 signals2 connection。
 
 ## 类型声明和覆盖检查

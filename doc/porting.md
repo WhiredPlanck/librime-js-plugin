@@ -36,7 +36,7 @@ one representative sample per capability instead.
 | Original pattern | Current API |
 | --- | --- |
 | `constructor(env)` / `finalizer()` | `create({...})` / `dispose()` |
-| `new Candidate(...)` or a mutable candidate | a plain candidate spec, `candidate.with({...})`, or `userDictionary().candidate(spec)` when Rime should learn it |
+| `new Candidate(...)` or a mutable candidate | a plain candidate spec, `candidate.with({...})`, `dictionary().candidate(spec)` for a native phrase, or `userDictionary().candidate(spec)` when Rime should learn it |
 | generator `return iter` to pass upstream through | `yield* iter` |
 | Lua leading `*`, role suffixes (`*T`, `*F`, `*P`) | remove; the component type is in the prescription |
 | Lua dotted `require` names | relative imports inside ES modules |
@@ -64,18 +64,34 @@ with `module@alias`.
 | Persist small records | `store`, or `std` for author-managed files |
 | Static dictionary, reverse lookup, user dictionary | `dictionary()`, `reverse()`, `reverseFile()`, `userDictionary()` |
 | Build a candidate that Rime learns | `userDictionary().candidate(spec)` |
+| Build a native phrase with dictionary spellings | `dictionary().candidate({ spellings, ... })` |
 | Parse key bindings | `parseKey()`, `parseSequence()` |
 | Subscribe to events, switch schema or inject keys | `context.on()`, `engine.applySchema()`, `engine.processKey()` |
 | Wrap a built-in component | `engine.processor(name, { namespace })`, `engine.translator(name, { namespace })` |
 | Read syllable boundaries | `candidate.syllables`, `composition.syllables` |
 | Read the query span of a native candidate | `candidate.queryRange` |
-| Read or build a raw dictionary entry | not available; lookups return copies, and self-produced candidates use `userDictionary().candidate(spec)` |
+| Read the concrete candidate class or phrase metadata | `candidate.kind`, `candidate.phrase` |
+| Decode a native phrase's dictionary spellings | `dictionary().decode(candidate)` |
+| Read or build a raw dictionary entry | `dictionary().lookup()` returns entry copies with `spellings` and `commitCount`; build phrases with `dictionary().candidate({ spellings, customCode, ... })` |
 
 ## Common porting patterns
 
 - **Rewrite only presentation.** Use `candidate.with({ text, comment, preedit,
   start, end })`. A filter that changes text or extends a candidate's range can
   keep the dictionary candidate intact; learning still uses `genuine`.
+- **Inspect native candidate metadata.** Use `candidate.kind` for the concrete
+  class and `candidate.phrase` for a genuine native phrase's language, entry
+  weight and commit count; both are read-only, and a filter shadow reports
+  `phrase: null` while `genuine.phrase` keeps the data. Use
+  `dictionary().decode(candidate)` to obtain the genuine phrase's spelling
+  tokens as a fresh array instead of reading a raw `DictEntry` or `Code`.
+- **Build a native phrase.** `dictionary().candidate({ text, spellings,
+  customCode, ... })` constructs a `Phrase` bound to the dictionary language
+  (resolved like Rime's `Memory`); `spellings` are encoded into the dictionary
+  code, while `customCode` is stored verbatim. `weight` is the entry weight,
+  separate from candidate `quality`; `commitCount` maps to
+  `DictEntry::commit_count`. Use `userDictionary().candidate(spec)` when the
+  schema's user dictionary should learn the produced word.
 - **Reorder or suppress.** Read the upstream iterable lazily, keep only as much
   lookahead as needed, and yield in the desired order. Yielding nothing drops
   a candidate. Per-component state belongs in the `create()` closure.
@@ -210,12 +226,14 @@ composition.syllables    -> Array<{ start, end }>
 
 Ranges are ordered half-open spans. `composition.syllables` is the union of
 selected candidates' spans and segment bounds. Scripts never receive `Spans`,
-`Phrase` or a single candidate's dictionary entry.
+`Phrase` or a single candidate's dictionary entry; use `candidate.kind`,
+`candidate.phrase` and `dictionary().decode(candidate)` for read-only metadata.
 
 ## Not available by design
 
-- A dictionary-entry object or a way to build a native-learned candidate from
-  arbitrary fields.
+- A raw `DictEntry`, `Phrase`, `Language` or syllable `Code` handle; lookups
+  return copies and phrase code is readable only through
+  `dictionary().decode(candidate)`.
 - Raw `Memory`, `UserDb` or `LevelDb` access.
 - Editing dictionary entries or cancelling learning for one candidate; hide a
   candidate from the menu instead.

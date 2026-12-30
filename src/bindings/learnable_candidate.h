@@ -8,24 +8,27 @@
 #include <string>
 
 #include "bindings/candidate_spec.h"
+#include "compat/rime.h"
 #include "lib/js/value.h"
 
 namespace rime {
 
-class Dictionary;
-
 namespace js {
 
-// Registers the opaque value returned by UserDictionary.candidate().
+// Registers the opaque value returned by Dictionary.candidate() and
+// UserDictionary.candidate().
 void RegisterLearnableCandidate(JSContext* ctx, JSClassID* class_id);
 
 // Builds an opaque candidate output that becomes a native Phrase bound to
-// `language` when a translator or filter yields it.
+// `language` when a translator or filter yields it. UserDictionary.candidate()
+// requires a non-empty customCode; Dictionary.candidate() accepts spellings or
+// customCode.
 Value MakeLearnableCandidate(JSContext* ctx,
                              JSClassID class_id,
                              const std::string& language,
                              JSValueConst spec,
-                             const an<Dictionary>& dictionary);
+                             const compat::DictionaryCodec& codec,
+                             bool require_custom_code = true);
 
 bool IsLearnableCandidate(JSValueConst value, JSClassID class_id);
 

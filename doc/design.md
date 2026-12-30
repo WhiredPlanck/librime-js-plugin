@@ -100,10 +100,14 @@ candidate type. Rebuilding a candidate from copied fields loses that identity
 and silently stops learning.
 
 A component that produces words itself does not hand-build a `Phrase`: it calls
-`userDictionary().candidate(spec)`, and the host constructs a native phrase
-bound to that dictionary's language. The output is opaque, so scripts depend on
-the semantic operation rather than `Memory`, `Language` or `UserEntry`, while
-Rime's native memory can still learn, delete and transact on the candidate.
+`userDictionary().candidate(spec)` or `dictionary().candidate(spec)`, and the
+host constructs a native phrase bound to that dictionary's language. The
+output is opaque, so scripts depend on the semantic operation rather than
+`Memory`, `Language` or `UserEntry`, while Rime's native memory can still
+learn, delete and transact on the candidate. The dictionary form shares the
+same builder and field validation; its phrase language follows the same
+resolution Rime's `Memory` uses (`user_dict` when user dictionary learning is
+enabled, otherwise the dictionary's language component).
 
 API v2 therefore returns a **view** over Rime's candidate. `with({...})` creates
 a new view with the same identity and overrides `text`, `comment`, `type`,
@@ -118,6 +122,20 @@ type. `genuine` returns the candidate under any filter shadow. A plain object
 or JSON round trip has no provenance and becomes a new, non-learned candidate.
 Views are valid only for their call (or their candidate stream), so stale use
 throws instead of reading freed state.
+
+Read-only metadata stays semantic rather than exposing raw librime objects.
+`candidate.kind` reports the concrete native candidate class separately from the
+behaviour label `type`; `candidate.phrase` exposes a frozen `{ language, weight,
+commitCount }` summary only when the genuine candidate is a native `Phrase`
+(including `Sentence`); a filter shadow reports `null`. Static and user
+dictionary lookup entries add `spellings` and `commitCount`, and
+`dictionary().decode(candidate)` returns the genuine phrase's syllables as a
+fresh array. These are copies, not handles into `DictEntry`, `Code`, `Language`
+or `Phrase`. Scoring internals such as `remainingCodeLength` stay out of the
+contract until a concrete port needs them; the raw phrase code is reachable
+only through `decode()`. `DictEntry::weight` is exposed as `phrase.weight` and
+dictionary lookup `weight`, separate from candidate `quality`, because Lua
+components use it for phrase quality and ordering.
 
 A candidate from a native translator query also carries `queryRange`, the
 half-open span in the query input that produced it. It is provenance rather
@@ -201,7 +219,7 @@ remove names directly; deprecated names remain for one minor first.
 | Writable `candidate.genuine` | use `with()`; do not mutate another filter's output |
 | Raw `Memory`, `UserDb`, `LevelDb` | use the dictionary, reverse and user-dictionary facades; use `componentData()` for component-private files |
 | Generic component factory | only typed processor and translator proxies |
-| `Spans` or `Phrase` objects | expose plain syllable ranges instead |
+| `Spans` or `Phrase` objects | expose plain syllable ranges, `kind` and read-only phrase metadata instead |
 | `eval` / `load` | calculators should parse input |
 | `collectgarbage` | JavaScript manages its own heap |
 | Rewriting committed text | use segment status and supported reopening actions |

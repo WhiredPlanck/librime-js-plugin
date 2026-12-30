@@ -56,11 +56,13 @@
 
 Rime 只有在能把已选候选项还原为原始候选类型时才会学习。复制字段再重建候选项会丢失身份，学习随之静默失效。
 
-组件自己生成词条时，不手工构造 `Phrase`，而是调用 `userDictionary().candidate(spec)`，由宿主构造绑定到该词典语言的原生短语。输出保持不透明，脚本依赖语义操作，而不是 `Memory`、`Language` 或 `UserEntry`，同时 Rime 原生内存仍能对候选项执行学习、删除和事务处理。
+组件自己生成词条时，不手工构造 `Phrase`，而是调用 `userDictionary().candidate(spec)` 或 `dictionary().candidate(spec)`，由宿主构造绑定到该词典语言的原生短语。输出保持不透明，脚本依赖语义操作，而不是 `Memory`、`Language` 或 `UserEntry`，同时 Rime 原生内存仍能对候选项执行学习、删除和事务处理。词典形式共用同一构造器和字段校验；短语语言遵循与 Rime `Memory` 相同的解析规则（启用用户词典学习时使用 `user_dict`，否则使用词典的语言部分）。
 
 因此 API v2 返回 Rime 候选项的**视图**。`with({...})` 产生保留同一身份的新视图，可覆盖 `text`、`comment`、`type`、`preedit`、`quality`、`start` 或 `end`。修改范围只改变外层 shadow 在排序、关闭分段和上屏时的位置；底下的原始候选项保留原范围，仍是 Rime 学习和删除的对象。这样组件可以用较短输入查询，同时让候选项覆盖包含辅助码的整个分段。
 
 `type` 是可改写的类型标签，`source` 保存改写前的类型，`genuine` 返回过滤器包装下的原始候选项。普通对象或 JSON 往返没有来源信息，会变成不参与学习的新候选项。视图只在当前调用（或候选序列）的有效期内可用，过期访问会抛错，不会读取已释放状态。
+
+只读元数据仍保持语义化，不暴露 librime 的原始对象。`candidate.kind` 单独报告原生候选项的具体类别；仅当 genuine 候选项是原生 `Phrase`（包括 `Sentence`）时，`candidate.phrase` 返回冻结的 `{ language, weight, commitCount }` 摘要，过滤器 shadow 的该字段为 `null`。静态用户词典查询结果增加 `spellings` 和 `commitCount`，`dictionary().decode(candidate)` 以新数组返回 genuine 短语的音节。它们都是副本，不是指向 `DictEntry`、`Code`、`Language` 或 `Phrase` 的句柄。`remainingCodeLength` 等评分内部字段在有明确移植需求前不进入契约；原始短语编码只通过 `decode()` 读取。`DictEntry::weight` 作为 `phrase.weight` 和词典查询的 `weight` 暴露，与候选项 `quality` 独立，因为 Lua 组件会用它在短语候选项之间排序。
 
 原生翻译器查询产生的候选项还携带 `queryRange`，表示产生它的查询输入中的半开区间。它属于来源信息而不是呈现字段：`with()` 和 `genuine` 会保留它，`start`、`end` 仍使用 `context.input` 以便 Rime 安排位置，`toJSON()` 仍只输出普通数据。
 
@@ -107,7 +109,7 @@ Rime 只有在能把已选候选项还原为原始候选类型时才会学习。
 | 可写的 `candidate.genuine` | 使用 `with()`；不改写其他过滤器的输出 |
 | 原始 `Memory`、`UserDb`、`LevelDb` | 使用词典、反查和用户词典接口；组件私有文件使用 `componentData()` |
 | 通用组件工厂 | 只提供有类型的处理器和翻译器代理 |
-| `Spans`、`Phrase` 对象 | 改为普通音节区间 |
+| `Spans`、`Phrase` 对象 | 改为普通音节区间、`kind` 和只读短语元数据 |
 | `eval` / `load` | 计算器应解析输入 |
 | `collectgarbage` | 堆由 JavaScript 引擎管理 |
 | 改写已经上屏的文本 | 使用分段状态和受支持的重新打开操作 |

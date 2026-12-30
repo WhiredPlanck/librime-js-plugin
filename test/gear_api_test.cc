@@ -296,6 +296,483 @@ TEST_F(GearTest, DictionaryNamespaceReadsItsPrismAndPacks) {
     EXPECT_EQ(translation->Peek()->text(), "你:你:好:true");
 }
 
+TEST_F(GearTest, DictionaryLookupExposesReadOnlyEntryMetadata) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"hao", "ni"};
+    WritePrism(deployer.staging_dir, "metadata_dict", syllabary);
+    WriteTable(deployer.staging_dir, "metadata_dict", syllabary, "ni", "你");
+
+    WriteModule("dictionary_entry_metadata", R"(
+        import { dictionary } from "rime";
+        export function create() {
+            const dict = dictionary("metadata_dict");
+            const first = dict.lookup("ni")[0];
+            const fields = [
+                first.text,
+                first.spellings.join("+"),
+                String(first.commitCount),
+                Number.isFinite(first.weight),
+                !("remainingCodeLength" in first),
+                !("qualityLength" in first),
+            ].join("|");
+            first.spellings.push("changed");
+            const second = dict.lookup("ni")[0];
+            return {
+                *translate() {
+                    yield { text: `${fields}|${second.spellings.join("+")}` };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("dictionary_entry_metadata"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "你|ni|0|true|true|true|ni");
+}
+
+TEST_F(GearTest, UserDictionaryLookupExposesEntryMetadata) {
+    WriteModule("user_dictionary_metadata", R"(
+        import { userDictionary } from "rime";
+        export function create() {
+            const user = userDictionary("user_dictionary_metadata");
+            const learned = user.learn(
+                { text: "你好", customCode: "ni hao" });
+            const entry = user.lookup("ni hao")[0];
+            return {
+                *translate() {
+                    yield {
+                        text: [
+                            learned,
+                            entry.text,
+                            entry.spellings.join("+"),
+                            String(entry.commitCount),
+                            entry.customCode.trim(),
+                            !("remainingCodeLength" in entry),
+                        ].join("|"),
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("user_dictionary_metadata"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true|你好|ni+hao|1|ni hao|true");
+}
+
+TEST_F(GearTest, DictionaryCandidateBuildsNativePhrase) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"hao", "ni"};
+    WritePrism(deployer.staging_dir, "metadata_candidate_dict", syllabary);
+    WriteTable(deployer.staging_dir, "metadata_candidate_dict", syllabary, "ni",
+               "你");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("candidate_disabled/dictionary",
+                                  "metadata_candidate_dict"));
+    ASSERT_TRUE(config->SetString("candidate_disabled/prism",
+                                  "metadata_candidate_dict"));
+    ASSERT_TRUE(config->SetBool("candidate_disabled/enable_user_dict", false));
+    ASSERT_TRUE(config->SetString("candidate_user/dictionary",
+                                  "metadata_candidate_dict"));
+    ASSERT_TRUE(
+        config->SetString("candidate_user/prism", "metadata_candidate_dict"));
+    ASSERT_TRUE(config->SetBool("candidate_user/enable_user_dict", true));
+    ASSERT_TRUE(
+        config->SetString("candidate_user/user_dict", "custom_meta_language"));
+
+    WriteModule("dictionary_candidate_probe", R"(
+        import { dictionary } from "rime";
+        export function create({ engine }) {
+            const disabled = dictionary(
+                engine, { namespace: "candidate_disabled" });
+            const user = dictionary(engine, { namespace: "candidate_user" });
+            return {
+                *translate() {
+                    yield disabled.candidate({
+                        text: "甲",
+                        spellings: ["ni", "hao"],
+                        comment: "c",
+                        preedit: "p",
+                        weight: -3.5,
+                        commitCount: 2,
+                        type: "probe",
+                        quality: 0.25,
+                    });
+                    yield user.candidate({
+                        text: "乙",
+                        customCode: "ni hao ",
+                        type: "probe2",
+                        weight: 4,
+                        commitCount: 5,
+                    });
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->set_input("x");
+    Segment segment(0, 1);
+    JsTranslator translator(TicketFor("dictionary_candidate_probe"), host_);
+    an<Translation> translation = translator.Query("x", segment);
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+
+    const an<Candidate> first = translation->Peek();
+    EXPECT_EQ(first->text(), "甲");
+    EXPECT_EQ(first->comment(), "c");
+    EXPECT_EQ(first->preedit(), "p");
+    EXPECT_EQ(first->type(), "probe");
+    EXPECT_DOUBLE_EQ(first->quality(), 0.25);
+    const an<Phrase> first_phrase =
+        As<Phrase>(Candidate::GetGenuineCandidate(first));
+    ASSERT_TRUE(first_phrase);
+    ASSERT_TRUE(first_phrase->language());
+    EXPECT_EQ(first_phrase->language()->name(), "metadata_candidate_dict");
+    EXPECT_EQ(first_phrase->entry().custom_code, "");
+    ASSERT_EQ(first_phrase->entry().code.size(), 2u);
+    EXPECT_EQ(first_phrase->entry().code[0], 1);
+    EXPECT_EQ(first_phrase->entry().code[1], 0);
+    EXPECT_DOUBLE_EQ(first_phrase->entry().weight, -3.5);
+    EXPECT_EQ(first_phrase->entry().commit_count, 2);
+
+    ASSERT_TRUE(translation->Next());
+    ASSERT_TRUE(translation->Peek());
+    const an<Candidate> second = translation->Peek();
+    EXPECT_EQ(second->text(), "乙");
+    EXPECT_EQ(second->type(), "probe2");
+    const an<Phrase> second_phrase =
+        As<Phrase>(Candidate::GetGenuineCandidate(second));
+    ASSERT_TRUE(second_phrase);
+    ASSERT_TRUE(second_phrase->language());
+    EXPECT_EQ(second_phrase->language()->name(), "custom_meta_language");
+    EXPECT_EQ(second_phrase->entry().custom_code, "ni hao ");
+    ASSERT_EQ(second_phrase->entry().code.size(), 2u);
+    EXPECT_EQ(second_phrase->entry().code[0], 1);
+    EXPECT_EQ(second_phrase->entry().code[1], 0);
+    EXPECT_DOUBLE_EQ(second_phrase->entry().weight, 4.0);
+    EXPECT_EQ(second_phrase->entry().commit_count, 5);
+}
+
+TEST_F(GearTest, DictionaryCandidateValidatesItsSpec) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"ni"};
+    WritePrism(deployer.staging_dir, "validation_dict", syllabary);
+    WriteTable(deployer.staging_dir, "validation_dict", syllabary, "ni", "你");
+
+    WriteModule("dictionary_candidate_validation", R"(
+        import { dictionary } from "rime";
+
+        function check(condition, message) {
+            if (!condition) throw new Error(message);
+        }
+
+        function errorOf(call) {
+            try {
+                call();
+                return "";
+            } catch (error) {
+                return error.message;
+            }
+        }
+
+        export function create() {
+            const dict = dictionary("validation_dict");
+            check(errorOf(() => dict.candidate()) ===
+                      "candidate requires a spec object",
+                  "missing spec");
+            check(errorOf(() => dict.candidate("x")) ===
+                      "candidate() requires a spec object",
+                  "non-object spec");
+            check(errorOf(() => dict.candidate({})) ===
+                      "candidate() requires a text string",
+                  "missing text");
+            check(errorOf(() => dict.candidate({ text: 1, spellings: ["ni"] })) ===
+                      "candidate() requires a text string",
+                  "non-string text");
+            check(errorOf(() => dict.candidate({ text: "x" })) ===
+                      "candidate() requires spellings or a customCode string",
+                  "missing code");
+            check(errorOf(() => dict.candidate({ text: "x", customCode: 1 })) ===
+                      "customCode must be a string",
+                  "non-string customCode");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: "ni" })) ===
+                      "spellings must be an array of strings",
+                  "non-array spellings");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: [] })) ===
+                      "spellings must not be empty",
+                  "empty spellings");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: [1] })) ===
+                      "spellings must be non-empty strings without whitespace",
+                  "non-string spelling");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: [""] })) ===
+                      "spellings must be non-empty strings without whitespace",
+                  "empty spelling");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni hao"] })) ===
+                      "spellings must be non-empty strings without whitespace",
+                  "whitespace spelling");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["unknown"] })) ===
+                      "spellings must name syllables in the dictionary",
+                  "unknown spelling");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], comment: 1 })) ===
+                      "comment must be a string",
+                  "non-string comment");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], type: 1 })) ===
+                      "type must be a string",
+                  "non-string type");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], quality: "1" })) ===
+                      "quality must be a number",
+                  "non-number quality");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], weight: "1" })) ===
+                      "weight must be a number",
+                  "non-number weight");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], commitCount: "1" })) ===
+                      "commitCount must be a number",
+                  "non-number commitCount");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], commitCount: -1 })) ===
+                      "commitCount must be a non-negative integer",
+                  "negative commitCount");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], commitCount: 1.5 })) ===
+                      "commitCount must be a non-negative integer",
+                  "fractional commitCount");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], start: -1 })) ===
+                      "start must be an integer within the input",
+                  "negative start");
+            check(errorOf(() => dict.candidate(
+                      { text: "x", spellings: ["ni"], start: 2, end: 1 })) ===
+                      "candidate end must not come before its start",
+                  "backwards range");
+
+            const valid = dict.candidate({
+                text: "x", spellings: ["ni"], customCode: "ni",
+                comment: "c", preedit: "p", type: "t",
+                quality: 0.5, weight: 2.5, commitCount: 3,
+                start: 0, end: 1,
+            });
+            check(Object.isFrozen(valid), "output is frozen");
+            check(Object.keys(valid).length === 0, "no enumerable fields");
+            check(JSON.stringify(valid) === "{}", "no data fields");
+            const codeOnly = dict.candidate({ text: "x", customCode: "ni" });
+            check(Object.isFrozen(codeOnly), "customCode output is frozen");
+            return {
+                *translate() {
+                    yield { text: "validated" };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("dictionary_candidate_validation"),
+                            host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "validated");
+}
+
+TEST_F(GearTest, CandidateKindPhraseAndDecodeMetadata) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"hao", "ni"};
+    WritePrism(deployer.staging_dir, "view_meta_dict", syllabary);
+    WriteTable(deployer.staging_dir, "view_meta_dict", syllabary, "ni", "你");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("view_meta/dictionary", "view_meta_dict"));
+    ASSERT_TRUE(config->SetString("view_meta/prism", "view_meta_dict"));
+    ASSERT_TRUE(config->SetBool("view_meta/enable_user_dict", false));
+
+    WriteModule("view_meta_candidate", R"(
+        import { dictionary } from "rime";
+        export function create({ engine }) {
+            const dict = dictionary(engine, { namespace: "view_meta" });
+            return {
+                *translate() {
+                    yield dict.candidate({
+                        text: "词",
+                        spellings: ["ni", "hao"],
+                        comment: "c",
+                        preedit: "p",
+                        weight: -2.25,
+                        commitCount: 3,
+                        type: "probe",
+                        quality: 0.5,
+                    });
+                    yield { text: "plain" };
+                },
+            };
+        })");
+    WriteModule("view_meta_filter", R"(
+        import { dictionary } from "rime";
+        function check(condition, message) {
+            if (!condition) throw new Error(message);
+        }
+        export function create() {
+            const dict = dictionary("view_meta_dict");
+            return {
+                *filter(translation) {
+                    const results = [];
+                    for (const candidate of translation) {
+                        if (candidate.text === "词") {
+                            check(candidate.kind === "phrase", "phrase kind");
+                            const info = candidate.phrase;
+                            check(info && info.language === "view_meta_dict",
+                                  "phrase language");
+                            check(info.weight === -2.25, "phrase weight");
+                            check(info.commitCount === 3, "phrase commitCount");
+                            check(Object.isFrozen(info), "metadata frozen");
+                            check(candidate.genuine.kind === "phrase",
+                                  "genuine kind");
+                            const decoded = dict.decode(candidate);
+                            check(decoded && decoded.join("+") === "ni+hao",
+                                  "decode");
+                            decoded.push("changed");
+                            check(dict.decode(candidate).join("+") === "ni+hao",
+                                  "decode copy");
+                            const rewritten = candidate.with({
+                                comment: "x", start: 0, end: 1,
+                            });
+                            check(rewritten.kind === "shadow", "shadow kind");
+                            check(rewritten.phrase === null,
+                                  "shadow phrase null");
+                            check(rewritten.genuine.kind === "phrase",
+                                  "shadow genuine kind");
+                            check(rewritten.genuine.phrase.language ===
+                                      "view_meta_dict",
+                                  "shadow genuine phrase");
+                            const json = rewritten.toJSON();
+                            check(json.kind === undefined &&
+                                      json.phrase === undefined,
+                                  "toJSON excludes metadata");
+                            check(dict.decode(rewritten).join("+") === "ni+hao",
+                                  "decode unwraps genuine");
+                            results.push("phrase");
+                        } else {
+                            check(candidate.kind === "simple", "simple kind");
+                            check(candidate.phrase === null,
+                                  "simple phrase null");
+                            check(dict.decode(candidate) === null,
+                                  "decode non-phrase null");
+                            results.push("simple");
+                        }
+                    }
+                    let refused = false;
+                    try { dict.decode({ text: "x" }); }
+                    catch (error) { refused = error instanceof TypeError; }
+                    check(refused, "decode rejects non-view");
+                    let missing = false;
+                    try { dict.decode(); }
+                    catch (error) { missing = error instanceof TypeError; }
+                    check(missing, "decode requires argument");
+                    yield { text: results.join("|") };
+                },
+            };
+        })");
+
+    Context* context = engine_->context();
+    context->set_input("x");
+    Segment segment(0, 1);
+    JsTranslator translator(TicketFor("view_meta_candidate"), host_);
+    an<Translation> source = translator.Query("x", segment);
+    ASSERT_TRUE(source) << "module failed to load or threw";
+    JsFilter filter(TicketFor("view_meta_filter"), host_);
+    CandidateList candidates;
+    an<Translation> filtered = filter.Apply(std::move(source), &candidates);
+    ASSERT_TRUE(filtered) << "filter failed";
+    ASSERT_TRUE(filtered->Peek());
+    EXPECT_EQ(filtered->Peek()->text(), "phrase|simple");
+}
+
+TEST_F(GearTest, DictionaryCandidateLearnsThroughNativeMemory) {
+    const Deployer& deployer = Service::instance().deployer();
+    const Syllabary syllabary{"hao", "ni"};
+    WritePrism(deployer.staging_dir, "script_meta_dict", syllabary);
+    WriteTable(deployer.staging_dir, "script_meta_dict", syllabary, "ni", "你");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("english/dictionary", "script_meta_dict"));
+    ASSERT_TRUE(config->SetString("english/prism", "script_meta_dict"));
+    ASSERT_TRUE(config->SetString("english/user_dict", "script_meta_user"));
+    ASSERT_TRUE(config->SetBool("english/enable_user_dict", true));
+
+    WriteModule("dictionary_learnable_translator", R"(
+        import { dictionary, userDictionary } from "rime";
+        export function create({ engine }) {
+            const script = engine.translator("script_translator",
+                                             { namespace: "english" });
+            const dict = dictionary(engine, { namespace: "english" });
+            const user = userDictionary(engine, { namespace: "english" });
+            return {
+                script,
+                *translate(input, segment) {
+                    if (input === "flush") {
+                        script.query("flush", segment, 1);
+                        const found = user.lookup("ni hao");
+                        yield {
+                            text: `${found.length}:` +
+                                  `${found[0] ? found[0].text : ""}`,
+                        };
+                        return;
+                    }
+                    yield dict.candidate({
+                        text: "MetaWord",
+                        spellings: ["ni", "hao"],
+                        preedit: "MetaWord",
+                        type: "english",
+                    });
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("dictionary_learnable_translator"),
+                            host_);
+    Context* context = engine_->context();
+    context->set_input("MetaWord");
+    Segment segment(0, 8);
+    segment.tags.insert("abc");
+    an<Translation> translation = translator.Query("MetaWord", segment);
+    ASSERT_TRUE(translation) << "module failed to load or threw";
+    ASSERT_TRUE(translation->Peek());
+    const an<Candidate> candidate = translation->Peek();
+    const an<Phrase> phrase =
+        As<Phrase>(Candidate::GetGenuineCandidate(candidate));
+    ASSERT_TRUE(phrase);
+    ASSERT_TRUE(phrase->language());
+    EXPECT_EQ(phrase->language()->name(), "script_meta_user");
+    segment.status = Segment::kConfirmed;
+    segment.menu = New<Menu>();
+    segment.menu->AddTranslation(translation);
+    segment.menu->Prepare(1);
+
+    std::string committed;
+    engine_->sink().connect(
+        [&committed](const string& text) { committed = text; });
+    ASSERT_TRUE(context->composition().AddSegment(segment));
+    ASSERT_TRUE(context->Commit());
+    EXPECT_EQ(committed, "MetaWord");
+
+    Segment flush_segment(0, 5);
+    flush_segment.tags.insert("abc");
+    an<Translation> flush = translator.Query("flush", flush_segment);
+    ASSERT_TRUE(flush);
+    ASSERT_TRUE(flush->Peek());
+    EXPECT_EQ(flush->Peek()->text(), "1:MetaWord");
+}
+
 TEST_F(GearTest, UserDictionaryNamespaceReadsItsName) {
     Config* config = engine_->schema()->config();
     ASSERT_TRUE(config->SetItem("wanxiang_english/enable_user_dict",

@@ -160,6 +160,28 @@ function checkSpan(span) {
 }
 
 const CANDIDATE_OVERRIDES = new Set(["text", "comment", "preedit", "quality", "type", "start", "end"]);
+const CANDIDATE_KINDS = new Set(["sentence", "phrase", "simple", "shadow", "uniquified", "other"]);
+
+function parsePhraseInfo(info) {
+    if (info === undefined || info === null) return null;
+    if (typeof info !== "object" || Array.isArray(info)) {
+        throw new TypeError("candidate phrase metadata needs an object");
+    }
+    if (info.language !== null && info.language !== undefined && typeof info.language !== "string") {
+        throw new TypeError("candidate phrase language must be a string or null");
+    }
+    const weight = info.weight === undefined ? 0 : info.weight;
+    if (typeof weight !== "number") throw new TypeError("candidate phrase weight must be a number");
+    const commitCount = info.commitCount === undefined ? 0 : info.commitCount;
+    if (!Number.isInteger(commitCount) || commitCount < 0) {
+        throw new TypeError("candidate phrase commitCount must be a non-negative integer");
+    }
+    return Object.freeze({
+        language: info.language ?? null,
+        weight,
+        commitCount,
+    });
+}
 
 function isIndexBoundary(text, index) {
     for (let at = 0; at < text.length; at += text.codePointAt(at) > 0xffff ? 2 : 1) {
@@ -216,7 +238,7 @@ function validateCandidateOverrides(overrides) {
 
 function rewrittenSyllables(base, start, end) {
     if (start === base.start && end === base.end) return base.syllables;
-    if (base.phrase) return clipSyllables(base.syllables, start, end);
+    if (base.hasPhraseSpans) return clipSyllables(base.syllables, start, end);
     return freezeSpans([{ start, end }]);
 }
 
@@ -254,6 +276,14 @@ class Candidate {
 
     get type() {
         return this.#fields.type;
+    }
+
+    get kind() {
+        return this.#fields.kind;
+    }
+
+    get phrase() {
+        return this.#fields.phraseInfo;
     }
 
     get source() {
@@ -302,7 +332,9 @@ class Candidate {
             syllables: rewrittenSyllables(base, start, end),
             genuine: base.genuine ?? this,
             input: base.input,
-            phrase: base.phrase,
+            hasPhraseSpans: base.hasPhraseSpans,
+            kind: "shadow",
+            phraseInfo: null,
             queryRange: base.queryRange,
         });
     }
@@ -1565,6 +1597,8 @@ function makeCandidate(spec, defaults = {}) {
         const spans = spec.syllables.map(checkSpan);
         syllables = spans.length === 0 ? null : freezeSpans(spans);
     }
+    const kind = spec.kind === undefined ? "simple" : String(spec.kind);
+    if (!CANDIDATE_KINDS.has(kind)) throw new TypeError(`unknown candidate kind: ${kind}`);
     return new Candidate(INTERNAL, {
         text: spec.text,
         comment: spec.comment === undefined ? "" : String(spec.comment),
@@ -1576,7 +1610,9 @@ function makeCandidate(spec, defaults = {}) {
         end,
         syllables,
         input: defaults.input ?? "",
-        phrase: spec.syllables !== undefined,
+        hasPhraseSpans: spec.syllables !== undefined,
+        kind,
+        phraseInfo: parsePhraseInfo(spec.phrase),
         queryRange: parseQueryRange(spec.queryRange),
     });
 }

@@ -517,6 +517,8 @@ the learning fields:
 | `customCode` | string | required and non-empty; Rime stores this code and adds a trailing space if needed |
 | `comment`, `preedit`, `type` | string | optional |
 | `quality` | number | optional |
+| `weight` | number | optional; `DictEntry::weight`, defaults to `0` |
+| `commitCount` | number | optional non-negative integer; entry commit count, defaults to `0` |
 | `start`, `end` | number | optional; JavaScript string indices in `context.input` |
 
 `table_translator` stores `customCode` directly. `script_translator` learns
@@ -530,6 +532,52 @@ Spreading or serialising the output gives `{}` and yielding that copy fails
 candidate conversion. Yield the value itself. Once yielded, downstream filters
 receive a normal candidate view; `candidate.with()` may change its presentation
 while preserving the genuine phrase and its learning data.
+
+### Native phrase candidates
+
+`dictionary(engine, { namespace }).candidate(spec)` and
+`dictionary(name).candidate(spec)` build the same opaque candidate output as
+`userDictionary().candidate(spec)`, but bound to the dictionary's language.
+Yield it from a translator or filter to produce a native `Phrase` without
+learning it by default; a schema memory component may still learn it on commit.
+
+- With the `engine`/`namespace` form, the phrase language follows Rime's
+  `Memory` resolution: `<namespace>/user_dict` when `<namespace>/enable_user_dict`
+  is true (the default), otherwise the language component of
+  `<namespace>/dictionary` (the part before the first dot).
+- With the `name` form, the language is the component of `name` before the
+  first dot.
+- Provide `text` and at least one of `spellings` or `customCode`.
+- `spellings` is an array of canonical dictionary syllables. Every element must
+  be a non-empty string without whitespace and must exist in the dictionary;
+  the host encodes the spellings into `DictEntry::code`.
+- `customCode` is Rime's user code, stored in `DictEntry::custom_code`. When
+  `spellings` is absent, the host also tries to encode `customCode` into
+  `DictEntry::code` (for example space-separated syllables); an unknown code
+  may still produce a phrase with an empty dictionary code for components that
+  only need custom-code learning.
+- `comment`, `preedit`, `type`, `quality`, `weight`, `commitCount`, `start` and
+  `end` are optional with the defaults above. `weight` is `DictEntry::weight`
+  and is independent of candidate `quality`.
+
+```js
+const phrase = dict.candidate({
+    text: "你好",
+    spellings: ["ni", "hao"],
+    preedit: "ni hao",
+    weight: entry.weight,
+    type: "phrase",
+    start: candidate.start,
+    end: candidate.end,
+});
+```
+
+`dictionary().decode(candidate)` decodes the code of a candidate view's
+genuine native `Phrase` (or `Sentence`) through that dictionary and returns a
+fresh `string[]` of syllables, or `null` when the candidate is not a native
+phrase or its code cannot be decoded. The syllable alphabet must match the
+dictionary used to decode. Modifying the returned array does not affect the
+candidate.
 
 ### View lifetime
 
@@ -1096,12 +1144,40 @@ namespace:
 translator dictionary. Use the namespace form when the schema gives the prism
 another name or loads packs.
 
+| Method | Result |
+| --- | --- |
+| `lookup(code, { predictive, limit })` | `{ text, comment, preedit, weight, spellings, commitCount }[]` |
+| `decode(candidate)` | fresh `string[]` of the genuine phrase's syllables, or `null` |
+| `candidate(spec)` | opaque native phrase candidate output |
+
+`lookup()` returns copies. `spellings` decodes the entry's dictionary code into
+canonical syllables and is a fresh array; `commitCount` is the stored commit
+count (`0` for static entries). `weight` is the dictionary entry weight, not
+candidate quality. Score internals such as `remainingCodeLength` are not
+exposed.
+
 ```js
 export function create({ engine }) {
     const dict = dictionary(engine, { namespace: "translator" });
     for (const entry of dict.lookup("ni hao", { predictive: true, limit: 20 })) {
-        // entry: { text, comment, preedit, weight }
+        // entry: { text, comment, preedit, weight, spellings, commitCount }
+        console.log(entry.spellings);
     }
+    return {
+        *translate(input, segment) {
+            const first = dict.lookup(input)[0];
+            if (first) {
+                yield dict.candidate({
+                    text: first.text,
+                    spellings: first.spellings,
+                    comment: first.comment,
+                    quality: first.weight,
+                    start: segment.start,
+                    end: segment.end,
+                });
+            }
+        },
+    };
 }
 ```
 
@@ -1132,7 +1208,7 @@ build it with `candidate()` and yield it; see
 
 | Method | Result |
 | --- | --- |
-| `lookup(code, { predictive, limit })` | `{ text, comment, preedit, customCode, weight }[]` |
+| `lookup(code, { predictive, limit })` | `{ text, comment, preedit, customCode, weight, spellings, commitCount }[]` |
 | `learn(entry, commits = 1)` | boolean; `entry` is `{ text, customCode }` |
 | `forget(entry)` | boolean; removes one commit from `entry` |
 | `candidate(spec)` | opaque candidate output that Rime's native memory learns |
@@ -1140,10 +1216,12 @@ build it with `candidate()` and yield it; see
 
 `customCode` is required and is the code Rime should store, usually with
 syllables separated by spaces. The host does not infer it from the text.
+`lookup()` also returns `spellings` (the whitespace tokens of `customCode`) and
+`commitCount`.
 
 `candidate(spec)` takes `text` and a non-empty `customCode`, plus optional
-`comment`, `preedit`, `type`, `quality`, `start` and `end`; invalid fields
-throw. It performs no write by itself: yield the opaque, frozen result from a
+`comment`, `preedit`, `type`, `quality`, `weight`, `commitCount`, `start` and
+`end`; invalid fields throw. It performs no write by itself: yield the opaque, frozen result from a
 translator or filter so Rime's native memory learns or deletes it on commit or
 candidate deletion.
 

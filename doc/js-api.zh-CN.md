@@ -343,6 +343,10 @@ candidate.with({ type: "hint" }).source === "table"   // 如果原来是 table
 
 `queryRange` 是来源信息，不是呈现字段：`with()` 即使覆盖 `start`、`end` 也保留它，`genuine` 返回具有相同来源信息的视图。查询输入和查询分段起点在查询开始时保存，因此 `query()` 返回或迭代器关闭后该范围仍可使用。`queryRange` 不会进入 `toJSON()`，普通候选对象也不能设置它。可以用它配合查询字符串截取消耗的代理编码或辅助码，在调用 `candidate.with({ quality })` 前自行计算补偿；`quality` 不会自动修正。它不改变 `syllables`，后者始终使用 `context.input` 索引。
 
+`kind` 是 Rime 原生候选项的具体类别：`"sentence"`、`"phrase"`、`"simple"`、`"shadow"`、`"uniquified"` 或 `"other"`。它不同于可改写的类型标签 `type`。`with()` 产生 shadow 视图，因此 `rewritten.kind` 为 `"shadow"`，而 `rewritten.genuine.kind` 仍是底下的原生类别。`kind` 不进入 `toJSON()`。
+
+当候选项的 genuine 原生对象是 `Phrase`（包括继承自 `Phrase` 的 `Sentence`）时，`phrase` 是冻结的 `{ language, weight, commitCount }` 对象，否则为 `null`。`language` 是短语语言名或 `null`；`weight` 是 `DictEntry::weight`，与候选项 `quality` 独立；`commitCount` 是学习提交次数。过滤器 shadow 的 `phrase` 为 `null`，`genuine.phrase` 保留元数据。它不进入 `toJSON()`。短语的音节通过 `dictionary().decode(candidate)` 读取。
+
 JSON 往返或手工构造的普通对象没有来源信息，输出时会生成新候选项，不参与原候选项的学习。
 
 ### 普通候选项
@@ -372,6 +376,8 @@ yield {
 | `syllables` | `{ start, end }[]` 或 `null` | 仅视图；Rime 为此候选项计算的音节边界 |
 | `source` | string | 仅视图；产生时的类型 |
 | `genuine` | candidate view | 仅视图；包装下的原始候选项 |
+| `kind` | `"sentence"`、`"phrase"`、`"simple"`、`"shadow"`、`"uniquified"` 或 `"other"` | 仅视图；原生候选项的具体类别 |
+| `phrase` | `{ language, weight, commitCount }` 或 `null` | 仅视图；genuine 原生 `Phrase` 的只读元数据 |
 | `queryRange` | `{ start, end }` 或 `null` | 仅视图；产生候选项的原生查询输入中的半开区间 |
 
 `syllables` 是副本。每项都是 `context.input` 中的半开区间，与 `start`、`end` 使用同一坐标系。不是 Rime 短语的候选项有一个覆盖自身范围的区间；`null` 表示 Rime 没有对应 syllabifier，边界未知，不是“没有音节”。`with()` 修改范围后，短语候选项的音节区间保留原内部边界并裁剪到新范围；非短语候选项得到一个覆盖新范围的区间。`genuine.syllables` 保持 Rime 原来的计算结果。
@@ -408,11 +414,38 @@ export function create({ engine }) {
 | `customCode` | string | 必填且非空；Rime 保存这个编码，需要时自动补尾随空格 |
 | `comment`、`preedit`、`type` | string | 可选 |
 | `quality` | number | 可选 |
+| `weight` | number | 可选；`DictEntry::weight`，默认 `0` |
+| `commitCount` | number | 可选非负整数；词条提交次数，默认 `0` |
 | `start`、`end` | number | 可选；`context.input` 中的 JavaScript 字符串索引 |
 
 `table_translator` 直接保存 `customCode`。`script_translator` 通过聚合的音节编码学习，而不是逐元素的自定义编码，因此使用该翻译器时 `customCode` 必须是由空格分隔、且存在于方案词典中的音节；插件会把它们转换成词典的音节 ID。包含未知音节时聚合编码为空，不会学习。
 
 展开或序列化该输出会得到 `{}`，再输出这个副本会因无法转换候选项而失败。应直接输出原值。输出后，下游过滤器收到的是普通候选视图；`candidate.with()` 可以修改呈现字段，同时保留原始短语及其学习数据。
+
+### 原生短语候选项
+
+`dictionary(engine, { namespace }).candidate(spec)` 和 `dictionary(name).candidate(spec)` 构造与 `userDictionary().candidate(spec)` 同类的输出，但绑定到词典语言。它可以从翻译器或过滤器输出，生成原生 `Phrase`，默认不触发学习；方案中存在记忆组件时仍可能在上屏时学习。
+
+- `engine`/`namespace` 形式的语言解析遵循 Rime `Memory`：`<namespace>/enable_user_dict` 为真（默认）时使用 `<namespace>/user_dict`，否则使用 `<namespace>/dictionary` 的点号前语言部分。
+- `name` 形式的语言是名称点号前的部分。
+- 必须提供 `text`，以及 `spellings` 或 `customCode` 至少一个。
+- `spellings` 是词典规范音节数组；每项必须是非空、不含空白且存在于词典中的字符串。宿主把它们编码进 `DictEntry::code`。
+- `customCode` 是 Rime 保存的用户编码，写入 `DictEntry::custom_code`。没有 `spellings` 时，宿主也会尽量把 `customCode` 编码进 `DictEntry::code`（例如空格分隔的音节编码）；未知编码仍可生成词典编码为空的短语，供只需要自定义编码学习的组件使用。
+- `comment`、`preedit`、`type`、`quality`、`weight`、`commitCount`、`start`、`end` 可选，默认值同上。`weight` 是 `DictEntry::weight`，与候选项 `quality` 独立。
+
+```js
+const phrase = dict.candidate({
+    text: "你好",
+    spellings: ["ni", "hao"],
+    preedit: "ni hao",
+    weight: entry.weight,
+    type: "phrase",
+    start: candidate.start,
+    end: candidate.end,
+});
+```
+
+`dictionary().decode(candidate)` 用该词典解码候选项视图的 genuine 原生 `Phrase`（含 `Sentence`）编码，返回新的音节 `string[]`；候选项不是原生短语或编码无法解码时返回 `null`。音节字母表必须与用于解码的词典一致。修改返回的数组不会影响候选项。
 
 ### 视图有效期
 
@@ -862,12 +895,36 @@ for (const one of keys) engine.processKey(one.repr);
 
 `namespace` 默认是 `"translator"`，所以 `dictionary(engine)` 打开方案翻译器的词典。方案使用不同 prism 名称或 packs 时应采用这种形式。
 
+| 方法 | 结果 |
+| --- | --- |
+| `lookup(code, { predictive, limit })` | `{ text, comment, preedit, weight, spellings, commitCount }[]` |
+| `decode(candidate)` | genuine 原生短语的音节数组副本，或 `null` |
+| `candidate(spec)` | 不透明原生短语候选项输出 |
+
+`lookup()` 返回副本。`spellings` 把词条编码解码成规范音节并返回新数组；`commitCount` 是保存的提交次数（静态词条为 `0`）。`weight` 是词典词条权重，不是候选项质量。不暴露 `remainingCodeLength` 等评分内部字段。
+
 ```js
 export function create({ engine }) {
     const dict = dictionary(engine, { namespace: "translator" });
     for (const entry of dict.lookup("ni hao", { predictive: true, limit: 20 })) {
-        // entry: { text, comment, preedit, weight }
+        // entry: { text, comment, preedit, weight, spellings, commitCount }
+        console.log(entry.spellings);
     }
+    return {
+        *translate(input, segment) {
+            const first = dict.lookup(input)[0];
+            if (first) {
+                yield dict.candidate({
+                    text: first.text,
+                    spellings: first.spellings,
+                    comment: first.comment,
+                    quality: first.weight,
+                    start: segment.start,
+                    end: segment.end,
+                });
+            }
+        },
+    };
 }
 ```
 
@@ -888,15 +945,15 @@ export function create({ engine }) {
 
 | 方法 | 结果 |
 | --- | --- |
-| `lookup(code, { predictive, limit })` | `{ text, comment, preedit, customCode, weight }[]` |
+| `lookup(code, { predictive, limit })` | `{ text, comment, preedit, customCode, weight, spellings, commitCount }[]` |
 | `learn(entry, commits = 1)` | boolean；`entry` 为 `{ text, customCode }` |
 | `forget(entry)` | boolean；从该项移除一次上屏计数 |
 | `candidate(spec)` | 不透明候选项输出，由 Rime 原生内存学习 |
 | `reload()` | boolean；外部同步后重建内存缓存 |
 
-`customCode` 是 Rime 应保存的编码，通常用空格分隔音节。它必填，宿主不会从文本猜测。
+`customCode` 是 Rime 应保存的编码，通常用空格分隔音节。它必填，宿主不会从文本猜测。`lookup()` 还返回 `spellings`（`customCode` 按空白拆出的音节）和 `commitCount`。
 
-`candidate(spec)` 接受必填的 `text` 和非空 `customCode`，以及可选的 `comment`、`preedit`、`type`、`quality`、`start`、`end`；字段无效时抛错。它本身不写数据库：应把不透明且冻结的结果从翻译器或过滤器输出，让 Rime 原生内存在上屏或删除候选项时学习或移除它。
+`candidate(spec)` 接受必填的 `text` 和非空 `customCode`，以及可选的 `comment`、`preedit`、`type`、`quality`、`weight`、`commitCount`、`start`、`end`；字段无效时抛错。它本身不写数据库：应把不透明且冻结的结果从翻译器或过滤器输出，让 Rime 原生内存在上屏或删除候选项时学习或移除它。
 
 用户数据库拒绝更新时，例如只读，`learn()` 和 `forget()` 返回 `false`。词典无法加载时，打开句柄会抛错。名称形式使用默认 `userdb` 类，命名空间形式遵循 `db_class`。
 

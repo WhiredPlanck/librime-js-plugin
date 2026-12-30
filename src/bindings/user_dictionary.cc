@@ -6,6 +6,7 @@
 #include <rime/engine.h>
 
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -26,6 +27,8 @@ struct UserDictionaryState {
     std::string name_space;
     an<Dictionary> dictionary;
     bool looked_up_dictionary = false;
+    std::unique_ptr<compat::DictionaryCodec> codec;
+    bool looked_up_codec = false;
 };
 
 using UserDictionaryHandle = std::shared_ptr<UserDictionaryState>;
@@ -56,6 +59,15 @@ const an<Dictionary>& DictionaryFor(const UserDictionaryHandle& state) {
     return state->dictionary;
 }
 
+const compat::DictionaryCodec& CodecFor(const UserDictionaryHandle& state) {
+    if (!state->looked_up_codec) {
+        state->looked_up_codec = true;
+        state->codec =
+            std::make_unique<compat::DictionaryCodec>(DictionaryFor(state));
+    }
+    return *state->codec;
+}
+
 Value EntryToValue(JSContext* ctx, const an<DictEntry>& entry) {
     Value object = NewObject(ctx);
     SetProperty(ctx, object.get(), "text", NewString(ctx, entry->text).get());
@@ -67,6 +79,16 @@ Value EntryToValue(JSContext* ctx, const an<DictEntry>& entry) {
                 NewString(ctx, entry->custom_code).get());
     SetProperty(ctx, object.get(), "weight",
                 NewNumber(ctx, entry->weight).get());
+    Value spellings = NewArray(ctx);
+    std::istringstream tokens(entry->custom_code);
+    std::string token;
+    uint32_t index = 0;
+    while (tokens >> token) {
+        SetElement(ctx, spellings.get(), index++, NewString(ctx, token).get());
+    }
+    SetProperty(ctx, object.get(), "spellings", spellings.get());
+    SetProperty(ctx, object.get(), "commitCount",
+                NewNumber(ctx, static_cast<double>(entry->commit_count)).get());
     return object;
 }
 
@@ -164,7 +186,7 @@ JSValue Candidate(JSContext* ctx,
         const UserDictionaryHandle user = Self(ctx, self);
         return MakeLearnableCandidate(ctx, Bindings(ctx).learnable_candidate,
                                       user->user->name(), argv[0],
-                                      DictionaryFor(user))
+                                      CodecFor(user))
             .release();
     });
 }

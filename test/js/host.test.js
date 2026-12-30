@@ -51,6 +51,68 @@ test("a candidate is a view with no own fields", () => {
     assert.throws(() => new Candidate(), TypeError);
 });
 
+test("a candidate view exposes kind and phrase metadata", () => {
+    const host = createHost();
+    const candidate = host.addSegment({
+        start: 0,
+        end: 1,
+        candidates: [{
+            text: "词",
+            kind: "phrase",
+            phrase: { language: "luna", weight: -2.5, commitCount: 4 },
+        }],
+    }).selectedCandidate;
+    assert.equal(candidate.kind, "phrase");
+    assert.deepEqual(candidate.phrase, { language: "luna", weight: -2.5, commitCount: 4 });
+    assert.ok(Object.isFrozen(candidate.phrase));
+    assert.equal(candidate.toJSON().kind, undefined);
+    assert.equal(candidate.toJSON().phrase, undefined);
+
+    const shadow = candidate.with({ comment: "x" });
+    assert.equal(shadow.kind, "shadow");
+    assert.equal(shadow.phrase, null);
+    assert.equal(shadow.genuine.kind, "phrase");
+    assert.equal(shadow.genuine.phrase.language, "luna");
+    assert.equal(shadow.genuine.phrase.weight, -2.5);
+    assert.equal(shadow.genuine.phrase.commitCount, 4);
+
+    const simple = host.addSegment({ start: 0, end: 1, candidates: [{ text: "x" }] }).selectedCandidate;
+    assert.equal(simple.kind, "simple");
+    assert.equal(simple.phrase, null);
+    const barePhrase = host.addSegment({
+        start: 0,
+        end: 1,
+        candidates: [{ text: "x", kind: "phrase", phrase: { language: null } }],
+    }).selectedCandidate;
+    assert.deepEqual(barePhrase.phrase, { language: null, weight: 0, commitCount: 0 });
+
+    assert.throws(() => host.addSegment({
+        start: 0,
+        end: 1,
+        candidates: [{ text: "x", kind: "bogus" }],
+    }), /unknown candidate kind/);
+    assert.throws(() => host.addSegment({
+        start: 0,
+        end: 1,
+        candidates: [{ text: "x", phrase: "bad" }],
+    }), /phrase metadata needs an object/);
+    assert.throws(() => host.addSegment({
+        start: 0,
+        end: 1,
+        candidates: [{ text: "x", phrase: { language: 1 } }],
+    }), /language must be a string or null/);
+    assert.throws(() => host.addSegment({
+        start: 0,
+        end: 1,
+        candidates: [{ text: "x", phrase: { weight: "1" } }],
+    }), /weight must be a number/);
+    assert.throws(() => host.addSegment({
+        start: 0,
+        end: 1,
+        candidates: [{ text: "x", phrase: { commitCount: -1 } }],
+    }), /commitCount must be a non-negative integer/);
+});
+
 test("a candidate can rewrite its range while keeping its genuine candidate", () => {
     const host = createHost();
     host.compose({

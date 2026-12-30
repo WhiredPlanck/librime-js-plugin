@@ -99,6 +99,11 @@ yield candidate.with({ comment: "old" });  // same identity, one field changed
 - `{ ...candidate }` is `{}` and fails when yielded. Use `with()`.
 - `type` is the current kind that rime acts on. `source` is the kind the
   candidate was produced with; a copy has no `source`.
+- `kind` is the concrete native class (`"sentence"`, `"phrase"`, `"simple"`,
+  `"shadow"`, `"uniquified"`, `"other"`); `with()` produces a shadow.
+- `phrase` is frozen `{ language, weight, commitCount }` on a genuine native
+  `Phrase` (including `Sentence`), or `null`; a shadow reports `null`, while
+  `genuine.phrase` keeps it. `weight` is entry weight, not candidate `quality`.
 - A view from a native `query()` or `iterate()` has `queryRange`, the
   half-open span in that query input, preserved by `with()` and `genuine`; use
   it rather than `start`/`end` when slicing a proxy query string.
@@ -212,9 +217,16 @@ user.lookup("ni hao");
 p.apply("ABC");   // "abc" or null
 ```
 
-These handles are not `Memory`/`UserDb`/`LevelDb`. `userDictionary()` writes
-the user database explicitly and does not replace the composition's native
-learning transaction. `store(name)` holds small JSON state; for larger
+These handles are not `Memory`/`UserDb`/`LevelDb`. `dictionary().lookup()`
+entries carry `spellings` (canonical syllable tokens) and `commitCount`;
+`dictionary().decode(candidate)` decodes a genuine phrase's code to a fresh
+syllable array, and `dictionary().candidate({ text, spellings, customCode,
+weight, commitCount, ... })` builds an opaque native phrase bound to the
+dictionary language (`user_dict` when user dictionary learning is enabled).
+`userDictionary()` writes the user database explicitly and does not replace
+the composition's native learning transaction; use
+`userDictionary().candidate(spec)` when Rime should learn a produced word.
+`store(name)` holds small JSON state; for larger
 component-owned files use `componentData(engine, { name, scope })`, whose
 files stay outside `.userdb` and Rime user-dictionary sync. Open one handle per
 component and share only cache/version state through `engine.shared`, never the

@@ -58,7 +58,7 @@ const host = createHost({
 
 `info` 默认以组件类型作为名称。组件读取模块标识或配置命名空间时，应传入 `{ name, namespace }`。
 
-用 `host.compose()` 设置输入组合。测试中的候选数据可以带 `syllables`，模拟 `Phrase` 的音节边界。这个字段是测试宿主扩展，不属于组件构造普通候选项的正式接口：
+用 `host.compose()` 设置输入组合。测试中的候选数据可以带 `syllables` 模拟 `Phrase` 的音节边界，也可以带 `kind`/`phrase` 模拟原生类别和短语元数据。这些字段是测试宿主扩展，不属于组件构造普通候选项的正式接口：
 
 ```js
 host.compose({
@@ -90,7 +90,7 @@ const host = createHost({
 
 ## 宿主模拟的行为
 
-- `Candidate` 是只读视图，包括 `with()`、`genuine` 和 `syllables`。
+- `Candidate` 是只读视图，包括 `with()`、`genuine`、`syllables`、`kind`、`phrase` 和 `queryRange`。
 - `Composition` 对象本身只读。
 - `Segment` 是可写视图。`addTag()`、`removeTag()`、`setStatus()`、`setPrompt()` 会修改当前分段；`tags` 属性返回的数组本身只读。
 - `Context` 包括输入、光标、已确认位置、分段、上屏历史、选项、属性、读取辅助函数、组合操作和事件。操作会触发相应通知。

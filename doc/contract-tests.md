@@ -14,7 +14,8 @@ ctest --test-dir build -R rime-js
 - `test/contract_test.cc`: behaviour tests for handlers, candidates, config,
   context, events, lifetime and module loading.
 - `test/gear_api_test.cc`: checks the exported `rime` surface and names that
-  must stay absent, including `componentData` types and factories, plus
+  must stay absent, including `componentData` types and factories, dictionary
+  entry metadata and phrase construction, decode and candidate metadata, plus
   `userDictionary().candidate()` validation, materialisation and native
   learning/deletion.
 - `test/schema_test.cc`: composes a whole schema through the plugin.
@@ -49,7 +50,12 @@ When changing behaviour, cover the relevant public contract:
 - native candidate `queryRange` coordinates, preservation and nullable fallback;
 - lazy candidate streams, lookahead, replay and cleanup;
 - candidate identity, `with()` field and range overrides, views, expiry and plain data;
-- learnable candidate specs, native phrase materialisation and user-dictionary learning/deletion;
+- candidate `kind`/`phrase` metadata, shadow/genuine inheritance and JSON exclusion;
+- dictionary entry `spellings`/`commitCount`, `dictionary().decode()` and
+  `dictionary().candidate()` validation, language resolution, metadata and
+  native phrase materialisation;
+- learnable candidate specs, `weight`/`commitCount`, native phrase
+  materialisation and user-dictionary learning/deletion;
 - config paths, list indices and value conversion;
 - context reads, composition actions and entry-point permissions;
 - event subscriptions, errors and destruction;
@@ -66,7 +72,8 @@ user-dictionary write.
 
 `test/gear_api_test.cc` reads the module at runtime and checks both the
 exported list and forbidden names. Additions such as `Config.saveToFile`,
-generic constructors, `Menu` or `Context.setComposition` must fail these tests.
+generic constructors, `Menu`, `Context.setComposition` or score internals such
+as `remainingCodeLength` must fail these tests.
 
 When adding an API member, update the [API documentation](js-api.md),
 `contrib/rime.d.ts`, binding tables and the surface test together.

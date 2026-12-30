@@ -72,8 +72,9 @@ Each gear loader calls the module's `create()` with `engine`, `name`,
 component reads them, as `sample/js/calculator_translator.js` does with `name`.
 
 Set the composition through `host.compose()`. A candidate spec may carry
-`syllables`, standing in for the spans of a `Phrase`. That field is a test-host
-extension, not part of the candidate contract:
+`syllables`, standing in for the spans of a `Phrase`, and `kind`/`phrase` to
+model its native class and metadata. Those fields are test-host extensions, not
+part of a plain candidate's contract:
 
 ```js
 host.compose({
@@ -112,7 +113,7 @@ implement `reverseFile()`.
 ## What the host models
 
 - `Candidate` and `Composition` as read-only views; candidates include `with()`,
-  `genuine` and `syllables`.
+  `genuine`, `syllables`, `kind`, `phrase` and `queryRange`.
 - `Segment` as a writable view: `addTag()`, `removeTag()`, `setStatus()` and
   `setPrompt()` mutate the live segment; `tags` itself is a read-only array.
 - `Context`: input, caret, confirmed position, segments, commit history,

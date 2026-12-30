@@ -21,7 +21,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 | 原始写法 | 当前接口 |
 | --- | --- |
 | `constructor(env)` / `finalizer()` | `create({...})` / `dispose()` |
-| `new Candidate(...)` 或直接修改候选项 | 普通候选数据、`candidate.with({...})`；需要学习时用 `userDictionary().candidate(spec)` |
+| `new Candidate(...)` 或直接修改候选项 | 普通候选数据、`candidate.with({...})`；生成原生短语用 `dictionary().candidate(spec)`，需要学习时用 `userDictionary().candidate(spec)` |
 | 生成器用 `return iter` 交回上游 | 改为 `yield* iter` |
 | Lua 前导 `*`、`*T`/`*F`/`*P` 后缀 | 删除；组件类型由声明决定 |
 | Lua 点号 `require` | ES module 相对导入 |
@@ -44,16 +44,21 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 | 持久化少量记录 | `store`，或自行用 `std` 管理文件 |
 | 静态词典、反查、用户词典 | `dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()` |
 | 构造由 Rime 学习的候选项 | `userDictionary().candidate(spec)` |
+| 用词典音节构造原生短语 | `dictionary().candidate({ spellings, ... })` |
 | 解析按键绑定 | `parseKey()`、`parseSequence()` |
 | 订阅事件、切换方案或注入按键 | `context.on()`、`engine.applySchema()`、`engine.processKey()` |
 | 包装内置组件 | `engine.processor(name, { namespace })`、`engine.translator(name, { namespace })` |
 | 读取音节边界 | `candidate.syllables`、`composition.syllables` |
 | 读取原生候选项的查询区间 | `candidate.queryRange` |
-| 读取或构造原始词典条目 | 不提供；查询返回副本，自行生成的候选项使用 `userDictionary().candidate(spec)` |
+| 读取候选项原生类别或短语元数据 | `candidate.kind`、`candidate.phrase` |
+| 解码原生短语的词典音节 | `dictionary().decode(candidate)` |
+| 读取或构造原始词典条目 | `dictionary().lookup()` 返回带 `spellings`、`commitCount` 的词条副本；短语用 `dictionary().candidate({ spellings, customCode, ... })` 构造 |
 
 ## 常见移植方式
 
 - **只改呈现行为。** 使用 `candidate.with({ text, comment, preedit, start, end })`。过滤器改写文本或扩展候选项范围时仍保留原词典候选项身份，学习仍使用 `genuine`。
+- **读取原生候选项元数据。** 用 `candidate.kind` 读取具体原生类别，用 `candidate.phrase` 读取 genuine 原生短语的语言、词条权重和提交次数；两者只读，过滤器 shadow 的 `phrase` 为 `null`，`genuine.phrase` 保留数据。用 `dictionary().decode(candidate)` 以新数组取得 genuine 短语的音节，不读取原始 `DictEntry` 或 `Code`。
+- **构造原生短语。** `dictionary().candidate({ text, spellings, customCode, ... })` 构造绑定到词典语言（按 Rime `Memory` 规则解析）的 `Phrase`；`spellings` 编码进词典 code，`customCode` 原样保存。`weight` 是词条权重，与候选项 `quality` 独立；`commitCount` 对应 `DictEntry::commit_count`。需要方案用户词典学习生成的词时使用 `userDictionary().candidate(spec)`。
 - **重排或隐藏。** 惰性读取上游，只保留需要的预读窗口，再按目标顺序输出。不输出任何候选项即可隐藏。组件私有状态放在 `create()` 闭包。
 - **包装内置引擎组件。** 使用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`。返回的是直接调用的句柄，不会自动注册进组件链。
 - **处理按键和编辑组合。** 处理器可以使用输入编辑方法和 `setInput()`、`setCaretPos()` 等仅处理器可用操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。
@@ -112,11 +117,11 @@ candidate.syllables      -> Array<{ start, end }> | null
 composition.syllables    -> Array<{ start, end }>
 ```
 
-区间按顺序排列，左闭右开。`composition.syllables` 合并已选候选项的边界和分段边界。脚本不会拿到 `Spans`、`Phrase`，也没有单独的词典条目对象。
+区间按顺序排列，左闭右开。`composition.syllables` 合并已选候选项的边界和分段边界。脚本不会拿到 `Spans`、`Phrase` 或单独的词典条目对象；只读元数据通过 `candidate.kind`、`candidate.phrase` 和 `dictionary().decode(candidate)` 获取。
 
 ## 按设计不提供的能力
 
-- 词典条目对象，或从任意字段构造可参与原生学习的候选项。
+- 原始 `DictEntry`、`Phrase`、`Language` 或音节 `Code` 句柄；查询返回副本，短语编码只能通过 `dictionary().decode(candidate)` 读取。
 - 原始 `Memory`、`UserDb`、`LevelDb` 访问。
 - 修改词典条目或取消单个候选项的学习；可以从菜单隐藏候选项。
 - 穿过前一个过滤器读取改写前的内容；可使用 `source` 和当前输出。

@@ -8,6 +8,21 @@ for the previous contract breaks.
 
 ### Added
 
+- `candidate.kind` exposes the concrete native candidate class
+  (`"sentence"`, `"phrase"`, `"simple"`, `"shadow"`, `"uniquified"`,
+  `"other"`), and `candidate.phrase` returns frozen
+  `{ language, weight, commitCount }` metadata for a genuine native `Phrase`
+  (including `Sentence`) or `null`. Neither field enters `toJSON()`, and
+  `with()` produces a shadow view that keeps `genuine.phrase`.
+- `Dictionary.decode(candidate)` decodes a candidate view's genuine native
+  phrase code to a fresh syllable array or `null`;
+  `Dictionary.candidate(spec)` builds an opaque native phrase bound to the
+  dictionary language, accepting `spellings` and/or `customCode`, plus
+  optional `weight` and `commitCount`.
+- `Dictionary` and `UserDictionary` lookup entries expose `spellings` and
+  `commitCount`; candidate specs accept optional `weight` and `commitCount`
+  (`DictEntry::weight` and `commit_count`, separate from candidate `quality`).
+  Score internals such as `remainingCodeLength` remain out of the contract.
 - `getInstallationId()` reads `installation_id` from
   `<userDataDir>/installation.yaml` on every call, returning `null` when the
   file is missing, invalid or has no non-empty value. Unlike `userId`, it is
@@ -39,6 +54,9 @@ for the previous contract breaks.
 
 ### Fixed
 
+- Candidate dictionary-code encoding resolves canonical syllable strings
+  through the dictionary's primary table metadata instead of prism spelling
+  ids, so `script_translator` learning encodes real dictionary syllables.
 - `userDictionary().candidate()` learns through `script_translator` as well as
   `table_translator` by encoding space-separated syllable codes into the
   dictionary's syllable ids.

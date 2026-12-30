@@ -52,9 +52,13 @@ view. They are not two names for different values.
 | original kind | shadow / genuine type | `candidate.source` |
 | genuine candidate | `Candidate::GetGenuineCandidate()` | `candidate.genuine` |
 | native query range | not in rime | `candidate.queryRange` |
+| native candidate class | `Sentence`, `Phrase`, `SimpleCandidate`, `ShadowCandidate`, `UniquifiedCandidate` | `candidate.kind` |
+| phrase metadata | `Phrase::language()`, `Phrase::weight()`, `DictEntry::commit_count` | `candidate.phrase` |
+| phrase syllable code | `Dictionary::Decode(Phrase::code())` | `dictionary().decode(candidate)` |
 | dictionary, reverse | `Memory`, `ReverseDb` | `rime.dictionary()`, `rime.reverse()` |
 | user dictionary | `UserDictionary` over `UserDb` | `rime.userDictionary()` |
 | learnable candidate | `Phrase` with `Language` | `userDictionary().candidate(spec)` |
+| dictionary phrase | `Phrase` with `Language` | `dictionary().candidate(spec)` |
 | component-local store | not in rime | `rime.store()` |
 | component data directory | not in rime | `rime.componentData()` |
 | installation id | `installation.yaml` `installation_id` | `rime.getInstallationId()` |
@@ -88,8 +92,10 @@ and may return `null` before deployment; `userId` stays the deployer snapshot.
 - `candidate.with()` replaces rime's setters while keeping candidate identity.
 - `engine.shared`, `engine.processor()` and `engine.translator()` are host
   facilities with no C++ counterpart.
-- `userDictionary().candidate(spec)` builds a native phrase for Rime's memory
-  without exposing `Phrase`, `Language` or `DictEntry`.
+- `userDictionary().candidate(spec)` and `dictionary().candidate(spec)` build a
+  native phrase without exposing `Phrase`, `Language` or `DictEntry`.
+- `candidate.kind`, `candidate.phrase` and `dictionary().decode(candidate)` are
+  read-only views or copies of metadata, not librime objects or handles.
 - `context.on()` returns a `Subscription`; rime returns a signals2 connection.
 
 ## Type declarations and coverage

@@ -12,6 +12,7 @@
 #include "bindings/offsets.h"
 #include "bindings/rime_module.h"
 #include "bindings/syllables.h"
+#include "compat/candidate.h"
 #include "compat/spans.h"
 #include "lib/js/class.h"
 
@@ -150,6 +151,62 @@ JSValue Genuine(JSContext* ctx,
                                Candidate::GetGenuineCandidate(view->candidate),
                                view->lease, view->input, view->query_range)
             .release();
+    });
+}
+
+// The concrete rime candidate class, in rime's dynamic-type order. Unlike
+// `type`, it is not a behaviour label and cannot be changed by with().
+JSValue Kind(JSContext* ctx,
+             JSValueConst this_value,
+             int /*argc*/,
+             JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const char* name = "other";
+        switch (compat::ClassifyCandidate(Live(ctx, this_value)->candidate)) {
+            case compat::CandidateKind::kSentence:
+                name = "sentence";
+                break;
+            case compat::CandidateKind::kPhrase:
+                name = "phrase";
+                break;
+            case compat::CandidateKind::kSimple:
+                name = "simple";
+                break;
+            case compat::CandidateKind::kShadow:
+                name = "shadow";
+                break;
+            case compat::CandidateKind::kUniquified:
+                name = "uniquified";
+                break;
+            case compat::CandidateKind::kOther:
+                break;
+        }
+        return NewString(ctx, name).release();
+    });
+}
+
+// Read-only Phrase metadata, or null when this view is not a native Phrase.
+JSValue Phrase(JSContext* ctx,
+               JSValueConst this_value,
+               int /*argc*/,
+               JSValueConst* /*argv*/) {
+    return Guard(ctx, [&] {
+        const std::optional<compat::CandidatePhraseInfo> info =
+            compat::CandidatePhrase(Live(ctx, this_value)->candidate);
+        if (!info) {
+            return JS_NULL;
+        }
+        Value object = NewObject(ctx);
+        Value language = info->has_language ? NewString(ctx, info->language)
+                                            : Value(ctx, JS_NULL);
+        SetProperty(ctx, object.get(), "language", language.get());
+        SetProperty(ctx, object.get(), "weight",
+                    NewNumber(ctx, info->weight).get());
+        SetProperty(
+            ctx, object.get(), "commitCount",
+            NewNumber(ctx, static_cast<double>(info->commit_count)).get());
+        Freeze(ctx, object.get());
+        return object.release();
     });
 }
 
@@ -416,7 +473,9 @@ void RegisterCandidateView(JSContext* ctx, JSClassID* class_id) {
         {"comment", Comment},
         {"preedit", Preedit},
         {"quality", Quality},
+        {"kind", Kind},
         {"type", Type},
+        {"phrase", Phrase},
         {"source", Source},
         {"genuine", Genuine},
         {"start", Start},
