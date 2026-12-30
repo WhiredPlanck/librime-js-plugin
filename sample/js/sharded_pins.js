@@ -34,12 +34,12 @@ function parseShard(text) {
     if (!text) return entries;
     const rows = JSON.parse(text);
     if (!Array.isArray(rows)) {
-        throw new Error("sharded_pins shard must be a JSON array");
+        throw new Error("shard must be a JSON array");
     }
     for (const row of rows) {
-        if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" ||
-            !Array.isArray(row[1])) {
-            throw new Error("sharded_pins shard has an invalid entry");
+        if (!Array.isArray(row) || row.length !== 2 ||
+            typeof row[0] !== "string" || !Array.isArray(row[1])) {
+            throw new Error("shard has an invalid entry");
         }
         const words = row[1].filter((word) => typeof word === "string");
         if (words.length > 0) entries.set(row[0], words);
@@ -48,7 +48,9 @@ function parseShard(text) {
 }
 
 function serializeShard(entries) {
-    return `${JSON.stringify([...entries].sort(([a], [b]) => a.localeCompare(b)))}\n`;
+    const sorted = [...entries].sort(([a], [b]) =>
+        a < b ? -1 : a > b ? 1 : 0);
+    return `${JSON.stringify(sorted)}\n`;
 }
 
 function openState(engine) {
@@ -63,10 +65,17 @@ function openState(engine) {
 
 function bucketEntries(state, data, bucket) {
     let entries = state.buckets.get(bucket);
-    if (!entries) {
-        entries = parseShard(data.readText(shardPath(bucket)));
-        state.buckets.set(bucket, entries);
+    if (entries) return entries;
+    const path = shardPath(bucket);
+    const text = data.readText(path);
+    try {
+        entries = parseShard(text);
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        console.warn(`sharded_pins: ignoring malformed ${path}: ${reason}`);
+        entries = new Map();
     }
+    state.buckets.set(bucket, entries);
     return entries;
 }
 
@@ -78,9 +87,21 @@ function pinsFor(state, data, code) {
 function savePins(state, data, code, words) {
     const bucket = bucketOf(code);
     const entries = bucketEntries(state, data, bucket);
-    if (words.length > 0) entries.set(code, [...words]);
-    else entries.delete(code);
-    data.writeText(shardPath(bucket), serializeShard(entries));
+    const next = new Map(entries);
+    if (words.length > 0) next.set(code, [...words]);
+    else next.delete(code);
+    data.writeText(shardPath(bucket), serializeShard(next));
+    state.buckets.set(bucket, next);
+}
+
+function nonEmptySetting(config, key, fallback) {
+    const value = config.getString(key);
+    return typeof value === "string" && value.length > 0 ? value : fallback;
+}
+
+function maxSetting(config, key, fallback) {
+    const value = config.getInt(key);
+    return Number.isInteger(value) && value >= 0 ? value : fallback;
 }
 
 export function create({ engine, kind, namespace }) {
@@ -89,24 +110,30 @@ export function create({ engine, kind, namespace }) {
     const data = componentData(engine, { name: "sharded_pins" });
     const state = openState(engine);
 
+    const activeSegment = () =>
+        context.segment ?? context.composition.back ?? null;
+
     const currentCode = () => {
-        const segment = context.segment ?? context.composition.back;
+        const segment = activeSegment();
         return segment
             ? context.input.slice(segment.start, segment.end)
             : "";
     };
 
     if (kind === "processor") {
-        const max = config.getInt(`${namespace}/max`) ?? 8;
-        const actions = {
-            [config.getString(`${namespace}/toggle`) ?? "Control+t"]: "toggle",
-            [config.getString(`${namespace}/up`) ?? "Control+minus"]: "up",
-            [config.getString(`${namespace}/down`) ?? "Control+equal"]: "down",
-        };
+        const max = maxSetting(config, `${namespace}/max`, 8);
+        const actions = new Map([
+            [nonEmptySetting(config, `${namespace}/toggle`, "Control+t"),
+             "toggle"],
+            [nonEmptySetting(config, `${namespace}/up`, "Control+minus"),
+             "up"],
+            [nonEmptySetting(config, `${namespace}/down`, "Control+equal"),
+             "down"],
+        ]);
 
         return {
             process(key) {
-                const action = actions[key.repr];
+                const action = actions.get(key.repr);
                 if (key.release || !action || !context.hasMenu()) return "noop";
                 const selected = context.getSelectedCandidate();
                 const code = currentCode();
@@ -139,9 +166,11 @@ export function create({ engine, kind, namespace }) {
     return {
         *filter(translation) {
             const code = currentCode();
+            const seen = new Set();
             if (code) {
-                const segment = context.segment ?? context.composition.back;
+                const segment = activeSegment();
                 for (const text of pinsFor(state, data, code)) {
+                    seen.add(text);
                     yield {
                         text,
                         type: "pinned",
@@ -152,7 +181,9 @@ export function create({ engine, kind, namespace }) {
                     };
                 }
             }
-            yield* translation;
+            for (const candidate of translation) {
+                if (!seen.has(candidate.text)) yield candidate;
+            }
         },
     };
 }

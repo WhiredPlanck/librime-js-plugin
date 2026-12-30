@@ -20,10 +20,17 @@ const STORE_NAME = "user_pin";
 const PINS_KEY = "pins";
 
 function readPins(values) {
-    const pins = values.get(PINS_KEY);
-    return pins && typeof pins === "object" && !Array.isArray(pins)
-        ? pins
-        : {};
+    const stored = values.get(PINS_KEY);
+    const pins = Object.create(null);
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+        return pins;
+    }
+    for (const code of Object.keys(stored)) {
+        if (!Array.isArray(stored[code])) continue;
+        const words = stored[code].filter((word) => typeof word === "string");
+        if (words.length > 0) pins[code] = words;
+    }
+    return pins;
 }
 
 function togglePin(values, code, text, max) {
@@ -54,30 +61,47 @@ function movePin(values, code, text, delta) {
     return true;
 }
 
+function nonEmptySetting(config, key, fallback) {
+    const value = config.getString(key);
+    return typeof value === "string" && value.length > 0 ? value : fallback;
+}
+
+function maxSetting(config, key, fallback) {
+    const value = config.getInt(key);
+    return Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+function activeSegment(context) {
+    return context.segment ?? context.composition.back ?? null;
+}
+
 export function create({ engine, kind, namespace }) {
     const context = engine.context;
     const config = engine.schema.config;
     const values = store(STORE_NAME);
     const indicator = config.getString(`${namespace}/indicator`) ?? "📌";
-    const max = config.getInt(`${namespace}/max`) ?? 8;
-    const infix = config.getString(`${namespace}/infix`) ?? "//";
+    const max = maxSetting(config, `${namespace}/max`, 8);
+    const infix = nonEmptySetting(config, `${namespace}/infix`, "//");
     const escaped = infix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const editPattern = new RegExp(`^([A-Za-z]+)${escaped}(.+)$`);
     const promptPattern = new RegExp(`^([A-Za-z]+)${escaped}`);
-    const prompt = config.getString(`${namespace}/prompt`) ?? "〔加词〕";
+    const prompt = nonEmptySetting(config, `${namespace}/prompt`, "〔加词〕");
 
     if (kind === "processor") {
-        const toggleKey = config.getString(`${namespace}/toggle`) ?? "Control+t";
-        const upKey = config.getString(`${namespace}/up`) ?? "Control+minus";
-        const downKey = config.getString(`${namespace}/down`) ?? "Control+equal";
-        const actions = {
-            [toggleKey]: "toggle",
-            [upKey]: "up",
-            [downKey]: "down",
-        };
+        const toggleKey = nonEmptySetting(
+            config, `${namespace}/toggle`, "Control+t");
+        const upKey = nonEmptySetting(
+            config, `${namespace}/up`, "Control+minus");
+        const downKey = nonEmptySetting(
+            config, `${namespace}/down`, "Control+equal");
+        const actions = new Map([
+            [toggleKey, "toggle"],
+            [upKey, "up"],
+            [downKey, "down"],
+        ]);
 
         const currentCode = () => {
-            const segment = context.segment ?? context.composition.back;
+            const segment = activeSegment(context);
             return segment
                 ? context.input.slice(segment.start, segment.end)
                 : "";
@@ -85,7 +109,7 @@ export function create({ engine, kind, namespace }) {
 
         return {
             process(key) {
-                const action = actions[key.repr];
+                const action = actions.get(key.repr);
                 if (key.release || !action || !context.hasMenu()) return "noop";
                 const selected = context.getSelectedCandidate();
                 const code = currentCode();
@@ -108,13 +132,15 @@ export function create({ engine, kind, namespace }) {
     if (kind === "filter") {
         return {
             *filter(translation) {
-                const segment = context.segment;
+                const segment = activeSegment(context);
                 const code = segment
                     ? context.input.slice(segment.start, segment.end)
                     : "";
                 const pins = code ? readPins(values)[code] : null;
+                const seen = new Set();
                 if (Array.isArray(pins)) {
                     for (const text of pins) {
+                        seen.add(text);
                         yield {
                             text,
                             type: "pinned",
@@ -125,16 +151,19 @@ export function create({ engine, kind, namespace }) {
                         };
                     }
                 }
-                yield* translation;
+                for (const candidate of translation) {
+                    if (!seen.has(candidate.text)) yield candidate;
+                }
             },
         };
     }
 
     if (kind === "translator") {
         const updatePrompt = () => {
-            const segment = context.composition.back;
+            const segment = activeSegment(context);
             if (!segment) return;
-            const match = promptPattern.exec(context.input);
+            const input = context.input.slice(segment.start, segment.end);
+            const match = promptPattern.exec(input);
             if (match) {
                 segment.setPrompt(`${prompt} | ${match[1]}`);
             } else if (segment.prompt.startsWith(prompt)) {
@@ -145,9 +174,12 @@ export function create({ engine, kind, namespace }) {
         context.on("update", updatePrompt);
         context.on("select", updatePrompt);
         context.on("commit", () => {
-            const match = editPattern.exec(context.input);
+            const segment = activeSegment(context);
+            if (!segment) return;
+            const input = context.input.slice(segment.start, segment.end);
+            const match = editPattern.exec(input);
             if (!match) return;
-            const text = context.getCommitText();
+            const text = segment.selectedCandidate?.text ?? match[2];
             if (text) togglePin(values, match[1], text, max);
         });
 

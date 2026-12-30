@@ -35,8 +35,8 @@ function parseCounts(text) {
     try {
         const value = JSON.parse(text);
         if (!value || typeof value !== "object" ||
-            !Number.isFinite(value.commits) || value.commits < 0 ||
-            !Number.isFinite(value.chars) || value.chars < 0) {
+            !Number.isSafeInteger(value.commits) || value.commits < 0 ||
+            !Number.isSafeInteger(value.chars) || value.chars < 0) {
             return null;
         }
         return { commits: value.commits, chars: value.chars };
@@ -45,24 +45,37 @@ function parseCounts(text) {
     }
 }
 
+function nonEmptyLabel(value) {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+}
+
 export function create({ engine, kind, namespace }) {
     const context = engine.context;
     const config = engine.schema.config;
     const schemaId = engine.schema.schemaId;
+    if (!schemaId) throw new Error("input_stats requires a schema id");
     const data = componentData(engine, { name: "input_stats", scope: "user" });
 
     if (kind === "processor") {
-        const installation = config.getString(`${namespace}/installation`) ??
-            getInstallationId() ?? "local";
+        const installation =
+            nonEmptyLabel(config.getString(`${namespace}/installation`)) ??
+            nonEmptyLabel(getInstallationId()) ?? "local";
         const base = `schemas/${encodeSegment(schemaId)}/${encodeSegment(installation)}/`;
         context.on("commit", () => {
             const chars = Array.from(context.getCommitText()).length;
             if (chars === 0) return;
             const file = `${base}${dateKey()}.json`;
-            const counts = parseCounts(data.readText(file)) ?? { commits: 0, chars: 0 };
-            counts.commits += 1;
-            counts.chars += chars;
-            data.writeText(file, `${JSON.stringify(counts)}\n`);
+            const raw = data.readText(file);
+            const counts = parseCounts(raw);
+            if (raw !== null && counts === null) {
+                console.warn(`input_stats: resetting malformed ${file}`);
+            }
+            const next = counts ?? { commits: 0, chars: 0 };
+            next.commits += 1;
+            next.chars += chars;
+            data.writeText(file, `${JSON.stringify(next)}\n`);
         });
         return {
             process() {
@@ -71,7 +84,8 @@ export function create({ engine, kind, namespace }) {
         };
     }
 
-    const prefix = config.getString(`${namespace}/prefix`) ?? "stats";
+    const prefix = nonEmptyLabel(config.getString(`${namespace}/prefix`)) ??
+        "stats";
     return {
         *translate(input) {
             let datePrefix;
@@ -79,8 +93,8 @@ export function create({ engine, kind, namespace }) {
             else if (input === `${prefix}/all`) datePrefix = "";
             else if (input.startsWith(`${prefix}/`)) {
                 datePrefix = input.slice(prefix.length + 1);
+                if (!/^\d{4}(\d{2})?(\d{2})?$/.test(datePrefix)) return;
             } else return;
-            if (!/^\d*$/.test(datePrefix)) return;
 
             const base = `schemas/${encodeSegment(schemaId)}/`;
             let commits = 0;

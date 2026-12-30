@@ -146,8 +146,10 @@ digit row and the main keyboard are untouched.
 Inspired by rime-moran's pin processor, filter and translator. Enable the
 module as all three roles so the feature works end to end: Ctrl+t toggles the
 selected candidate, Ctrl+minus and Ctrl+equal reorder pins, and typing
-`code//word` offers a pin tip and saves the committed word. Pins live in one
-`store("user_pin")` JSON record rather than a LevelDb database. Optional
+`code//word` offers a pin tip and pins the selected candidate of the active
+segment when committed. Prompts and learned codes use the active segment's
+range, and the filter suppresses duplicate upstream candidates. Pins live in
+one `store("user_pin")` JSON record rather than a LevelDb database. Optional
 settings:
 
 - `user_pin/indicator`: candidate comment, default `"📌"`.
@@ -165,7 +167,9 @@ processor and a filter. Ctrl+t toggles the selected candidate's pin; Ctrl+minus
 and Ctrl+equal reorder pins. Pins live in 32 hash buckets under
 `<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`; editing a
 code rewrites only its bucket, and both roles share one cache through
-`engine.shared`. Optional settings:
+`engine.shared`. Shard entries are sorted by code; a malformed shard file is
+logged and treated as empty, then repaired by the next change. Optional
+settings:
 
 - `sharded_pins/indicator`: candidate comment, default `"📌"`.
 - `sharded_pins/max`: pins kept per code, default `8`.
@@ -181,10 +185,12 @@ increments one day file under
 The processor batches the commit count and character count into one atomic
 write; the translator lists matching shards across installations and sums
 them. Type `stats` for today, `stats/YYYY`, `stats/YYYYMM` or
-`stats/YYYYMMDD` for a date prefix, or `stats/all` for all stored days.
+`stats/YYYYMMDD` for a date prefix, or `stats/all` for all stored days; other
+`stats/...` queries return no candidates.
 
-- `input_stats/installation`: device label used in the path. When omitted, the
-  sample uses `getInstallationId()` from `installation.yaml`, then `"local"`.
+- `input_stats/installation`: device label used in the path. When omitted or
+  blank, the sample uses `getInstallationId()` from `installation.yaml`, then
+  `"local"`.
 - `input_stats/prefix`: query prefix, default `"stats"`.
 
 ### `calculator_translator`

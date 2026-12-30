@@ -127,7 +127,7 @@
 
 ### `user_pin`
 
-灵感来自 rime-moran 的固定词处理器、过滤器和翻译器。需要把模块同时启用为这三种角色，功能才完整：Ctrl+t 切换当前候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序，输入 `code//word` 会给出提示并保存上屏的词。固定词保存在一条 `store("user_pin")` JSON 记录中，不依赖 LevelDb 数据库。可选配置：
+灵感来自 rime-moran 的固定词处理器、过滤器和翻译器。需要把模块同时启用为这三种角色，功能才完整：Ctrl+t 切换当前候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序，输入 `code//word` 会给出提示，并在上屏时把当前分段选中的候选项固定到该分段的编码下。提示与学习都使用当前分段的区间，过滤器也会抑制上游的重复候选项。固定词保存在一条 `store("user_pin")` JSON 记录中，不依赖 LevelDb 数据库。可选配置：
 
 - `user_pin/indicator`：候选项注释，默认 `"📌"`。
 - `user_pin/max`：每个编码保留的固定词数量，默认 `8`。
@@ -138,7 +138,7 @@
 ### `sharded_pins`
 
 `user_pin` 的 `componentData()` 对照示例，演示类似冰雪固定词覆盖的小型方案作用域分片表。模块需要同时启用为处理器和过滤器：Ctrl+t 切换所选候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序。固定词按 32 个哈希桶存放在
-`<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`，修改一个编码只重写它所在的桶；两个角色通过 `engine.shared` 共用一份缓存。可选配置：
+`<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`，修改一个编码只重写它所在的桶；两个角色通过 `engine.shared` 共用一份缓存。分片记录按编码排序；损坏的分片文件会记录警告并视为空表，随后在下一次写入时修复。可选配置：
 
 - `sharded_pins/indicator`：候选项注释，默认 `"📌"`。
 - `sharded_pins/max`：每个编码保留的固定词数量，默认 `8`。
@@ -148,9 +148,9 @@
 
 演示冰雪统计所用的按日分片布局，是用户作用域的小型计数器。模块需要同时启用为处理器和翻译器。每次上屏会更新
 `<userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json`。
-处理器把上屏次数和字数合并进一次原子写入；翻译器列出多个安装下的匹配分片并汇总。输入 `stats` 查看今日，`stats/YYYY`、`stats/YYYYMM`、`stats/YYYYMMDD` 按日期前缀查询，`stats/all` 汇总当前方案的全部记录。
+处理器把上屏次数和字数合并进一次原子写入；翻译器列出多个安装下的匹配分片并汇总。输入 `stats` 查看今日，`stats/YYYY`、`stats/YYYYMM`、`stats/YYYYMMDD` 按日期前缀查询，`stats/all` 汇总当前方案的全部记录；其他 `stats/...` 查询不返回候选项。
 
-- `input_stats/installation`：路径中使用的设备名。省略时先使用 `getInstallationId()` 从 `installation.yaml` 读取，读不到再用 `"local"`。
+- `input_stats/installation`：路径中使用的设备名。省略或为空白时先使用 `getInstallationId()` 从 `installation.yaml` 读取，读不到再用 `"local"`。
 - `input_stats/prefix`：查询前缀，默认 `"stats"`。
 
 ### `calculator_translator`

@@ -324,7 +324,7 @@ test("user_pin toggles and reorders pins across modules", () => {
 
     const ordered = filter.apply([{ text: "你好" }, { text: "拟好" }, { text: "泥好" }]);
     assert.deepEqual(ordered.map((candidate) => candidate.text),
-                     ["拟好", "你好", "你好", "拟好", "泥好"]);
+                     ["拟好", "你好", "泥好"]);
 
     assert.equal(processor.process("Control+equal"), "accepted");
     assert.deepEqual(pins.get("pins"), { nihao: ["你好", "拟好"] });
@@ -379,6 +379,19 @@ test("user_pin updates and clears the add-word prompt", () => {
     });
     assert.equal(host.context.commit(), true);
     assert.deepEqual(store("user_pin").get("pins"), { nihao: ["again"] });
+
+    host.compose({
+        input: "nihao::world",
+        segments: [
+            { start: 0, end: 2, status: "selected", candidates: [{ text: "你" }] },
+            { start: 2, end: 12, status: "selected", candidates: [{ text: "world" }] },
+        ],
+    });
+    host.update();
+    assert.equal(host.context.segment.prompt, "pin | hao");
+    assert.equal(host.context.commit(), true);
+    assert.deepEqual(store("user_pin").get("pins"),
+        { nihao: ["again"], hao: ["world"] });
 });
 
 test("sharded_pins writes one schema-scoped shard per code bucket", () => {
@@ -398,7 +411,7 @@ test("sharded_pins writes one schema-scoped shard per code bucket", () => {
     });
     assert.equal(processor.process("Control+t"), "accepted");
     const pinned = filter.apply([{ text: "你好" }, { text: "拟好" }]);
-    assert.deepEqual(pinned.map((candidate) => candidate.text), ["你好", "你好", "拟好"]);
+    assert.deepEqual(pinned.map((candidate) => candidate.text), ["你好", "拟好"]);
     assert.equal(pinned[0].comment, "★");
     assert.equal(pinned[0].type, "pinned");
 
@@ -434,7 +447,34 @@ test("sharded_pins writes one schema-scoped shard per code bucket", () => {
     });
     assert.deepEqual(
         freshFilter.apply([{ text: "你好" }]).map((candidate) => candidate.text),
-        ["拟好", "你好", "你好"],
+        ["拟好", "你好"],
+    );
+
+    fs.writeFileSync(path.join(shardDir, "20.json"), "{broken");
+    const warnings = [];
+    const warn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(" "));
+    try {
+        const recoveredHost = createHost({ schemaId });
+        const recoveredProcessor = recoveredHost.processor(shardedPins, { name: "sharded_pins" });
+        const recoveredFilter = recoveredHost.filter(shardedPins, { name: "sharded_pins" });
+        recoveredHost.compose({
+            input: "nihao",
+            segments: [{ start: 0, end: 5, candidates: [{ text: "你好" }] }],
+        });
+        assert.deepEqual(
+            recoveredFilter.apply([{ text: "你好" }]).map((candidate) => candidate.text),
+            ["你好"],
+        );
+        assert.equal(recoveredProcessor.process("Control+t"), "accepted");
+        assert.equal(warnings.length, 1);
+        assert.match(warnings[0], /malformed/);
+    } finally {
+        console.warn = warn;
+    }
+    assert.deepEqual(
+        JSON.parse(fs.readFileSync(path.join(shardDir, "20.json"), "utf8")),
+        [["nihao", ["你好"]]],
     );
 });
 
@@ -481,6 +521,8 @@ test("input_stats batches daily shards and sums them across installations", () =
                  "统计：3 条，6 字");
     assert.equal(translator.query("stats/all")[0].text, "统计：3 条，6 字");
     assert.deepEqual(translator.query("stats/1999"), []);
+    assert.deepEqual(translator.query("stats/"), []);
+    assert.deepEqual(translator.query("stats/latest"), []);
 
     const fresh = createHost({ schemaId });
     const freshTranslator = fresh.translator(inputStats, { name: "input_stats" });
@@ -499,7 +541,10 @@ test("input_stats uses getInstallationId before local fallback", () => {
     fs.rmSync(installationFile, { force: true });
     try {
         fs.writeFileSync(installationFile, 'installation_id: "laptop"\n');
-        const host = createHost({ schemaId });
+        const host = createHost({
+            schemaId,
+            config: { input_stats: { installation: "  " } },
+        });
         const processor = host.processor(inputStats, { name: "input_stats" });
         const translator = host.translator(inputStats, { name: "input_stats" });
         host.compose({
