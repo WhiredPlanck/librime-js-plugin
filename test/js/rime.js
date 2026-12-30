@@ -143,6 +143,20 @@ function unsupported(feature, reason) {
     throw new UnsupportedError(feature, reason);
 }
 
+function reportError(error) {
+    console.error(error?.stack ?? String(error));
+}
+
+// Mirrors the binding's IndexArg(): JavaScript ToInt32, then negatives clamp to 0.
+function contextIndex(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 0;
+    const truncated = Math.trunc(number);
+    const unsigned = ((truncated % 4294967296) + 4294967296) % 4294967296;
+    const signed = unsigned >= 2147483648 ? unsigned - 4294967296 : unsigned;
+    return signed < 0 ? 0 : signed;
+}
+
 // ---------------------------------------------------------------------------
 // Candidate, segment and composition views
 // ---------------------------------------------------------------------------
@@ -224,6 +238,13 @@ function parseQueryRange(range) {
     if (range === undefined || range === null) return null;
     const span = checkSpan(range);
     return Object.freeze({ start: span.start, end: span.end });
+}
+
+function overrideString(name, value) {
+    if (typeof value !== "string") {
+        throw new TypeError(`${name} must be a string`);
+    }
+    return value;
 }
 
 function validateCandidateOverrides(overrides) {
@@ -321,11 +342,16 @@ class Candidate {
         const end = readCandidateIndex("end", overrides.end, base.end, input);
         if (end < start) throw new TypeError("candidate end must not come before its start");
         return new Candidate(INTERNAL, {
-            text: overrides.text === undefined ? base.text : String(overrides.text),
-            comment: overrides.comment === undefined ? base.comment : String(overrides.comment),
-            preedit: overrides.preedit === undefined ? base.preedit : String(overrides.preedit),
-            quality: overrides.quality === undefined ? base.quality : Number(overrides.quality),
-            type: overrides.type === undefined ? base.type : String(overrides.type),
+            text: overrides.text === undefined
+                ? base.text : overrideString("text", overrides.text),
+            comment: overrides.comment === undefined
+                ? base.comment : overrideString("comment", overrides.comment),
+            preedit: overrides.preedit === undefined
+                ? base.preedit : overrideString("preedit", overrides.preedit),
+            quality: overrides.quality === undefined
+                ? base.quality : Number(overrides.quality),
+            type: overrides.type === undefined
+                ? base.type : overrideString("type", overrides.type),
             source: base.source,
             start,
             end,
@@ -522,6 +548,83 @@ function pathParts(path) {
     return String(path).split("/").filter((part) => part.length > 0);
 }
 
+function digitsOnly(text) {
+    return text.length > 0 && /^\d+$/.test(text);
+}
+
+function isNumberText(text) {
+    let digits = text;
+    if (digits.startsWith("-")) digits = digits.slice(1);
+    const dot = digits.indexOf(".");
+    if (dot < 0) {
+        return digitsOnly(digits) &&
+            (digits[0] !== "0" || digits.length === 1);
+    }
+    const whole = digits.slice(0, dot);
+    const fraction = digits.slice(dot + 1);
+    return (whole.length === 0 ||
+        (digitsOnly(whole) && (whole[0] !== "0" || whole.length === 1))) &&
+        digitsOnly(fraction);
+}
+
+function scalarValue(value) {
+    if (typeof value !== "string") return value;
+    if (value.length === 0) return null;
+    if (value === "true") return true;
+    if (value === "false") return false;
+    return isNumberText(value) ? Number(value) : value;
+}
+
+function configValue(value) {
+    if (Array.isArray(value)) return value.map(configValue);
+    if (value !== null && typeof value === "object") {
+        const result = {};
+        for (const key of Object.keys(value)) {
+            Object.defineProperty(result, key, {
+                value: configValue(value[key]),
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            });
+        }
+        return result;
+    }
+    return scalarValue(value);
+}
+
+function listIndex(part, allowBare) {
+    if (part.startsWith("@")) {
+        return digitsOnly(part.slice(1)) ? Number(part.slice(1)) : null;
+    }
+    return allowBare && digitsOnly(part) ? Number(part) : null;
+}
+
+function readConfigRaw(root, path, typed) {
+    let node = root;
+    for (const part of pathParts(path)) {
+        if (Array.isArray(node)) {
+            const index = listIndex(part, !typed);
+            if (index === null || index >= node.length) return undefined;
+            node = node[index];
+        } else if (node !== null && typeof node === "object" &&
+                   Object.hasOwn(node, part)) {
+            node = node[part];
+        } else {
+            return undefined;
+        }
+    }
+    return node;
+}
+
+function defineValue(object, key, value) {
+    Object.defineProperty(object, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    });
+}
+
 class Config {
     #root;
 
@@ -533,69 +636,112 @@ class Config {
     }
 
     get(path) {
-        let node = this.#root;
-        for (const part of pathParts(path)) {
-            if (node === null || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, part)) return undefined;
-            node = node[part];
-        }
-        return cloneValue(node);
+        const raw = readConfigRaw(this.#root, path, false);
+        return raw === undefined ? undefined : configValue(cloneValue(raw));
     }
 
     set(path, value) {
         const parts = pathParts(path);
         if (parts.length === 0) return false;
         let node = this.#root;
-        for (const part of parts.slice(0, -1)) {
-            if (node[part] === null || typeof node[part] !== "object" || Array.isArray(node[part])) {
-                node[part] = {};
+        for (let i = 0; i < parts.length; i++) {
+            const part = parts[i];
+            const last = i === parts.length - 1;
+            if (Array.isArray(node)) {
+                const index = listIndex(part, true);
+                if (index === null || index > node.length) return false;
+                if (last) {
+                    node[index] = cloneValue(value);
+                    return true;
+                }
+                if (index === node.length) node.push(null);
+                if (node[index] === null || typeof node[index] !== "object") {
+                    const next = parts[i + 1];
+                    node[index] = next.startsWith("@") ? [] : {};
+                }
+                node = node[index];
+                continue;
+            }
+            if (node === null || typeof node !== "object") return false;
+            if (last) {
+                defineValue(node, part, cloneValue(value));
+                return true;
+            }
+            if (!Object.hasOwn(node, part) ||
+                node[part] === null || typeof node[part] !== "object") {
+                const next = parts[i + 1];
+                defineValue(node, part, next.startsWith("@") ? [] : {});
             }
             node = node[part];
         }
-        node[parts.at(-1)] = cloneValue(value);
-        return true;
+        return false;
     }
 
     getBool(path) {
-        const value = this.get(path);
-        return typeof value === "boolean" ? value : undefined;
+        const raw = readConfigRaw(this.#root, path, true);
+        if (typeof raw === "boolean") return raw;
+        if (typeof raw === "string") {
+            const lower = raw.toLowerCase();
+            if (lower === "true") return true;
+            if (lower === "false") return false;
+        }
+        return undefined;
     }
 
     getInt(path) {
-        const value = this.get(path);
-        return Number.isInteger(value) ? value : undefined;
+        const raw = readConfigRaw(this.#root, path, true);
+        if (Number.isInteger(raw)) return raw;
+        if (typeof raw !== "string" || raw.length === 0) return undefined;
+        if (/^0x[0-9a-fA-F]+$/.test(raw)) {
+            return Number.parseInt(raw.slice(2), 16);
+        }
+        if (!/^[+-]?\d+$/.test(raw)) return undefined;
+        const value = Number(raw);
+        return Number.isSafeInteger(value) ? value : undefined;
     }
 
     getDouble(path) {
-        const value = this.get(path);
-        return typeof value === "number" ? value : undefined;
+        const raw = readConfigRaw(this.#root, path, true);
+        if (typeof raw === "number") return raw;
+        if (typeof raw !== "string" || raw.trim().length === 0) return undefined;
+        const value = Number(raw);
+        return Number.isNaN(value) ? undefined : value;
     }
 
     getString(path) {
-        const value = this.get(path);
-        return typeof value === "string" ? value : undefined;
+        const raw = readConfigRaw(this.#root, path, true);
+        if (typeof raw === "string") return raw;
+        if (typeof raw === "number" || typeof raw === "boolean") {
+            return String(raw);
+        }
+        return undefined;
     }
 
     getListSize(path) {
-        const value = this.get(path);
-        return Array.isArray(value) ? value.length : 0;
+        const raw = readConfigRaw(this.#root, path, true);
+        return Array.isArray(raw) ? raw.length : 0;
     }
 
     isNull(path) {
-        return this.get(path) === null;
+        const raw = readConfigRaw(this.#root, path, true);
+        return raw === null ||
+            (typeof raw === "string" && raw.length === 0);
     }
 
     isValue(path) {
-        const value = this.get(path);
-        return typeof value === "boolean" || typeof value === "number" || typeof value === "string";
+        const raw = readConfigRaw(this.#root, path, true);
+        return raw !== undefined && raw !== null &&
+            typeof raw !== "object";
     }
 
     isList(path) {
-        return Array.isArray(this.get(path));
+        return Array.isArray(readConfigRaw(this.#root, path, true));
     }
 
     isMap(path) {
-        const value = this.get(path);
-        return value !== null && typeof value === "object" && !Array.isArray(value);
+        const value = readConfigRaw(this.#root, path, true);
+        return value !== undefined && value !== null &&
+            typeof value === "object" && !Array.isArray(value);
     }
 
     setBool(path, value) {
@@ -690,7 +836,7 @@ class Context {
     #listeners = new Map();
     #scope = null;
     #composition;
-    #callSegment = null;
+    #call = null;
 
     constructor(token, engine) {
         if (token !== INTERNAL) {
@@ -717,7 +863,7 @@ class Context {
     }
 
     get segment() {
-        return this.#callSegment ?? this.#segments.at(-1) ?? null;
+        return this.#call?.segment ?? this.#segments.at(-1) ?? null;
     }
 
     get segments() {
@@ -898,8 +1044,8 @@ class Context {
     }
 
     popInput(count = 1) {
-        if (this.#caret === 0) return false;
-        const removed = Math.min(count, this.#caret);
+        const removed = contextIndex(count);
+        if (this.#caret < removed) return false;
         this.#input = this.#input.slice(0, this.#caret - removed) + this.#input.slice(this.#caret);
         this.#caret -= removed;
         this.#fire("update");
@@ -907,8 +1053,9 @@ class Context {
     }
 
     deleteInput(count = 1) {
-        if (this.#caret >= this.#input.length) return false;
-        this.#input = this.#input.slice(0, this.#caret) + this.#input.slice(this.#caret + count);
+        const removed = contextIndex(count);
+        if (this.#caret + removed > this.#input.length) return false;
+        this.#input = this.#input.slice(0, this.#caret) + this.#input.slice(this.#caret + removed);
         this.#fire("update");
         return true;
     }
@@ -926,7 +1073,7 @@ class Context {
         const count = segment[CANDIDATES].length;
         if (count === 0) return false;
         // rime prepares index + 1 entries and clamps to the last one.
-        const at = Math.min(Math.max(0, Math.trunc(index)), count - 1);
+        const at = Math.min(contextIndex(index), count - 1);
         if (!segment[SELECT](at)) return false;
         segment.setStatus("selected");
         this.#fire("select");
@@ -938,7 +1085,7 @@ class Context {
         if (!segment) return false;
         const count = segment[CANDIDATES].length;
         if (count === 0) return false;
-        const at = Math.min(Math.max(0, Math.trunc(index)), count - 1);
+        const at = Math.min(contextIndex(index), count - 1);
         if (segment.selectedIndex === at) return false;
         if (!segment[SELECT](at)) return false;
         this.#fire("update");
@@ -949,9 +1096,12 @@ class Context {
         const segment = this.#segments.at(-1);
         if (!segment) return false;
         const candidates = segment[CANDIDATES];
-        if (!Number.isInteger(index) || index < 0 || index >= candidates.length) return false;
-        candidates.splice(index, 1);
-        if (segment.selectedIndex >= candidates.length) segment[SELECT](Math.max(0, candidates.length - 1));
+        const at = contextIndex(index);
+        if (at >= candidates.length) return false;
+        candidates.splice(at, 1);
+        if (segment.selectedIndex >= candidates.length) {
+            segment[SELECT](Math.max(0, candidates.length - 1));
+        }
         this.#fire("delete");
         return true;
     }
@@ -1008,24 +1158,61 @@ class Context {
         this.#fire("propertyUpdate", String(name));
     }
 
+    #canRecompose(member) {
+        const call = this.#call;
+        if (call?.kind === "processor") return;
+        if (call?.kind === "event" && call.order === "after" &&
+            (call.event === "optionUpdate" || call.event === "propertyUpdate")) {
+            return;
+        }
+        throw new Error(
+            `${member} is only available to a processor or an after option/property callback`,
+        );
+    }
+
+    #canSetInput(member) {
+        const call = this.#call;
+        if (call?.kind === "processor") return;
+        if (call?.kind === "event" && call.order === "after" &&
+            call.event === "select") {
+            return;
+        }
+        throw new Error(
+            `${member} is only available to a processor or an after-select callback`,
+        );
+    }
+
+    #requireProcessor(member) {
+        if (this.#call?.kind !== "processor") {
+            throw new Error(`${member} is only available to a processor`);
+        }
+    }
+
     refreshNonConfirmedComposition() {
+        this.#canRecompose("refreshNonConfirmedComposition");
         return true;
     }
 
     clearNonConfirmedComposition() {
+        this.#canRecompose("clearNonConfirmedComposition");
         return true;
     }
 
     setCaretPos(position) {
-        this.#caret = Math.max(0, Math.min(this.#input.length, Number(position)));
+        this.#requireProcessor("setCaretPos");
+        this.#caret = Math.min(this.#input.length, contextIndex(position));
+        this.#fire("update");
     }
 
     setInput(text) {
+        this.#canSetInput("setInput");
         this.#input = String(text);
         this.#caret = this.#input.length;
+        this.#fire("update");
     }
 
     abortComposition() {
+        this.#requireProcessor("abortComposition");
         this.clear();
         this.#fire("abort");
     }
@@ -1055,11 +1242,11 @@ class Context {
             throw new TypeError("context.on() order must be 'before' or 'after'");
         }
         const listeners = this.#listeners.get(event) ?? { before: new Set(), after: new Set() };
-        const listener = (...args) => callback(...args);
-        listeners[order].add(listener);
+        const entry = { callback, owner: this.#scope ?? null };
+        listeners[order].add(entry);
         this.#listeners.set(event, listeners);
         const subscription = new Subscription(INTERNAL, () => {
-            this.#listeners.get(event)?.[order].delete(listener);
+            this.#listeners.get(event)?.[order].delete(entry);
         });
         if (this.#scope) this.#scope.subscriptions.push(subscription);
         return subscription;
@@ -1069,7 +1256,25 @@ class Context {
         const listeners = this.#listeners.get(event);
         if (!listeners) return;
         for (const order of ["before", "after"]) {
-            for (const listener of [...listeners[order]]) listener(...args);
+            for (const entry of [...listeners[order]]) {
+                const previousCall = this.#call;
+                const previousScope = this.#scope;
+                this.#call = {
+                    segment: previousCall?.segment ?? this.#segments.at(-1) ?? null,
+                    kind: "event",
+                    event,
+                    order,
+                };
+                this.#scope = entry.owner;
+                try {
+                    entry.callback(...args);
+                } catch (error) {
+                    reportError(error);
+                } finally {
+                    this.#call = previousCall;
+                    this.#scope = previousScope;
+                }
+            }
         }
     }
 
@@ -1077,14 +1282,19 @@ class Context {
         this.#fire(event, ...args);
     }
 
-    _enter(segment) {
-        const previous = this.#callSegment;
-        this.#callSegment = segment ?? this.#segments.at(-1) ?? null;
+    _enter(segment, kind = "setup") {
+        const previous = this.#call;
+        this.#call = {
+            segment: segment ?? this.#segments.at(-1) ?? null,
+            kind,
+            event: null,
+            order: null,
+        };
         return previous;
     }
 
     _leave(previous) {
-        this.#callSegment = previous;
+        this.#call = previous;
     }
 
     _scopeFor(component) {
@@ -1101,7 +1311,7 @@ class Context {
         this.#input = input;
         this.#caret = caret;
         this.#segments.length = 0;
-        this.#callSegment = null;
+        this.#call = null;
     }
 
     _historyPush(record) {
@@ -1306,6 +1516,27 @@ function dataPrefix(prefix) {
     return parts.join("/") + (trailing ? "/" : "");
 }
 
+const jsDataRoot = path.join(userDataDir, "js-data");
+
+function canonicalOrWeak(target) {
+    let current = path.resolve(target);
+    const tail = [];
+    while (!fs.existsSync(current)) {
+        const parent = path.dirname(current);
+        if (parent === current) break;
+        tail.unshift(path.basename(current));
+        current = parent;
+    }
+    return path.join(fs.realpathSync(current), ...tail);
+}
+
+function isWithin(parent, child) {
+    const relative = path.relative(parent, child);
+    return relative === "" ||
+        (relative !== ".." && !relative.startsWith(`..${path.sep}`) &&
+         !path.isAbsolute(relative));
+}
+
 let nextTemporaryId = 0;
 
 class ComponentData {
@@ -1318,14 +1549,40 @@ class ComponentData {
         this.#directory = directory;
     }
 
+    #canonicalDirectory() {
+        const root = canonicalOrWeak(jsDataRoot);
+        const expected = path.join(root,
+            path.relative(jsDataRoot, this.#directory));
+        const directory = canonicalOrWeak(this.#directory);
+        if (!isWithin(root, directory) || directory !== expected) {
+            throw new Error("component data directory is outside its boundary");
+        }
+        return directory;
+    }
+
     #resolve(name, operation) {
-        return path.join(this.#directory, ...dataPathParts(name, operation));
+        const relative = dataPathParts(name, operation);
+        const directory = this.#canonicalDirectory();
+        const target = path.join(directory, ...relative);
+        if (!isWithin(directory, canonicalOrWeak(target))) {
+            throw new Error(
+                `${operation} path must stay inside the component data directory`,
+            );
+        }
+        return target;
     }
 
     #write(target, bytes, name) {
+        const directory = this.#canonicalDirectory();
+        if (!isWithin(directory, canonicalOrWeak(target))) {
+            throw new Error("write path must stay inside the component data directory");
+        }
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        const temporaryDirectory = path.join(this.#directory, ".tmp");
+        const temporaryDirectory = path.join(directory, ".tmp");
         fs.mkdirSync(temporaryDirectory, { recursive: true });
+        if (!isWithin(directory, canonicalOrWeak(temporaryDirectory))) {
+            throw new Error("component data temporary directory is outside its boundary");
+        }
         const temporary = path.join(
             temporaryDirectory,
             `write-${process.pid}-${Date.now()}-${nextTemporaryId++}`,
@@ -1348,27 +1605,29 @@ class ComponentData {
             throw new TypeError("list prefix must be a string");
         }
         const wanted = dataPrefix(prefix ?? "");
+        const directory = this.#canonicalDirectory();
         let stats;
         try {
-            stats = fs.statSync(this.#directory);
+            stats = fs.statSync(directory);
         } catch (error) {
             if (error.code === "ENOENT") return [];
             throw error;
         }
         if (!stats.isDirectory()) throw new Error("component data path is not a directory");
         const files = [];
-        const walk = (directory, relative) => {
-            for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const walk = (current, relative) => {
+            for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
                 const entryPath = relative ? `${relative}/${entry.name}` : entry.name;
                 if (entryPath === ".tmp" || entryPath.startsWith(".tmp/")) continue;
+                if (entry.isSymbolicLink()) continue;
                 if (entry.isDirectory()) {
-                    walk(path.join(directory, entry.name), entryPath);
+                    walk(path.join(current, entry.name), entryPath);
                 } else if (entry.isFile() && (!wanted || entryPath.startsWith(wanted))) {
                     files.push(entryPath);
                 }
             }
         };
-        walk(this.#directory, "");
+        walk(directory, "");
         files.sort();
         return files;
     }
@@ -1467,9 +1726,9 @@ export function componentData(engine, options) {
             throw new Error("componentData requires an active schema for schema scope");
         }
         checkDataSegment(schemaId, "schema id");
-        directory = path.join(userDataDir, "js-data", "schema", schemaId, options.name);
+        directory = path.join(jsDataRoot, "schema", schemaId, options.name);
     } else {
-        directory = path.join(userDataDir, "js-data", "user", options.name);
+        directory = path.join(jsDataRoot, "user", options.name);
     }
     return new ComponentData(INTERNAL, directory);
 }

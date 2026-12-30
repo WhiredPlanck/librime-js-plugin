@@ -52,6 +52,8 @@ const MODIFIERS = new Map([
     ["Ctrl", MASKS.CONTROL],
     ["Alt", MASKS.ALT],
     ["Super", MASKS.SUPER],
+    ["Hyper", MASKS.HYPER],
+    ["Meta", MASKS.META],
     ["Caps", MASKS.LOCK],
     ["Lock", MASKS.LOCK],
     ["Release", MASKS.RELEASE],
@@ -87,6 +89,12 @@ export function key(repr, { release = false } = {}) {
     });
 }
 
+const COMPONENT_STATE = Symbol("component.state");
+
+function reportHostError(error) {
+    console.error(error?.stack ?? String(error));
+}
+
 function materialize(output, defaults) {
     if (output instanceof Candidate) return output;
     if (typeof output === "string") return __host.makeCandidate({ text: output }, defaults);
@@ -98,30 +106,54 @@ function candidatesOf(translation, defaults) {
     return [...translation].map((candidate) => materialize(candidate, defaults));
 }
 
+function invoke(component, kind, segment, callback) {
+    const context = component.info.engine.context;
+    const previousScope = context._scopeFor(component[COMPONENT_STATE]);
+    const previousCall = context._enter(segment, kind);
+    try {
+        return callback();
+    } finally {
+        context._leave(previousCall);
+        context._unscope(previousScope);
+    }
+}
+
 function makeComponent(host, module, info) {
-    const state = { subscriptions: [] };
+    const state = { subscriptions: [], disposed: false };
     const context = host.engine.context;
-    const previous = context._scopeFor(state);
     let handlers;
+    const previousScope = context._scopeFor(state);
     try {
         handlers = typeof module.create === "function" ? module.create(info) : module;
+    } catch (error) {
+        reportHostError(error);
+        handlers = {};
     } finally {
-        context._unscope(previous);
+        context._unscope(previousScope);
     }
-    if (!handlers || typeof handlers !== "object") throw new TypeError("create() must return an object");
-    return {
+    if (!handlers || typeof handlers !== "object") {
+        reportHostError(new TypeError("create() must return an object"));
+        handlers = {};
+    }
+    const component = {
         info,
         handlers,
         dispose() {
+            if (state.disposed) return;
+            state.disposed = true;
             const dispose = handlers.dispose ?? handlers[Symbol.dispose];
             try {
-                dispose?.call(handlers);
+                invoke(component, "setup", null, () => dispose?.call(handlers));
+            } catch (error) {
+                reportHostError(error);
             } finally {
                 for (const subscription of state.subscriptions) subscription.off();
                 state.subscriptions.length = 0;
             }
         },
     };
+    Object.defineProperty(component, COMPONENT_STATE, { value: state });
+    return component;
 }
 
 /** Creates a mock engine plus the helpers a test needs to drive a component. */
@@ -164,20 +196,20 @@ export function createHost(options = {}) {
                 ...component,
                 query(input, segment = null, limit = 0) {
                     const range = segment ?? context.segments.at(-1) ?? __host.makeSegment({ start: 0, end: input.length }, "test");
-                    const previous = context._enter(range);
-                    let output;
-                    try {
-                        output = component.handlers.translate?.(input, range) ?? [];
-                    } finally {
-                        context._leave(previous);
-                    }
                     const defaults = { type: name, start: range.start, end: range.end, input: context.input };
-                    const results = [];
-                    for (const candidate of output) {
-                        results.push(materialize(candidate, defaults));
-                        if (limit > 0 && results.length >= limit) break;
-                    }
-                    return results;
+                    return invoke(component, "translator", range, () => {
+                        const results = [];
+                        try {
+                            const output = component.handlers.translate?.(input, range) ?? [];
+                            for (const candidate of output) {
+                                results.push(materialize(candidate, defaults));
+                                if (limit > 0 && results.length >= limit) break;
+                            }
+                        } catch (error) {
+                            reportHostError(error);
+                        }
+                        return results;
+                    });
                 },
             };
         },
@@ -192,18 +224,26 @@ export function createHost(options = {}) {
                     const range = segment ?? context.segments.at(-1) ?? __host.makeSegment({ start: 0, end: context.input.length }, "test");
                     const defaults = { type: name, start: range.start, end: range.end, input: context.input };
                     const upstream = candidatesOf(translation, defaults);
-                    if (typeof component.handlers.tagsMatch === "function" && !component.handlers.tagsMatch(range)) {
-                        return upstream;
+                    if (typeof component.handlers.tagsMatch === "function") {
+                        let matches = false;
+                        try {
+                            matches = invoke(component, "filter", range,
+                                () => component.handlers.tagsMatch(range));
+                        } catch (error) {
+                            reportHostError(error);
+                        }
+                        if (!matches) return upstream;
                     }
                     if (typeof component.handlers.filter !== "function") return upstream;
-                    const previous = context._enter(range);
-                    let output;
-                    try {
-                        output = component.handlers.filter(upstream) ?? [];
-                    } finally {
-                        context._leave(previous);
-                    }
-                    return [...output].map((candidate) => materialize(candidate, defaults));
+                    return invoke(component, "filter", range, () => {
+                        try {
+                            const output = component.handlers.filter(upstream) ?? [];
+                            return [...output].map((candidate) => materialize(candidate, defaults));
+                        } catch (error) {
+                            reportHostError(error);
+                            return upstream;
+                        }
+                    });
                 },
             };
         },
@@ -217,17 +257,18 @@ export function createHost(options = {}) {
                 process(input, options) {
                     const event = typeof input === "string" ? key(input, options) : input;
                     if (!event || typeof event !== "object") throw new TypeError("process() needs a key");
-                    const previous = context._enter(null);
-                    let result;
-                    try {
-                        result = component.handlers.process?.(event) ?? "noop";
-                    } finally {
-                        context._leave(previous);
-                    }
-                    if (!["accepted", "rejected", "noop"].includes(result)) {
-                        throw new TypeError(`process() returned ${result}; expected accepted, rejected or noop`);
-                    }
-                    return result;
+                    return invoke(component, "processor", null, () => {
+                        try {
+                            const result = component.handlers.process?.(event) ?? "noop";
+                            if (!["accepted", "rejected", "noop"].includes(result)) {
+                                throw new TypeError(`process() returned ${result}; expected accepted, rejected or noop`);
+                            }
+                            return result;
+                        } catch (error) {
+                            reportHostError(error);
+                            return "noop";
+                        }
+                    });
                 },
             };
         },
@@ -239,14 +280,21 @@ export function createHost(options = {}) {
             return {
                 ...component,
                 segment() {
-                    const segmentation = {
-                        input: context.input,
-                        segments: context.segments,
-                        segment: context.segment,
-                        currentStart: context.composition.currentStart,
-                        currentEnd: context.composition.currentEnd,
-                    };
-                    return component.handlers.segment?.(segmentation) ?? undefined;
+                    return invoke(component, "segmentor", null, () => {
+                        const segmentation = {
+                            input: context.input,
+                            segments: context.segments,
+                            segment: context.segment,
+                            currentStart: context.composition.currentStart,
+                            currentEnd: context.composition.currentEnd,
+                        };
+                        try {
+                            return component.handlers.segment?.(segmentation) ?? undefined;
+                        } catch (error) {
+                            reportHostError(error);
+                            return undefined;
+                        }
+                    });
                 },
             };
         },

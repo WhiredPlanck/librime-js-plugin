@@ -22,6 +22,17 @@ import {
 } from "rime";
 import { createHost, key } from "./harness.js";
 
+function captureErrors(action) {
+    const errors = [];
+    const original = console.error;
+    console.error = (...args) => errors.push(args.join(" "));
+    try {
+        return { result: action(), errors };
+    } finally {
+        console.error = original;
+    }
+}
+
 test("a candidate is a view with no own fields", () => {
     const host = createHost();
     const segment = host.addSegment({ start: 0, end: 2, candidates: [{ text: "你好" }] });
@@ -207,6 +218,8 @@ test("candidate with() validates range overrides", () => {
     assert.throws(() => candidate.with({ start: "1" }), /start must be a number/);
     assert.throws(() => candidate.with({ start: 2, end: 1 }), /end must not come before its start/);
     assert.throws(() => candidate.with({ source: "x" }), /cannot change 'source'/);
+    assert.throws(() => candidate.with({ text: 1 }), /text must be a string/);
+    assert.throws(() => candidate.with({ comment: null }), /comment must be a string/);
 
     const emoji_host = createHost();
     emoji_host.compose({
@@ -271,6 +284,35 @@ test("config reads nested paths and reports absent values", () => {
     assert.equal(config.get("missing/path"), undefined);
     assert.deepEqual(config.get("key_binder"), { drop_cand: "Control+d" });
     assert.equal(config.getListSize("missing"), 0);
+
+    const rich = createHost({
+        config: {
+            labels: ["first", "second"],
+            text_number: "0012",
+            number: "12",
+            flag: "true",
+            empty: "",
+        },
+    }).engine.schema.config;
+    assert.equal(rich.getString("labels/@0"), "first");
+    assert.equal(rich.getInt("labels/0"), undefined);
+    assert.equal(rich.get("labels/1"), "second");
+    assert.equal(rich.get("text_number"), "0012");
+    assert.equal(rich.get("number"), 12);
+    assert.equal(rich.getInt("number"), 12);
+    assert.equal(rich.getDouble("labels/@0"), undefined);
+    assert.equal(rich.getBool("flag"), true);
+    assert.equal(rich.getBool("number"), undefined);
+    assert.equal(rich.getString("number"), "12");
+    assert.equal(rich.get("empty"), null);
+    assert.equal(rich.isNull("empty"), true);
+    assert.equal(rich.isList("labels"), true);
+    assert.equal(rich.isMap("labels/@0"), false);
+    assert.equal(rich.set("labels/@0", "x"), true);
+    assert.equal(rich.get("labels/@0"), "x");
+    rich.set("__proto__", { polluted: true });
+    assert.equal(rich.get("__proto__/polluted"), true);
+    assert.equal({}.polluted, undefined);
 });
 
 test("context actions emit events and keep commit history", () => {
@@ -550,6 +592,8 @@ test("keys carry the modifiers a processor reads", () => {
     assert.equal(key("Return").keycode, 0xff0d);
     assert.equal(key("Control+d", { release: true }).release, true);
     assert.equal(control.modifier & KeyModifier.Control, KeyModifier.Control);
+    assert.equal(key("Hyper+a").modifier & KeyModifier.Hyper, KeyModifier.Hyper);
+    assert.equal(key("Meta+a").modifier & KeyModifier.Meta, KeyModifier.Meta);
     assert.equal(Object.isFrozen(KeyModifier), true);
 });
 
@@ -578,6 +622,204 @@ test("a segmentor receives the segmentation and returns its result", () => {
         { name: "whole" },
     );
     assert.deepEqual(segmentor.segment(), { segments: [{ start: 0, end: 2 }], stop: true });
+});
+
+test("host handlers keep their scope and use documented fallbacks", () => {
+    const what = captureErrors(() => {
+        const host = createHost();
+        const context = host.context;
+        const commits = [];
+        const translator = host.translator({
+            create({ engine }) {
+                engine.context.on("update", () => {
+                    engine.context.on("commit", () => commits.push("nested"));
+                });
+                return {
+                    *translate() {
+                        const segment = engine.context.segment;
+                        yield "first";
+                        throw new Error("translation failed");
+                    },
+                };
+            },
+        }, { name: "failing_translator" });
+        const segment = host.addSegment({ start: 0, end: 1, candidates: [] });
+        assert.deepEqual(translator.query("a", segment).map((c) => c.text), ["first"]);
+
+        host.compose({ input: "a", segments: [{ start: 0, end: 1, candidates: [{ text: "甲" }] }] });
+        host.update();
+        host.context.commit();
+        assert.deepEqual(commits, ["nested"]);
+        translator.dispose();
+        host.compose({ input: "a", segments: [{ start: 0, end: 1, candidates: [{ text: "甲" }] }] });
+        host.context.commit();
+        assert.deepEqual(commits, ["nested"]);
+
+        const filter = host.filter({
+            *filter() {
+                yield "ignored";
+                throw new Error("filter failed");
+            },
+        }, { name: "failing_filter" });
+        assert.deepEqual(filter.apply([{ text: "upstream" }]).map((c) => c.text), ["upstream"]);
+
+        const processor = host.processor({
+            process() { return "bogus"; },
+        }, { name: "bad_processor" });
+        assert.equal(processor.process("a"), "noop");
+
+        const segmentor = host.segmentor({
+            segment() { throw new Error("segment failed"); },
+        }, { name: "bad_segmentor" });
+        assert.equal(segmentor.segment(), undefined);
+
+        const invalid = host.translator({
+            *translate() {
+                yield "ok";
+                yield 1;
+                yield "never";
+            },
+        }, { name: "invalid_candidate" });
+        assert.deepEqual(invalid.query("x").map((c) => c.text), ["ok"]);
+
+        const disabled = host.translator({
+            create() { throw new Error("create failed"); },
+        }, { name: "disabled" });
+        assert.deepEqual(disabled.query("x"), []);
+
+        const updates = [];
+        const disposing = host.filter({
+            create({ engine }) {
+                engine.context.on("update", () => updates.push("ran"));
+                return { dispose() { throw new Error("dispose failed"); } };
+            },
+        }, { name: "disposing" });
+        disposing.dispose();
+        disposing.dispose();
+        context.pushInput("y");
+        assert.deepEqual(updates, []);
+
+        const seen = [];
+        context.on("update", () => {
+            seen.push("first");
+            throw new Error("event failed");
+        });
+        context.on("update", () => seen.push("second"));
+        context.pushInput("x");
+        assert.deepEqual(seen, ["first", "second"]);
+        return context;
+    });
+    assert.ok(what.result);
+    assert.equal(what.errors.length, 8);
+    assert.ok(what.errors.every((message) => /failed|bogus|translation|expects a string|candidate spec/.test(message)));
+});
+
+test("context callback permissions match native entry points", () => {
+    const { result: host, errors } = captureErrors(() => {
+        const host = createHost();
+        host.compose({ input: "a", segments: [{ start: 0, end: 1, candidates: [{ text: "甲" }] }] });
+        const context = host.context;
+        const restricted = host.translator({
+            *translate() {
+                context.refreshNonConfirmedComposition();
+                yield "ok";
+            },
+        }, { name: "restricted_context" });
+        assert.deepEqual(restricted.query("a").map((c) => c.text), []);
+
+        const before = [];
+        const after = [];
+        context.on("select", () => {
+            try { context.setInput("before"); }
+            catch (error) { before.push(error.message); }
+        }, { order: "before" });
+        context.on("select", () => {
+            context.setInput("after");
+            after.push(context.input);
+        }, { order: "after" });
+        assert.equal(context.select(0), true);
+        assert.match(before[0], /only available to a processor or an after-select callback/);
+        assert.deepEqual(after, ["after"]);
+
+        const optionErrors = [];
+        let refreshed = false;
+        context.on("optionUpdate", () => {
+            try { context.refreshNonConfirmedComposition(); }
+            catch (error) { optionErrors.push(error.message); }
+        }, { order: "before" });
+        context.on("optionUpdate", () => {
+            refreshed = context.refreshNonConfirmedComposition();
+        }, { order: "after" });
+        context.setOption("test", true);
+        assert.match(optionErrors[0], /after option\/property callback/);
+        assert.equal(refreshed, true);
+
+        const processor = host.processor({
+            process() {
+                context.refreshNonConfirmedComposition();
+                context.clearNonConfirmedComposition();
+                context.setInput("work");
+                context.setCaretPos(1);
+                return "accepted";
+            },
+        }, { name: "permitted" });
+        host.compose({ input: "a", segments: [{ start: 0, end: 1, candidates: [{ text: "甲" }] }] });
+        assert.equal(processor.process("a"), "accepted");
+        assert.equal(context.input, "work");
+        assert.equal(context.caretPos, 1);
+        return host;
+    });
+    assert.ok(host);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /only available to a processor or an after option\/property callback/);
+});
+
+test("context indices clamp and truncate like native bindings", () => {
+    const host = createHost();
+    host.compose({
+        input: "ab",
+        segments: [{ start: 0, end: 2, candidates: [{ text: "a" }, { text: "b" }] }],
+    });
+    const context = host.context;
+    assert.equal(context.popInput(-1), true);
+    assert.equal(context.input, "ab");
+    assert.equal(context.deleteCandidate(-1), true);
+    assert.equal(context.segments[0].getCandidateAt(0).text, "b");
+    assert.equal(context.select(-1), true);
+    assert.equal(context.segments[0].selectedIndex, 0);
+    assert.equal(context.deleteCandidate(1.9), false);
+});
+
+test("componentData rejects symlinks out of its directory", () => {
+    const suffix = `${process.pid}_${Date.now()}`;
+    const root = path.join(userDataDir, "js-data", "user");
+    const victim = path.join(root, `host_data_victim_${suffix}`);
+    const attacker = path.join(root, `host_data_attacker_${suffix}`);
+    const linked = path.join(root, `host_data_linked_${suffix}`);
+    fs.mkdirSync(victim, { recursive: true });
+    fs.mkdirSync(attacker, { recursive: true });
+    fs.writeFileSync(path.join(victim, "secret.txt"), "secret");
+    fs.symlinkSync(path.join(victim, "secret.txt"), path.join(attacker, "secret.txt"));
+    fs.symlinkSync(victim, linked);
+    try {
+        const engine = createHost().engine;
+        const fileLink = componentData(engine, {
+            name: `host_data_attacker_${suffix}`,
+            scope: "user",
+        });
+        assert.throws(() => fileLink.readText("secret.txt"),
+            /inside the component data directory/);
+        const directoryLink = componentData(engine, {
+            name: `host_data_linked_${suffix}`,
+            scope: "user",
+        });
+        assert.throws(() => directoryLink.readText("secret.txt"),
+            /outside its boundary/);
+    } finally {
+        for (const target of [attacker, victim, linked]) {
+            fs.rmSync(target, { recursive: true, force: true });
+        }
+    }
 });
 
 test("entries the host cannot provide fail loudly", () => {
