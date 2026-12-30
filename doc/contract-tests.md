@@ -57,7 +57,8 @@ When changing behaviour, cover the relevant public contract:
 - learnable candidate specs, `weight`/`commitCount`, native phrase
   materialisation and user-dictionary learning/deletion;
 - config paths, list indices and value conversion;
-- context reads, composition actions and entry-point permissions;
+- context reads, composition actions, empty-input placeholder requests and
+  entry-point permissions;
 - event subscriptions, errors and destruction;
 - module resolution, aliases, identity and config namespaces;
 - `engine.shared`, `store`, `componentData` and file/path/UTF-8 validation;

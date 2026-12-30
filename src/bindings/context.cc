@@ -8,10 +8,13 @@
 #include <rime/key_event.h>
 #include <rime/menu.h>
 
+#include <boost/signals2/connection.hpp>
+
 #include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,6 +35,11 @@ namespace js {
 namespace {
 
 using SubscriptionRef = std::shared_ptr<Subscription>;
+
+// Boost.Signals2 runs grouped slots before ungrouped ones. Rime connects its
+// own handlers ungrouped, so group 0 puts "before" subscriptions ahead of
+// them, while "after" stays ungrouped and keeps its place after Rime.
+constexpr int kBeforeRimeGroup = 0;
 
 // What a context wrapper carries besides the engine: the runtime that owns it,
 // so a member can ask which entry point is running.
@@ -617,6 +625,92 @@ JSValue SetProperty(JSContext* ctx,
     });
 }
 
+struct PlaceholderRequest {
+    std::set<std::string> tags;
+    boost::signals2::connection connection;
+};
+
+bool ReadShowOnEmptyTags(JSContext* ctx,
+                         int argc,
+                         JSValueConst* argv,
+                         std::set<std::string>* tags) {
+    if (argc < 1 || JS_IsUndefined(argv[0])) {
+        return true;
+    }
+    const auto reject = [ctx]() {
+        JS_ThrowTypeError(
+            ctx, "showOnEmpty tags must be an array of non-empty strings");
+        return false;
+    };
+    if (!JS_IsArray(argv[0])) {
+        return reject();
+    }
+    const Value length = js::GetProperty(ctx, argv[0], "length");
+    const int32_t count = ToInt32(ctx, length.get());
+    for (int32_t index = 0; index < count; ++index) {
+        const Value element =
+            js::GetElement(ctx, argv[0], static_cast<uint32_t>(index));
+        if (!JS_IsString(element.get())) {
+            return reject();
+        }
+        std::string tag = ToString(ctx, element.get());
+        if (tag.empty()) {
+            return reject();
+        }
+        tags->insert(std::move(tag));
+    }
+    return true;
+}
+
+bool CanInsertEmptyPlaceholder(const Composition& composition) {
+    if (composition.empty()) {
+        return true;
+    }
+    const Segment& back = composition.back();
+    return composition.size() == 1 && back.start == 0 && back.end == 0 &&
+           back.HasTag("placeholder");
+}
+
+void InsertEmptyPlaceholder(Context* ctx, const std::set<std::string>& tags) {
+    if (!ctx || !ctx->input().empty()) {
+        return;
+    }
+    Composition& composition = ctx->composition();
+    if (!CanInsertEmptyPlaceholder(composition)) {
+        return;
+    }
+    Segment placeholder(0, 0);
+    placeholder.tags.insert("placeholder");
+    placeholder.tags.insert(tags.begin(), tags.end());
+    composition.AddSegment(std::move(placeholder));
+}
+
+JSValue ShowOnEmpty(JSContext* ctx,
+                    JSValueConst self,
+                    int argc,
+                    JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        const CallStack& calls = SelfState(ctx, self).runtime->calls();
+        if (calls.kind() != EntryKind::event || !calls.CanShowOnEmpty()) {
+            throw Exception(
+                "showOnEmpty is only available in a commit callback", "");
+        }
+        std::set<std::string> tags;
+        if (!ReadShowOnEmptyTags(ctx, argc, argv, &tags)) {
+            return JS_EXCEPTION;
+        }
+        Context* context = Self(ctx, self);
+        auto request = std::make_shared<PlaceholderRequest>();
+        request->tags = std::move(tags);
+        request->connection = context->update_notifier().connect(
+            kBeforeRimeGroup, [request](Context* ctx) {
+                request->connection.disconnect();
+                InsertEmptyPlaceholder(ctx, request->tags);
+            });
+        return JS_UNDEFINED;
+    });
+}
+
 struct SubscriptionHandle {
     SubscriptionRef subscription;
 };
@@ -648,11 +742,6 @@ Value MakeSubscription(JSContext* ctx,
 }
 
 enum class EventOrder { before, after };
-
-// Boost.Signals2 runs grouped slots before ungrouped ones. Rime connects its
-// own handlers ungrouped, so group 0 puts "before" subscriptions ahead of
-// them, while "after" stays ungrouped and keeps its place after Rime.
-constexpr int kBeforeRimeGroup = 0;
 
 std::optional<EventOrder> ParseEventOrder(JSContext* ctx,
                                           JSValueConst options) {
@@ -690,6 +779,7 @@ CallPermissions PermissionsForEvent(const std::string& event,
         order == EventOrder::after &&
         (event == "optionUpdate" || event == "propertyUpdate");
     permissions.can_set_input = event == "select" && order == EventOrder::after;
+    permissions.can_show_on_empty = event == "commit";
     return permissions;
 }
 
@@ -872,6 +962,7 @@ void RegisterContext(JSContext* ctx, JSClassID* class_id) {
         {"setOption", SetOption, 2},
         {"getProperty", GetProperty, 1},
         {"setProperty", SetProperty, 2},
+        {"showOnEmpty", ShowOnEmpty, 1},
         {"on", On, 3},
     };
     DefineClass(ctx, "Context", class_id, kMethods,

@@ -68,6 +68,7 @@ private:
 struct CallPermissions {
     bool can_recompose = false;
     bool can_set_input = false;
+    bool can_show_on_empty = false;
 };
 
 // The scopes of the calls in progress. A wrapper created during a call outlives
@@ -90,6 +91,7 @@ public:
     SegmentAnchor CurrentSegment() const;
     bool CanRecompose() const;
     bool CanSetInput() const;
+    bool CanShowOnEmpty() const;
     // The subscription keeper for the innermost call, so an event callback can
     // publish a nested context.on() to the component that owns the callback.
     KeepFunction CurrentKeeper() const;

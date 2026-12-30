@@ -837,6 +837,7 @@ class Context {
     #scope = null;
     #composition;
     #call = null;
+    #emptyRequests = [];
 
     constructor(token, engine) {
         if (token !== INTERNAL) {
@@ -1158,6 +1159,46 @@ class Context {
         this.#fire("propertyUpdate", String(name));
     }
 
+    showOnEmpty(tags) {
+        const call = this.#call;
+        if (call?.kind !== "event" || call.event !== "commit") {
+            throw new Error("showOnEmpty is only available in a commit callback");
+        }
+        if (tags === undefined) {
+            tags = [];
+        } else if (!Array.isArray(tags) ||
+                   tags.some((tag) => typeof tag !== "string" || tag.length === 0)) {
+            throw new TypeError("showOnEmpty tags must be an array of non-empty strings");
+        }
+        this.#emptyRequests.push([...tags]);
+    }
+
+    #materializeEmptyRequest() {
+        if (this.#emptyRequests.length === 0) return;
+        const requests = this.#emptyRequests;
+        this.#emptyRequests = [];
+        if (this.#input !== "") return;
+        if (this.#segments.length > 0) {
+            if (this.#segments.length !== 1) return;
+            const back = this.#segments[0];
+            if (back.start !== 0 || back.end !== 0 || !back.hasTag("placeholder")) return;
+            for (const request of requests) {
+                for (const tag of request) back.addTag(tag);
+            }
+            return;
+        }
+        const tags = new Set(["placeholder"]);
+        for (const request of requests) {
+            for (const tag of request) tags.add(tag);
+        }
+        this.#segments.push(makeSegment({
+            start: 0,
+            end: 0,
+            status: "guess",
+            tags: [...tags],
+        }, "test", this.#input));
+    }
+
     #canRecompose(member) {
         const call = this.#call;
         if (call?.kind === "processor") return;
@@ -1254,8 +1295,11 @@ class Context {
 
     #fire(event, ...args) {
         const listeners = this.#listeners.get(event);
-        if (!listeners) return;
         for (const order of ["before", "after"]) {
+            if (event === "update" && order === "after") {
+                this.#materializeEmptyRequest();
+            }
+            if (!listeners) continue;
             for (const entry of [...listeners[order]]) {
                 const previousCall = this.#call;
                 const previousScope = this.#scope;

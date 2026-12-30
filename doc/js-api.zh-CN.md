@@ -756,6 +756,35 @@ for (const segment of context.segments) {
 "<name> is only available to a processor"
 ```
 
+### 仅提交回调可用
+
+| 方法 | 结果 |
+| --- | --- |
+| `showOnEmpty(tags?)` | 无返回值 |
+
+`showOnEmpty(tags?)` 为提交之后的下一次组合更新请求一个零长度占位分段。`tags` 可选；提供时必须是仅包含非空字符串的数组。宿主始终添加保留标签 `placeholder`，等待提交触发的更新，并在 Rime 重新计算组合之前插入分段，但只有下一次更新时输入仍为空才会插入；如果之前已经出现输入，请求会丢弃。同一次提交中的多次调用会合并标签。
+
+这不是 Rime 原生 API：没有分段时，Rime 会跳过分段器并裁剪掉空分段，翻译器无法为空输入产生候选。在 `commit` 回调中，当翻译器会响应某个标签时再请求它：
+
+```js
+context.on("commit", () => {
+    context.showOnEmpty(["prediction"]);
+});
+
+// 翻译器中：
+if (input === "" && segment.hasTag("prediction")) {
+    yield { text: "next" };
+}
+```
+
+用自己的标签来限定翻译器、过滤器和处理器；保留的 `placeholder` 标签标识这个分段。正常输入会通过分段器路径替换占位分段，`clear()` / `abortComposition()` 会移除它。只有翻译器会为某个标签产出候选时才请求；否则占位分段会留下空组合。在 `commit` 回调之外调用会抛错：
+
+```text
+"showOnEmpty is only available in a commit callback"
+```
+
+无效的 `tags` 抛出 `TypeError`。
+
 ## 事件订阅
 
 使用 `context.on(name, callback, options?)`：

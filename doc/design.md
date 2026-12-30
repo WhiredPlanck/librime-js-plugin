@@ -205,6 +205,16 @@ destroyed. A subscription can run before or after Rime's own handler; the
 logged and swallowed so it cannot unwind into Rime. The `update` callback runs
 during composition and may re-enter.
 
+Empty-input candidates use a narrow `context.showOnEmpty(tags?)` request from a
+`commit` callback. Rime has no empty-input segment or menu API; without a
+zero-length segment, translators do not run and frontends see no menu. The host
+owns the reserved `placeholder` tag, the next-update timing and the segment
+shape, so scripts never mutate `Composition` or depend on notifier groups. The
+request is one-shot and applies only when the next update still has empty
+input; multiple calls merge tags. This is a plugin-specific semantic API
+because no rime counterpart exists; it is named for showing candidates on empty
+input rather than for the placeholder mechanism.
+
 ## Keys are parsed by Rime
 
 Key names belong to Rime's key table, not to a JavaScript parser. Comparing

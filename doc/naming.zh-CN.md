@@ -56,6 +56,7 @@
 | 拼写变换 | `Projection` | `rime.projection()` |
 | OpenCC 转换器 | `Opencc` | `rime.opencc()` |
 | 事件 | `commit_notifier().connect()` | `context.on("commit")` |
+| 空输入候选 | rime 中没有对应概念（空输入时没有分段） | `context.showOnEmpty(tags)` |
 | 按键解析 | `KeyEvent::Parse()`、`KeySequence::Parse()` | `parseKey()`、`parseSequence()` |
 | 切换方案 | `Engine::ApplySchema(Schema*)` | `engine.applySchema(id)` |
 | 方案标识 | `Schema::schema_id()` | `schema.schemaId` |
@@ -76,6 +77,7 @@
 - `candidate.kind`、`candidate.phrase` 和 `dictionary().decode(candidate)` 是只读元数据视图或副本，不是 librime 对象或句柄。
 - `schema(id)` 是快照工厂，不是活的 `Schema` 句柄；`configFile()` 返回由句柄持有的配置文档，`save()` 必须显式调用。
 - `context.on()` 返回 `Subscription`，rime 返回的是 signals2 connection。
+- `context.showOnEmpty()` 是仅在提交回调中可用、为空输入的下一次更新请求零长度占位分段的接口；rime 中没有对应操作。
 
 ## 类型声明和覆盖检查
 

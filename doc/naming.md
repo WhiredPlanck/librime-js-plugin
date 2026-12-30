@@ -68,6 +68,7 @@ values.
 | spelling algebra | `Projection` | `rime.projection()` |
 | OpenCC converter | `Opencc` | `rime.opencc()` |
 | events | `commit_notifier().connect()` | `context.on("commit")` |
+| empty-input candidates | not in rime (no segment exists on empty input) | `context.showOnEmpty(tags)` |
 | key parsing | `KeyEvent::Parse()`, `KeySequence::Parse()` | `parseKey()`, `parseSequence()` |
 | schema switch | `Engine::ApplySchema(Schema*)` | `engine.applySchema(id)` |
 | schema identity | `Schema::schema_id()` | `schema.schemaId` |
@@ -107,6 +108,8 @@ stays the deployer snapshot.
 - `schema(id)` is a snapshot factory, not a live `Schema` handle; `configFile()`
   returns an owned config document whose `save()` is explicit.
 - `context.on()` returns a `Subscription`; rime returns a signals2 connection.
+- `context.showOnEmpty()` is a commit-only request for a zero-length placeholder
+  segment on the next empty input update; rime has no corresponding action.
 
 ## Type declarations and coverage
 

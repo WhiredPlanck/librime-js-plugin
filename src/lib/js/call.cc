@@ -75,6 +75,10 @@ bool CallStack::CanSetInput() const {
     return !scopes_.empty() && scopes_.back().permissions.can_set_input;
 }
 
+bool CallStack::CanShowOnEmpty() const {
+    return !scopes_.empty() && scopes_.back().permissions.can_show_on_empty;
+}
+
 CallStack::KeepFunction CallStack::CurrentKeeper() const {
     if (scopes_.empty()) {
         return {};

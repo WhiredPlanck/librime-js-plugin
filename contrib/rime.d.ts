@@ -487,6 +487,13 @@ declare module "rime" {
     deleteCurrentSelection(): boolean;
     beginEditing(): void;
     clearTransientOptions(): void;
+    /**
+     * Requests a zero-length placeholder segment for the composition update
+     * that follows a commit, when the input is empty. Only valid in a commit
+     * callback; tags are non-empty strings added alongside the reserved
+     * "placeholder" tag. The request is dropped if the next update has input.
+     */
+    showOnEmpty(tags?: readonly string[]): void;
 
     // Option and property access. rime: `get_option()` and friends.
     getOption(name: string): boolean;

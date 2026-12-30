@@ -8,6 +8,10 @@ for the previous contract breaks.
 
 ### Added
 
+- `context.showOnEmpty(tags?)` requests a zero-length placeholder segment from
+  a `commit` callback for the next empty-input composition update, accepting
+  optional tags for translators, filters and processors. Multiple calls merge
+  their tags, and the request is dropped if input arrives before the update.
 - A safe JavaScript expression evaluator sample in
   `sample/js/utils/expression.js` and `sample/js/utils/expression/`, with
   `expression()`, `parse()`, `formatValue()`, whitelisted `Math`/`Number`/

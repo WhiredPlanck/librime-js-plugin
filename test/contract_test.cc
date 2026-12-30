@@ -2959,6 +2959,170 @@ export function create({ engine }) {
               (std::vector<std::string>{"false", "false", "abc"}));
 }
 
+TEST_F(GearTest, ShowOnEmptyShowsEmptyInputCandidatesAndChains) {
+    const auto module_file = Service::instance().deployer().user_data_dir /
+                             "js" / "empty_input_requester.js";
+    WriteFile(module_file, R"(
+export function create({ engine, kind }) {
+    const context = engine.context;
+    if (kind === "processor") {
+        context.on("commit", () => {
+            context.showOnEmpty(["prediction"]);
+            context.showOnEmpty(["extra"]);
+        });
+    }
+    return {
+        segment(segmentation) {
+            if (segmentation.input) {
+                return {
+                    segments: [{
+                        start: 0,
+                        end: segmentation.input.length,
+                        tags: ["abc"],
+                    }],
+                };
+            }
+        },
+        *translate(input, segment) {
+            if (input === "" && segment.hasTag("prediction")) {
+                yield { text: "next", type: "predict" };
+            }
+        },
+        process() { return "noop"; },
+    };
+})");
+    WriteFile(module_file.parent_path() / "empty_input_requester_b.js", R"(
+export function create({ engine, kind }) {
+    if (kind === "processor") {
+        engine.context.on("commit", () => {
+            engine.context.showOnEmpty(["second"]);
+        });
+    }
+    return { process() { return "noop"; } };
+})");
+
+    Config* config = engine_->schema()->config();
+    ASSERT_TRUE(config->SetString("schema/schema_id", "empty_input_test"));
+    ASSERT_TRUE(config->SetString("schema/name", "empty input test"));
+    ASSERT_TRUE(config->SetInt("menu/page_size", 5));
+    auto processors = New<ConfigList>();
+    processors->Append(
+        New<ConfigValue>("js_processor@./empty_input_requester.js"));
+    processors->Append(
+        New<ConfigValue>("js_processor@./empty_input_requester_b.js"));
+    ASSERT_TRUE(config->SetItem("engine/processors", processors));
+    auto segmentors = New<ConfigList>();
+    segmentors->Append(
+        New<ConfigValue>("js_segmentor@./empty_input_requester.js"));
+    ASSERT_TRUE(config->SetItem("engine/segmentors", segmentors));
+    auto translators = New<ConfigList>();
+    translators->Append(
+        New<ConfigValue>("js_translator@./empty_input_requester.js"));
+    ASSERT_TRUE(config->SetItem("engine/translators", translators));
+    engine_->ApplySchema(engine_->schema());
+
+    std::vector<std::string> committed;
+    const auto connection = engine_->sink().connect(
+        [&committed](const std::string& text) { committed.push_back(text); });
+    Context* context = engine_->context();
+    context->PushInput("a");
+    ASSERT_TRUE(context->Commit());
+
+    ASSERT_EQ(context->input(), "");
+    ASSERT_EQ(context->composition().size(), 1U);
+    Segment& placeholder = context->composition().back();
+    EXPECT_EQ(placeholder.start, 0U);
+    EXPECT_EQ(placeholder.end, 0U);
+    EXPECT_TRUE(placeholder.HasTag("placeholder"));
+    EXPECT_TRUE(placeholder.HasTag("prediction"));
+    EXPECT_TRUE(placeholder.HasTag("extra"));
+    EXPECT_TRUE(placeholder.HasTag("second"));
+    EXPECT_TRUE(context->HasMenu());
+    ASSERT_TRUE(context->GetSelectedCandidate());
+    EXPECT_EQ(context->GetSelectedCandidate()->text(), "next");
+
+    // Selecting a prediction and committing it requests another placeholder.
+    ASSERT_TRUE(context->Select(0));
+    ASSERT_TRUE(context->Commit());
+    ASSERT_GE(committed.size(), 2U);
+    EXPECT_EQ(committed.back(), "next");
+    ASSERT_EQ(context->composition().size(), 1U);
+    EXPECT_TRUE(context->composition().back().HasTag("placeholder"));
+    EXPECT_TRUE(context->composition().back().HasTag("second"));
+    EXPECT_EQ(context->GetSelectedCandidate()->text(), "next");
+
+    context->Clear();
+    EXPECT_FALSE(context->IsComposing());
+    EXPECT_TRUE(context->composition().empty());
+
+    // Real input replaces the placeholder through the normal segmentor path.
+    context->PushInput("x");
+    ASSERT_EQ(context->composition().size(), 1U);
+    EXPECT_EQ(context->composition().back().start, 0U);
+    EXPECT_EQ(context->composition().back().end, 1U);
+    EXPECT_FALSE(context->composition().back().HasTag("placeholder"));
+    EXPECT_TRUE(context->composition().back().HasTag("abc"));
+    connection.disconnect();
+}
+
+TEST_F(GearTest, ShowOnEmptyIsCommitOnlyAndValidatesTags) {
+    WriteModule("empty_request_gate", R"(
+export function create({ engine, kind }) {
+    const context = engine.context;
+    if (kind === "processor") {
+        context.on("commit", () => {
+            const errors = [];
+            for (const tags of ["prediction", null, [1], [""]]) {
+                try {
+                    context.showOnEmpty(tags);
+                } catch (error) {
+                    errors.push(error.name);
+                }
+            }
+            context.setProperty("empty_request_errors", errors.join(","));
+            context.showOnEmpty();
+            context.showOnEmpty(["valid"]);
+        });
+    }
+    return {
+        *translate(input, segment) {
+            let message = "";
+            try {
+                context.showOnEmpty(["late"]);
+            } catch (error) {
+                message = error.message;
+            }
+            if (input === "" && segment.hasTag("valid")) {
+                yield {
+                    text: message.includes("only available in a commit callback")
+                        ? "gated"
+                        : "unexpected",
+                };
+            }
+        },
+    };
+})");
+
+    JsProcessor processor(TicketFor("empty_request_gate"), host_);
+    Context* context = engine_->context();
+    context->PushInput("a");
+    ASSERT_TRUE(context->Commit());
+
+    EXPECT_EQ(context->get_property("empty_request_errors"),
+              "TypeError,TypeError,TypeError,TypeError");
+    ASSERT_EQ(context->composition().size(), 1U);
+    Segment& placeholder = context->composition().back();
+    EXPECT_TRUE(placeholder.HasTag("placeholder"));
+    EXPECT_TRUE(placeholder.HasTag("valid"));
+    EXPECT_FALSE(placeholder.HasTag("prediction"));
+
+    JsTranslator translator(TicketFor("empty_request_gate"), host_);
+    an<Translation> translation = translator.Query("", placeholder);
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "gated");
+}
+
 TEST(Utf8OffsetsTest, MapsBytesToUtf16Indices) {
     EXPECT_EQ(JsLength("abc"), 3u);
     EXPECT_EQ(JsLength("中文"), 2u);

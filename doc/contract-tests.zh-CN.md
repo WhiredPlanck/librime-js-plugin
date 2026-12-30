@@ -41,7 +41,7 @@ ctest --test-dir build -R rime-js
 - 词典词条的 `spellings`/`commitCount`，`dictionary().decode()` 以及 `dictionary().candidate()` 的字段校验、语言解析、元数据和原生短语生成；
 - 可学习候选项的字段、`weight`/`commitCount`、原生短语生成，以及用户词典学习和删除；
 - 配置路径、列表索引和类型转换；
-- 上下文读取、组合操作和入口权限；
+- 上下文读取、组合操作、空输入占位请求和入口权限；
 - 事件订阅、异常和销毁；
 - 模块解析、别名、模块标识和配置命名空间；
 - `engine.shared`、`store`、`componentData`，以及文件、路径和 UTF-8 校验；

@@ -976,6 +976,45 @@ Calling one from another entry point throws:
 
 These actions are restricted to processors.
 
+### Commit callback only
+
+| Method | Result |
+| --- | --- |
+| `showOnEmpty(tags?)` | nothing |
+
+`showOnEmpty(tags?)` requests a zero-length placeholder segment for the
+composition update that follows a commit. `tags` is optional; when present it
+must be an array of non-empty strings. The host always adds the reserved
+`placeholder` tag, waits for the update caused by the commit, and inserts the
+segment before Rime recomposes, but only if the next update still has empty
+input. If input arrives first, the request is dropped. Multiple calls during
+one commit merge their tags.
+
+This is not a Rime API: without a segment, Rime skips segmentors and trims
+empty segments, so a translator cannot produce candidates on empty input.
+Request it from a `commit` callback when a translator will answer for one of
+the tags:
+
+```js
+context.on("commit", () => {
+    context.showOnEmpty(["prediction"]);
+});
+
+// in a translator:
+if (input === "" && segment.hasTag("prediction")) {
+    yield { text: "next" };
+}
+```
+
+Use your own tag to scope translators, filters and processors; the reserved
+`placeholder` tag identifies the segment. Normal input replaces the placeholder
+through the segmentor path, and `clear()` / `abortComposition()` remove it.
+Request it only when a translator will yield candidates for one of the tags;
+otherwise the placeholder leaves an empty composition. Calling it outside a
+`commit` callback throws
+`"showOnEmpty is only available in a commit callback"`; invalid `tags` throw
+`TypeError`.
+
 ## Event subscriptions
 
 Subscribe with `context.on(name, callback, options?)`:

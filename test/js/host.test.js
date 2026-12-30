@@ -774,6 +774,55 @@ test("context callback permissions match native entry points", () => {
     assert.match(errors[0], /only available to a processor or an after option\/property callback/);
 });
 
+test("showOnEmpty creates a tagged placeholder after commit", () => {
+    const host = createHost();
+    const context = host.context;
+    assert.throws(() => context.showOnEmpty(["prediction"]), /only available in a commit callback/);
+    context.on("commit", () => {
+        context.showOnEmpty(["prediction"]);
+        context.showOnEmpty(["extra"]);
+    });
+    host.compose({
+        input: "a",
+        segments: [{ start: 0, end: 1, candidates: [{ text: "甲" }] }],
+    });
+    assert.equal(context.commit(), true);
+    assert.equal(context.input, "");
+    assert.equal(context.segments.length, 1);
+    const placeholder = context.segments[0];
+    assert.equal(placeholder.start, 0);
+    assert.equal(placeholder.end, 0);
+    assert.deepEqual(placeholder.tags.sort(), ["extra", "placeholder", "prediction"]);
+
+    const translator = host.translator({
+        *translate(input, segment) {
+            if (!input && segment.hasTag("prediction")) yield "next";
+        },
+    }, { name: "prediction" });
+    assert.deepEqual(translator.query("", placeholder).map((candidate) => candidate.text), ["next"]);
+
+    const errors = [];
+    const invalid = createHost();
+    invalid.context.on("commit", () => {
+        for (const tags of ["prediction", null, [1], [""]]) {
+            try {
+                invalid.context.showOnEmpty(tags);
+            } catch (error) {
+                errors.push(error.name);
+            }
+        }
+        invalid.context.showOnEmpty();
+        invalid.context.showOnEmpty(["valid"]);
+    });
+    invalid.compose({
+        input: "a",
+        segments: [{ start: 0, end: 1, candidates: [{ text: "甲" }] }],
+    });
+    assert.equal(invalid.context.commit(), true);
+    assert.deepEqual(errors, ["TypeError", "TypeError", "TypeError", "TypeError"]);
+    assert.deepEqual(invalid.context.segments[0].tags.sort(), ["placeholder", "valid"]);
+});
+
 test("context indices clamp and truncate like native bindings", () => {
     const host = createHost();
     host.compose({
