@@ -59,6 +59,18 @@ export class EvaluationState {
         this.limits = limits;
         this.steps = 0;
         this.callDepth = 0;
+        // Non-zero while an evaluation or a synchronous host callback that
+        // belongs to it is running. A public callback reuses this state then,
+        // so limits cannot reset across host boundaries.
+        this.active = 0;
+    }
+
+    enterActive() {
+        this.active += 1;
+    }
+
+    leaveActive() {
+        this.active -= 1;
     }
 
     tick(count = 1) {
@@ -71,6 +83,7 @@ export class EvaluationState {
     enterCall() {
         this.callDepth += 1;
         if (this.callDepth > this.limits.maxCallDepth) {
+            this.callDepth -= 1;
             throw limitError("maxCallDepth", this.limits.maxCallDepth);
         }
     }
@@ -119,11 +132,13 @@ export function checkArrayLength(length, limits) {
     return length;
 }
 
-export function propertyKey(value) {
+export function propertyKey(value, limits) {
     if (!isPrimitive(value)) {
         throw new TypeError("property keys must be primitive values");
     }
-    return String(value);
+    const key = String(value);
+    if (limits) checkStringLength(key, limits);
+    return key;
 }
 
 export function assertSafeKey(key) {
@@ -157,12 +172,18 @@ export function typeName(value) {
     return typeof value;
 }
 
-function publicCallable(callable, limits) {
+function publicCallable(callable, limits, activeState) {
     return (...args) => {
-        const state = new EvaluationState(limits);
+        const reuse = activeState !== null && activeState.active > 0;
+        const state = reuse ? activeState : new EvaluationState(limits);
         const converted = args.map((arg) => fromHostValue(arg, limits));
-        const result = callValue(callable, converted, state);
-        return toPublicValue(result, limits);
+        if (!reuse) state.enterActive();
+        try {
+            const result = callValue(callable, converted, state);
+            return toPublicValue(result, limits, state);
+        } finally {
+            if (!reuse) state.leaveActive();
+        }
     };
 }
 
@@ -175,14 +196,15 @@ function defineDataProperty(target, key, value) {
     });
 }
 
-export function toPublicValue(value, limits, seen = new Set()) {
+export function toPublicValue(value, limits, state = null,
+                                seen = new Set()) {
     if (isPrimitive(value)) return value;
     if (value instanceof ExpressionArray) {
         if (seen.has(value)) throw new TypeError("cyclic value");
         seen.add(value);
         try {
             return value.items.map((item) =>
-                toPublicValue(item, limits, seen));
+                toPublicValue(item, limits, state, seen));
         } finally {
             seen.delete(value);
         }
@@ -194,7 +216,7 @@ export function toPublicValue(value, limits, seen = new Set()) {
             const result = {};
             for (const [key, item] of value.properties) {
                 defineDataProperty(result, key,
-                    toPublicValue(item, limits, seen));
+                    toPublicValue(item, limits, state, seen));
             }
             return result;
         } finally {
@@ -202,21 +224,21 @@ export function toPublicValue(value, limits, seen = new Set()) {
         }
     }
     if (value instanceof CallableValue) {
-        return publicCallable(value, limits);
+        return publicCallable(value, limits, state);
     }
     if (value instanceof NamespaceValue) {
         if (typeof value.call === "function") {
-            const result = publicCallable(value, limits);
+            const result = publicCallable(value, limits, state);
             for (const [key, item] of value.members) {
                 defineDataProperty(result, key,
-                    toPublicValue(item, limits, seen));
+                    toPublicValue(item, limits, state, seen));
             }
             return Object.freeze(result);
         }
         const result = {};
         for (const [key, item] of value.members) {
             defineDataProperty(result, key,
-                toPublicValue(item, limits, seen));
+                toPublicValue(item, limits, state, seen));
         }
         return Object.freeze(result);
     }

@@ -7,7 +7,9 @@ import { FORBIDDEN_KEYS } from "./values.js";
 function isBindingIdentifier(token) {
     return token.kind === "identifier" &&
         !RESERVED_WORDS.has(token.value) &&
-        token.value !== "undefined";
+        token.value !== "undefined" &&
+        token.value !== "eval" &&
+        token.value !== "arguments";
 }
 
 function createParser(tokens, limits) {
@@ -86,12 +88,16 @@ function createParser(tokens, limits) {
         const saved = index;
         index += 1;
         const params = [];
+        let duplicate = null;
         if (!matchSymbol(")")) {
             while (true) {
                 const parameter = current();
                 if (!isBindingIdentifier(parameter)) {
                     index = saved;
                     return null;
+                }
+                if (!duplicate && params.includes(parameter.value)) {
+                    duplicate = parameter;
                 }
                 params.push(parameter.value);
                 index += 1;
@@ -105,6 +111,11 @@ function createParser(tokens, limits) {
         if (!matchSymbol("=>")) {
             index = saved;
             return null;
+        }
+        if (duplicate) {
+            throw syntaxError(
+                `duplicate parameter name '${duplicate.value}'`,
+                duplicate.pos);
         }
         const body = parseArrowBody();
         return makeNode("ArrowFunctionExpression", {

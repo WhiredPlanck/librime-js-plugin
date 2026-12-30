@@ -44,7 +44,7 @@ formatValue(value); // "2"
 - `functions`：受信任的宿主回调组成的普通对象。每次调用接收表达式参数的普通副本，必须返回受支持的普通值（原始值、数组、普通对象或 `undefined`）。返回函数、非普通对象、循环引用或不支持的值会抛出 `TypeError`；回调抛出的异常原样向外传递。支持宿主回调调用表达式函数（例如 `apply(fn, value)`）。
 - `limits`：正整数，覆盖下方默认值。未知 option/limit 名和非法值会抛出 `TypeError`。
 
-扩展名称必须是合法的 JavaScript 标识符，不能是保留字或 `undefined`，也不能与内置名称冲突。
+扩展名称必须是合法的 JavaScript 标识符，不能是保留字、`undefined`、`eval` 或 `arguments`，也不能与内置名称冲突。
 
 ### 错误
 
@@ -65,7 +65,7 @@ formatValue(value); // "2"
 | `maxStringLength` | 4096 | 产生的字符串值或对象键长度 |
 | `maxArrayLength` | 4096 | 数组元素、数组结果及对象属性数量 |
 
-限制在解析和求值过程中执行，不能代替进程级资源限制。扩展必须是受信任的：宿主回调自身工作量不受 `maxSteps` 约束。
+限制在解析和求值过程中执行，不能代替进程级资源限制。扩展必须是受信任的：宿主回调自身工作量不受 `maxSteps` 约束，但它同步调用的表达式函数共享当前求值状态与限制。
 
 ## 支持的 JavaScript 子集
 
@@ -80,7 +80,7 @@ formatValue(value); // "2"
 - **数组与对象：**数组/对象字面量支持尾逗号。对象键可为标识符、字符串、数字或计算属性 `[expr]`；计算键必须是原始值。不支持空位、展开、简写属性、getter/setter、模板字符串和正则表达式。
 - **函数：**只支持简单标识符参数和表达式体的箭头函数：`x => x * 2`、`(x, y) => x + y`。返回对象字面量时需加括号：`x => ({ value: x })`。不支持语句块函数体。函数是不透明的，不能访问其属性。
 - **属性访问：**对象自有属性、数组的 length/下标、字符串的 length/下标及下方白名单方法。不存在的属性返回 `undefined`。任何属性读取或写入都拒绝 `__proto__`、`constructor`、`prototype`；只暴露显式内置命名空间和方法。数字/布尔原始值的方法（如 `toFixed`）不提供；需要时用 `String(...)` 或 `Number(...)` 转换。
-- **标识符：**支持 JavaScript 标识符（包括 Unicode 标识符）；保留字和 `undefined` 不能用作扩展名或参数名。
+- **标识符：**支持 JavaScript 标识符（包括 Unicode 标识符）；保留字、`undefined`、`eval` 和 `arguments` 不能用作扩展名或参数名。与严格模式模块一致，重复的箭头函数参数和遗留八进制字符串转义是语法错误。
 
 ### 明确不支持
 
@@ -115,7 +115,7 @@ formatValue(value); // "2"
 
 `at`、`charAt`、`charCodeAt`、`codePointAt`、`concat`、`endsWith`、`includes`、`indexOf`、`lastIndexOf`、`padEnd`、`padStart`、`repeat`、`replace`、`replaceAll`、`slice`、`split`、`startsWith`、`substring`、`toLowerCase`、`toUpperCase`、`trim`、`trimEnd`、`trimStart`。
 
-`split` 返回表达式数组。`replace`/`replaceAll` 只接受原始字符串替换值，拒绝函数替换。产生字符串的方法按 `maxStringLength` 检查长度。
+`split` 返回表达式数组。`replace`/`replaceAll` 只接受原始查找值与替换值，拒绝函数替换。调用原生方法前会先计算替换展开（`$&`、``$` ``、`$'`、`$$`）后的长度，产生字符串的方法按 `maxStringLength` 检查长度。
 
 ## 计算器组件
 

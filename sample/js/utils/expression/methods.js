@@ -138,22 +138,36 @@ function createNumberNamespace() {
     return new NamespaceValue(members, numberCall);
 }
 
-function stringCall(args) {
+function stringCall(args, state) {
     if (args.length === 0) return "";
     if (!isPrimitive(args[0])) {
         throw new TypeError("String() only accepts primitive values");
     }
-    return String(args[0]);
+    return checkStringLength(String(args[0]), state.limits);
 }
 
 function booleanCall(args) {
     return args.length > 0 && Boolean(args[0]);
 }
 
-function collectionKeys(value) {
-    if (value instanceof ExpressionObject) return [...value.properties.keys()];
+function collectionKeys(value, state) {
+    const keys = [];
+    const limits = state.limits;
+    if (value instanceof ExpressionObject) {
+        for (const key of value.properties.keys()) {
+            state.tick();
+            checkArrayLength(keys.length + 1, limits);
+            keys.push(key);
+        }
+        return keys;
+    }
     if (value instanceof ExpressionArray) {
-        return value.items.map((_, index) => String(index));
+        checkArrayLength(value.items.length, limits);
+        for (let index = 0; index < value.items.length; ++index) {
+            state.tick();
+            keys.push(String(index));
+        }
+        return keys;
     }
     throw new TypeError("Object helpers require an object or array");
 }
@@ -163,37 +177,41 @@ function collectionValue(value, key) {
     return value.items[Number(key)];
 }
 
-function createObjectNamespace(limits) {
+function collectionResult(target, keys, state, entries) {
+    checkArrayLength(keys.length, state.limits);
+    const result = [];
+    for (const key of keys) {
+        state.tick();
+        result.push(entries
+            ? new ExpressionArray([key, collectionValue(target, key)])
+            : collectionValue(target, key));
+    }
+    return new ExpressionArray(result);
+}
+
+function createObjectNamespace() {
     const members = new Map();
-    members.set("keys", new CallableValue((args) => {
-        const keys = collectionKeys(args[0]);
-        checkArrayLength(keys.length, limits);
-        return new ExpressionArray(keys);
+    members.set("keys", new CallableValue((args, state) => {
+        return new ExpressionArray(collectionKeys(args[0], state));
     }));
-    members.set("values", new CallableValue((args) => {
+    members.set("values", new CallableValue((args, state) => {
         const target = args[0];
-        const keys = collectionKeys(target);
-        checkArrayLength(keys.length, limits);
-        return new ExpressionArray(
-            keys.map((key) => collectionValue(target, key)));
+        return collectionResult(target, collectionKeys(target, state), state,
+            false);
     }));
-    members.set("entries", new CallableValue((args) => {
+    members.set("entries", new CallableValue((args, state) => {
         const target = args[0];
-        const keys = collectionKeys(target);
-        checkArrayLength(keys.length, limits);
-        return new ExpressionArray(keys.map((key) => new ExpressionArray([
-            key,
-            collectionValue(target, key),
-        ])));
+        return collectionResult(target, collectionKeys(target, state), state,
+            true);
     }));
-    members.set("hasOwn", new CallableValue((args) => {
+    members.set("hasOwn", new CallableValue((args, state) => {
         const target = args[0];
         if (!(target instanceof ExpressionObject) &&
             !(target instanceof ExpressionArray)) {
             throw new TypeError(
                 "Object.hasOwn requires an object or array");
         }
-        const key = assertSafeKey(propertyKey(args[1]));
+        const key = assertSafeKey(propertyKey(args[1], state.limits));
         if (target instanceof ExpressionObject) {
             return target.properties.has(key);
         }
@@ -412,13 +430,15 @@ function arrayJoin(receiver, args, state) {
     return result;
 }
 
-function arraySlice(receiver, args, limits) {
+function arraySlice(receiver, args, state) {
     const length = receiver.items.length;
     const start = clampIndex(args[0], length, 0);
     const end = args.length > 1 ?
         clampIndex(args[1], length, length) : length;
-    const result = receiver.items.slice(start, Math.max(start, end));
-    checkArrayLength(result.length, limits);
+    const stop = Math.max(start, end);
+    checkArrayLength(stop - start, state.limits);
+    const result = receiver.items.slice(start, stop);
+    state.tick(result.length);
     return new ExpressionArray(result);
 }
 
@@ -459,7 +479,7 @@ function arrayMethod(receiver, name) {
             case "reduce": return arrayReduce(receiver, args, state, false);
             case "reduceRight": return arrayReduce(
                 receiver, args, state, true);
-            case "slice": return arraySlice(receiver, args, state.limits);
+            case "slice": return arraySlice(receiver, args, state);
             default: return undefined;
         }
     });
@@ -486,41 +506,88 @@ function checkPadLength(receiver, args, limits) {
     }
 }
 
-function checkReplaceLength(name, receiver, args, limits) {
-    if (args.length < 2 ||
-        typeof args[0] !== "string" ||
-        typeof args[1] !== "string") {
+// Exact length of a string-pattern replacement after expanding `$` forms.
+// A string pattern has no capture groups, so `$n`/`$<name>` stay literal.
+function replacementLength(replacement, matchLength, prefixLength,
+                           suffixLength) {
+    let length = 0;
+    for (let index = 0; index < replacement.length; ++index) {
+        const char = replacement[index];
+        if (char !== "$" || index + 1 >= replacement.length) {
+            length += 1;
+            continue;
+        }
+        const next = replacement[index + 1];
+        if (next === "$") {
+            length += 1;
+        } else if (next === "&") {
+            length += matchLength;
+        } else if (next === "`") {
+            length += prefixLength;
+        } else if (next === "'") {
+            length += suffixLength;
+        } else {
+            length += 2;
+        }
+        index += 1;
+    }
+    return length;
+}
+
+function checkReplaceLength(name, receiver, args, state) {
+    const pattern = String(args[0]);
+    const replacement = String(args[1]);
+    const limits = state.limits;
+    if (pattern === "") {
+        if (name === "replace") {
+            state.tick();
+            const length = receiver.length +
+                replacementLength(replacement, 0, 0, receiver.length);
+            if (length > limits.maxStringLength) {
+                throw limitError("maxStringLength",
+                    limits.maxStringLength);
+            }
+            return;
+        }
+        let length = receiver.length;
+        for (let position = 0; position <= receiver.length; ++position) {
+            state.tick();
+            length += replacementLength(replacement, 0, position,
+                receiver.length - position);
+            if (length > limits.maxStringLength) {
+                throw limitError("maxStringLength",
+                    limits.maxStringLength);
+            }
+        }
         return;
     }
-    const pattern = args[0];
-    const replacement = args[1];
-    let count = 0;
-    if (pattern === "") {
-        count = name === "replaceAll" ? receiver.length + 1 : 1;
-    } else if (name === "replace") {
-        count = receiver.indexOf(pattern) >= 0 ? 1 : 0;
-    } else {
-        let position = 0;
-        while (true) {
-            const found = receiver.indexOf(pattern, position);
-            if (found < 0) break;
-            count += 1;
-            position = found + pattern.length;
+    let length = receiver.length;
+    let position = 0;
+    for (;;) {
+        const found = receiver.indexOf(pattern, position);
+        if (found < 0) return;
+        state.tick();
+        length += replacementLength(replacement, pattern.length, found,
+            receiver.length - found - pattern.length) - pattern.length;
+        if (length > limits.maxStringLength) {
+            throw limitError("maxStringLength", limits.maxStringLength);
         }
-    }
-    const length = receiver.length +
-        count * (replacement.length - pattern.length);
-    if (count > 0 && length > limits.maxStringLength) {
-        throw limitError("maxStringLength", limits.maxStringLength);
+        if (name === "replace") return;
+        position = found + pattern.length;
     }
 }
 
-function translateStringResult(result, limits) {
+function translateStringResult(result, state) {
+    const limits = state.limits;
     if (typeof result === "string") return checkStringLength(result, limits);
     if (Array.isArray(result)) {
         checkArrayLength(result.length, limits);
-        return new ExpressionArray(result.map((item) =>
-            checkStringLength(item, limits)));
+        const items = [];
+        for (const item of result) {
+            state.tick();
+            items.push(checkStringLength(item, limits));
+        }
+        return new ExpressionArray(items);
     }
     return result;
 }
@@ -540,21 +607,21 @@ function stringMethod(receiver, name) {
         } else if (name === "padStart" || name === "padEnd") {
             checkPadLength(receiver, args, state.limits);
         } else if (name === "replace" || name === "replaceAll") {
-            checkReplaceLength(name, receiver, args, state.limits);
+            checkReplaceLength(name, receiver, args, state);
         }
         const result = String.prototype[name].apply(receiver, args);
-        return translateStringResult(result, state.limits);
+        return translateStringResult(result, state);
     });
 }
 
-export function createGlobals(limits) {
+export function createGlobals() {
     const globals = new Map();
     globals.set("undefined", undefined);
     globals.set("NaN", NaN);
     globals.set("Infinity", Infinity);
     globals.set("Math", createMathNamespace());
     globals.set("Number", createNumberNamespace());
-    globals.set("Object", createObjectNamespace(limits));
+    globals.set("Object", createObjectNamespace());
     globals.set("Array", createArrayNamespace());
     globals.set("String", new CallableValue(stringCall));
     globals.set("Boolean", new CallableValue(booleanCall));

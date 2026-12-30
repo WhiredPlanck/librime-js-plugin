@@ -82,8 +82,8 @@ function evaluateObject(node, scope, state) {
     for (const property of node.properties) {
         let key;
         if (property.computed) {
-            key = assertSafeKey(
-                propertyKey(evaluateAst(property.key, scope, state)));
+            key = assertSafeKey(propertyKey(
+                evaluateAst(property.key, scope, state), state.limits));
         } else {
             key = property.key;
         }
@@ -124,7 +124,7 @@ function evaluateArrow(node, scope) {
 function evaluateMember(node, scope, state) {
     const object = evaluateAst(node.object, scope, state);
     const key = node.computed ?
-        propertyKey(evaluateAst(node.property, scope, state)) :
+        propertyKey(evaluateAst(node.property, scope, state), state.limits) :
         node.property;
     return getProperty(object, key);
 }

@@ -19,9 +19,10 @@ export const RESERVED_WORDS = new Set([
     "await", "break", "case", "catch", "class", "const", "continue",
     "debugger", "default", "delete", "do", "else", "enum", "export",
     "extends", "false", "finally", "for", "function", "if", "import",
-    "in", "instanceof", "let", "new", "null", "return", "super",
-    "switch", "this", "throw", "true", "try", "typeof", "var", "void",
-    "while", "with", "yield",
+    "implements", "in", "instanceof", "interface", "let", "new", "null",
+    "package", "private", "protected", "public", "return", "static",
+    "super", "switch", "this", "throw", "true", "try", "typeof", "var",
+    "void", "while", "with", "yield",
 ]);
 
 export function isIdentifierName(name) {
@@ -121,8 +122,18 @@ function readString(source, start) {
         else if (escaped === "b") value += "\b";
         else if (escaped === "f") value += "\f";
         else if (escaped === "v") value += "\v";
-        else if (escaped === "0") value += "\0";
-        else if (escaped === "\n") continue;
+        else if (escaped === "0") {
+            if (/[0-9]/.test(source[position] ?? "")) {
+                throw syntaxError(
+                    "legacy octal escape sequences are not allowed",
+                    position - 2);
+            }
+            value += "\0";
+        } else if (escaped >= "1" && escaped <= "9") {
+            throw syntaxError(
+                "legacy octal escape sequences are not allowed",
+                position - 2);
+        } else if (escaped === "\n") continue;
         else if (escaped === "\r") {
             if (source[position] === "\n") position += 1;
         } else if (escaped === "x") {

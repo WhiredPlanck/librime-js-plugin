@@ -69,7 +69,7 @@ function normalizeOptions(options) {
 
 function validateGlobalName(name, globals, kind) {
     if (!isIdentifierName(name) || RESERVED_WORDS.has(name) ||
-        name === "undefined") {
+        name === "undefined" || name === "eval" || name === "arguments") {
         throw new TypeError(`invalid ${kind} name '${name}'`);
     }
     if (globals.has(name)) {
@@ -100,8 +100,9 @@ function addFunctions(globals, functions, limits) {
         if (typeof hostFunction !== "function") {
             throw new TypeError(`function '${name}' must be a function`);
         }
-        globals.set(name, new CallableValue((args) => {
-            const hostArgs = args.map((arg) => toPublicValue(arg, limits));
+        globals.set(name, new CallableValue((args, state) => {
+            const hostArgs = args.map((arg) =>
+                toPublicValue(arg, limits, state));
             const result = hostFunction(...hostArgs);
             return fromHostValue(result, limits);
         }));
@@ -111,7 +112,7 @@ function addFunctions(globals, functions, limits) {
 export function expression(options) {
     const normalized = normalizeOptions(options);
     const limits = normalizeLimits(normalized.limits);
-    const globals = createGlobals(limits);
+    const globals = createGlobals();
     addConstants(globals, normalized.constants, limits);
     addFunctions(globals, normalized.functions, limits);
     const globalScope = new Scope(null, new Map(globals));
@@ -119,7 +120,13 @@ export function expression(options) {
     function execute(ast) {
         const state = new EvaluationState(limits);
         const scope = new Scope(globalScope);
-        return toPublicValue(evaluateAst(ast, scope, state), limits);
+        state.enterActive();
+        try {
+            const result = evaluateAst(ast, scope, state);
+            return toPublicValue(result, limits, state);
+        } finally {
+            state.leaveActive();
+        }
     }
 
     return Object.freeze({

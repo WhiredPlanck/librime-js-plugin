@@ -106,6 +106,8 @@ test("expression literals support JavaScript numeric, string and container forms
     assertSyntaxError("1e", /invalid numeric literal/);
     assertSyntaxError("'unterminated", /unterminated string/);
     assertSyntaxError("'\\xZZ'", /hexadecimal escape/);
+    assertSyntaxError("'\\01'", /legacy octal/);
+    assertSyntaxError("'\\8'", /legacy octal/);
     assertSyntaxError("`template`", /template literals/);
     assertSyntaxError("1 // comment", /comments are not supported/);
 });
@@ -150,6 +152,9 @@ test("expression arrow functions and higher-order array methods work", () => {
     assert.equal(evaluate("(x => ({value: x}))(9).value"), 9);
     assert.equal(evaluate("((x, y) => x + y)(2, 3)"), 5);
     assert.equal(evaluate("(x => x)(1, 2)"), 1);
+    assertSyntaxError("((a, a) => a)(1, 2)", /duplicate parameter/);
+    assertSyntaxError("(arguments) => 1");
+    assertSyntaxError("implements => 1");
     assertSyntaxError("x => { return x }", /arrow function body/);
     assertSyntaxError("x => {value: x}", /arrow function body/);
     assert.throws(() => evaluate("(x => x).constructor"), /not accessible/);
@@ -210,7 +215,6 @@ test("expression array methods are pure and do not expose mutators", () => {
     assert.equal(evaluate("[1, 2, 3].join('-')"), "1-2-3");
     assert.equal(evaluate("[1, null, 3].join('-')"), "1--3");
     assert.equal(evaluate("[[1, 2], [3]].join(';')"), "1,2;3");
-    assert.equal(evaluate("[1, 2, 3].join('-')"), "1-2-3");
     assert.deepEqual(evaluate("[[1, 2], [3]].flat()"), [1, 2, 3]);
     assert.deepEqual(evaluate("[[[1]], 2].flat(2)"), [1, 2]);
     assert.deepEqual(evaluate("[[[1]], 2].flat(Infinity)"), [1, 2]);
@@ -245,6 +249,8 @@ test("expression string methods are safe and length-checked", () => {
     assert.equal(evaluate("''.repeat(1000000)"), "");
     assert.equal(evaluate("'a-b-a'.replace('a', 'x')"), "x-b-a");
     assert.equal(evaluate("'a-b-a'.replaceAll('a', 'x')"), "x-b-x");
+    assert.equal(evaluate("'a'.repeat(1000).replaceAll('a', '$&$&$&')")
+        .length, 3000);
     assert.deepEqual(evaluate("'a-b'.split('-')"), ["a", "b"]);
     assert.throws(() => evaluate("'abc'.constructor"), /not accessible/);
     assert.throws(() => evaluate("'abc'.repeat(5000)"), /maxStringLength/);
@@ -283,6 +289,16 @@ test("expression limits stop oversized source, ASTs, results and recursion", () 
         maxDepth: 2,
     }, "((1))", "maxDepth");
     assertLimitError({ maxSteps: 2 }, "1 + 2 + 3", "maxSteps");
+    assertLimitError({ maxSteps: 100 }, "'a'.repeat(100).split('')",
+        "maxSteps");
+    assertLimitError({ maxSteps: 100 },
+        "Object.entries('a'.repeat(100).split(''))", "maxSteps");
+    assertLimitError({ maxStringLength: 64 },
+        "'ab'.repeat(32).replaceAll('ab', '$`')", "maxStringLength");
+    assertLimitError({ maxStringLength: 64 },
+        "'1'.repeat(64).replaceAll(1, '$`')", "maxStringLength");
+    assertLimitError({ maxSourceLength: 100, maxStringLength: 4 },
+        "({[1e100]: 1})", "maxStringLength");
     assertLimitError({
         maxCallDepth: 2,
     }, "[1].map(x => [2].map(y => y))", "maxCallDepth");
@@ -315,6 +331,7 @@ test("expression options validate extensions and copy host values", () => {
         functions: {
             double: (value) => value * 2,
             apply: (fn, value) => fn(value),
+            each: (count, fn) => Array.from({ length: count }, (_, i) => fn(i)),
             make: () => ({ answer: 42 }),
             fail: () => {
                 throw new Error("host failure");
@@ -323,6 +340,16 @@ test("expression options validate extensions and copy host values", () => {
     });
     assert.equal(custom.evaluate("double(21) + tax"), 42.13);
     assert.equal(custom.evaluate("apply(x => x * 3, 4)"), 12);
+    const limited = expression({
+        functions: { each: (count, fn) =>
+            Array.from({ length: count }, (_, i) => fn(i)) },
+        limits: { maxSteps: 100, maxCallDepth: 2 },
+    });
+    assert.throws(() => limited.evaluate("each(1000, i => i + 1)"),
+        /maxSteps/);
+    assert.throws(() =>
+        limited.evaluate("each(1, () => each(1, () => each(1, () => 7)))"),
+        /maxCallDepth/);
     assert.deepEqual(custom.evaluate("make()"), { answer: 42 });
     assert.equal(custom.evaluate("label.value"), "ok");
     assert.throws(() => custom.evaluate("fail()"), /host failure/);
@@ -384,7 +411,6 @@ test("formatValue displays JavaScript-like results with bounded output", () => {
     assert.equal(formatValue({ "a-b": 1 }), '{ "a-b": 1 }');
     assert.equal(formatValue({ nested: { "a-b": "x" } }),
         '{ nested: { "a-b": "x" } }');
-    assert.equal(formatValue([1, 2].map.bind(null)), "[Function]");
     assert.equal(formatValue(evaluate("x => x")), "[Function]");
 
     const long = formatValue("x".repeat(5000));

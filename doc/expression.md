@@ -67,7 +67,8 @@ This is a display formatter, not a JSON serializer.
   limit names and invalid values throw `TypeError`.
 
 Extension names must be valid JavaScript identifier names, must not be reserved
-words or `undefined`, and must not collide with built-in names.
+words, `undefined`, `eval` or `arguments`, and must not collide with built-in
+names.
 
 ### Errors
 
@@ -94,7 +95,8 @@ words or `undefined`, and must not collide with built-in names.
 
 Limits are enforced while parsing and evaluating; they are not a replacement
 for process-level limits on untrusted workloads. Keep extensions trusted: a
-host callback's own work is not bounded by `maxSteps`.
+host callback's own work is not bounded by `maxSteps`, but expression functions
+it calls synchronously share the active evaluation state and limits.
 
 ## Supported JavaScript subset
 
@@ -137,8 +139,9 @@ The syntax and semantics follow JavaScript for the supported subset:
   are exposed. Primitive numeric/boolean methods (such as `toFixed`) are not
   provided; convert with `String(...)` or `Number(...)` when needed.
 - **Identifiers:** JavaScript identifier names, including Unicode identifiers.
-  Reserved words and `undefined` cannot be used as extension or parameter
-  names.
+  Reserved words, `undefined`, `eval` and `arguments` cannot be used as
+  extension or parameter names. Duplicate arrow parameters and legacy octal
+  string escapes are syntax errors, as in strict-mode modules.
 
 ### Intentionally unsupported
 
@@ -191,8 +194,10 @@ Strings have `length`, numeric indexes and these methods only:
 `toUpperCase`, `trim`, `trimEnd`, `trimStart`.
 
 `split` returns an expression array. `replace`/`replaceAll` accept primitive
-replacement strings only; function replacements are rejected. String-producing
-methods are length-checked against `maxStringLength`.
+search and replacement values only; function replacements are rejected.
+Replacement expansion (`$&`, ``$` ``, `$'`, `$$`) is accounted for before the
+native call, and string-producing methods are length-checked against
+`maxStringLength`.
 
 ## Calculator component
 
