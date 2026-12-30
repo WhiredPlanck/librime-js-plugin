@@ -8,6 +8,16 @@ for the previous contract breaks.
 
 ### Added
 
+- A safe JavaScript expression evaluator sample in
+  `sample/js/utils/expression.js` and `sample/js/utils/expression/`, with
+  `expression()`, `parse()`, `formatValue()`, whitelisted `Math`/`Number`/
+  `Object`/`Array`/`String`/`Boolean` built-ins, extension functions and
+  constants, and configurable source/AST/step/depth/string/array limits. It
+  parses to an immutable AST and interprets it without `eval` or `Function`;
+  see `doc/expression.md`.
+- `sample/js/calculator_translator.js` now uses the safe JavaScript expression
+  evaluator and supports `result_comment`, `equation_comment` and
+  `error_comment`; its YAML keys follow `show_prefix` snake_case.
 - `schema(id)` reads a deployed schema or dot-prefixed top-level config as an
   independent `Schema` snapshot and returns `null` when unavailable; for
   example, `schema(".default")` reads `default.yaml`.
@@ -63,6 +73,12 @@ for the previous contract breaks.
   (default) to run a subscription before or after Rime's own event handling.
   A `select` callback in the `"after"` phase may call `setInput()` to rewrite
   the input after Rime has handled the selection.
+
+### Changed
+
+- The calculator sample now evaluates JavaScript expression semantics rather
+  than a Lua-like grammar, so `=1/0` yields `Infinity`, `1 + "2"` yields
+  `"12"`, and `showPrefix` in its schema config is renamed to `show_prefix`.
 
 ### Fixed
 

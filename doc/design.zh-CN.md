@@ -116,7 +116,7 @@ Rime 只有在能把已选候选项还原为原始候选类型时才会学习。
 | 原始 `Memory`、`UserDb`、`LevelDb` | 使用词典、反查和用户词典接口；组件私有文件使用 `componentData()` |
 | 通用组件工厂 | 只提供有类型的处理器和翻译器代理 |
 | `Spans`、`Phrase` 对象 | 改为普通音节区间、`kind` 和只读短语元数据 |
-| `eval` / `load` | 计算器应解析输入 |
+| `eval` / `load` | 计算器应解析输入；有界白名单解释器示例见[安全的 JavaScript 表达式](expression.zh-CN.md) |
 | `collectgarbage` | 堆由 JavaScript 引擎管理 |
 | 改写已经上屏的文本 | 使用分段状态和受支持的重新打开操作 |
 | 通用候选删除 | 不输出即可隐藏；真正删除属于词典操作 |

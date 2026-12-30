@@ -181,8 +181,9 @@ TEST_F(SampleTest, SortByPinyin) {
 }
 
 TEST_F(SampleTest, AuxLookupFilter) {
-    ASSERT_TRUE(WriteSampleText("lua/aux_code/moqi_aux_code.txt",
-                                "嫉=nu\r\n嫉=nv\r\n妒=nh\r\n极=mj\r\n季=hz\r\n"));
+    ASSERT_TRUE(
+        WriteSampleText("lua/aux_code/moqi_aux_code.txt",
+                        "嫉=nu\r\n嫉=nv\r\n妒=nh\r\n极=mj\r\n季=hz\r\n"));
 
     JsFilter filter(TicketFor("aux_lookup_filter"), host_);
 
@@ -438,11 +439,38 @@ TEST_F(SampleTest, CalculatorTranslator) {
     EXPECT_EQ(texts[0], "7");
     EXPECT_EQ(texts[1], "1+2*3=7");
 
+    const std::vector<std::string> exponent =
+        Texts(translator.Query("=2**3", segment));
+    ASSERT_EQ(exponent.size(), 2U);
+    EXPECT_EQ(exponent[0], "8");
+    EXPECT_EQ(exponent[1], "2**3=8");
+
+    // JavaScript number semantics: division by zero produces Infinity.
+    const std::vector<std::string> infinity =
+        Texts(translator.Query("=1/0", segment));
+    ASSERT_EQ(infinity.size(), 2U);
+    EXPECT_EQ(infinity[0], "Infinity");
+    EXPECT_EQ(infinity[1], "1/0=Infinity");
+
     // A malformed expression is reported rather than thrown away silently.
     const std::vector<std::string> broken =
-        Texts(translator.Query("=1/0", segment));
+        Texts(translator.Query("=1+", segment));
     ASSERT_EQ(broken.size(), 1U);
-    EXPECT_EQ(broken[0], "1/0");
+    EXPECT_EQ(broken[0], "1+");
+
+    Segment wide(0, 20);
+    wide.tags.insert("calculator");
+    const std::vector<std::string> maximum =
+        Texts(translator.Query("=Math.max(1,2,3)", wide));
+    ASSERT_EQ(maximum.size(), 2U);
+    EXPECT_EQ(maximum[0], "3");
+    EXPECT_EQ(maximum[1], "Math.max(1,2,3)=3");
+
+    const std::vector<std::string> stringMethod =
+        Texts(translator.Query("=\"abc\".at(-1)", wide));
+    ASSERT_EQ(stringMethod.size(), 2U);
+    EXPECT_EQ(stringMethod[0], "c");
+    EXPECT_EQ(stringMethod[1], "\"abc\".at(-1)=c");
 
     // Without the tag, the prefix means nothing.
     EXPECT_FALSE(translator.Query("=1+2", Segment(0, 4)));

@@ -36,6 +36,62 @@ test("calculator_translator only answers a calculator segment", () => {
     assert.deepEqual(translator.query("=1+2", host.addSegment({ start: 0, end: 4, candidates: [] })), []);
 });
 
+test("calculator_translator evaluates JavaScript expressions and reads its settings", () => {
+    const host = createHost();
+    const translator = host.translator(calculator, { name: "calculator_translator" });
+    const segment = host.addSegment({
+        start: 0,
+        end: 20,
+        tags: ["calculator"],
+        candidates: [],
+    });
+
+    const infinity = translator.query("=1/0", segment);
+    assert.deepEqual(infinity.map((candidate) => candidate.text),
+        ["Infinity", "1/0=Infinity"]);
+    assert.equal(infinity[0].comment, "计算");
+
+    const maximum = translator.query("=Math.max(1, 2, 3)", segment);
+    assert.deepEqual(maximum.map((candidate) => candidate.text),
+        ["3", "Math.max(1, 2, 3)=3"]);
+
+    const broken = translator.query("=1+", segment);
+    assert.equal(broken.length, 1);
+    assert.equal(broken[0].text, "1+");
+    assert.match(broken[0].comment, /^无法计算：/);
+    assert.deepEqual(translator.query("=  ", segment), []);
+
+    const customHost = createHost({
+        config: {
+            calculator_translator: {
+                prefix: "calc:",
+                show_prefix: true,
+                result_comment: "R",
+                equation_comment: "E",
+                error_comment: "ERR",
+            },
+        },
+    });
+    const custom = customHost.translator(calculator, { name: "calculator_translator" });
+    const customSegment = customHost.addSegment({
+        start: 0,
+        end: 12,
+        tags: ["calculator"],
+        candidates: [],
+    });
+    const customResult = custom.query("calc:2**3", customSegment);
+    assert.deepEqual(customResult.map((candidate) => candidate.text),
+        ["8", "2**3=8"]);
+    assert.equal(customResult[0].comment, "R");
+    assert.equal(customResult[0].preedit, "2**3");
+    assert.equal(customResult[1].comment, "E");
+    assert.equal(customResult[1].preedit, "2**3");
+    const customError = custom.query("calc:1+", customSegment);
+    assert.equal(customError[0].text, "1+");
+    assert.match(customError[0].comment, /^ERR：/);
+    assert.deepEqual(custom.query("calc:   ", customSegment), []);
+});
+
 test("cold_word_drop marks the selected word for its filter", () => {
     const values = store("cold_word_drop");
     values.clear();

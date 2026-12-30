@@ -187,6 +187,7 @@ where needed. Handlers are synchronous: `async` functions and returned
 | --- | --- |
 | [JavaScript component API](doc/js-api.md) | Handler results, data, errors and lifetimes while writing a component |
 | [Sample components](sample/README.md) | Runnable examples and their schema settings |
+| [Safe JavaScript expressions](doc/expression.md) | Parsing calculator-like input with a bounded whitelist evaluator |
 | [Porting existing components](doc/porting.md) | Capability checks and patterns before porting from Lua or qjs |
 | [Design notes](doc/design.md) | Candidate identity, state, storage choices and ABI boundaries |
 | [Testing without librime](doc/testing.md) | Fast component tests in Node |

@@ -16,7 +16,7 @@
 | `js/date_translator.js` | 同一输入生成多个候选项 |
 | `js/number_translator.js` | 触发前缀和辅助模块导入 |
 | `js/unicode_translator.js` | recognizer 标签，以及从 recognizer 正则读取前缀 |
-| `js/calculator_translator.js` | 用解析器代替 `eval`，设置候选项质量 |
+| `js/calculator_translator.js` | 用安全的 JavaScript 表达式子集代替 `eval`，设置候选项质量 |
 | `js/english_case_translator.js` | 根据选项输出两种字母大小写 |
 | `js/lunar_translator.js` | 处理带标签的日期分段，从配置读取模板 |
 | `js/uuid_translator.js` | 生成 UUID |
@@ -153,6 +153,18 @@
 - `input_stats/installation`：路径中使用的设备名。省略时先使用 `getInstallationId()` 从 `installation.yaml` 读取，读不到再用 `"local"`。
 - `input_stats/prefix`：查询前缀，默认 `"stats"`。
 
+### `calculator_translator`
+
+为带 `calculator` 标签的分段求值一个安全的 JavaScript 表达式子集。解析器和白名单解释器位于 `js/utils/expression.js` 与 `js/utils/expression/`，不暴露 `eval`、`Function` 或宿主对象。语法、内置对象、限制、扩展函数及安全说明见[安全的 JavaScript 表达式](../doc/expression.zh-CN.md)。
+
+- `calculator_translator/prefix`：触发前缀，默认 `"="`。
+- `calculator_translator/show_prefix`：是否把输入表达式作为候选项 preedit，默认 `false`。
+- `calculator_translator/result_comment`：结果注释，默认 `"计算"`。
+- `calculator_translator/equation_comment`：算式注释，默认 `"算式"`。
+- `calculator_translator/error_comment`：错误注释前缀，默认 `"无法计算"`。
+
+表达式成功时先给出质量为 `100000` 的格式化结果，再给出 `${source}=${result}`；语法或求值错误时给出一个回显输入并带 `${error_comment}：${message}` 的候选项。遵循 JavaScript 数字语义：`=1/0` 得到 `Infinity`。
+
 ### `aux_lookup_filter`
 
 读取 `aux_lookup_filter/file` 和 `frost_aux_filter/trigger_key`。触发键默认是反引号 `` ` ``。
@@ -242,7 +254,10 @@ patch:
 ```yaml
   calculator_translator:
     prefix: "="
-    showPrefix: false
+    show_prefix: false
+    result_comment: "计算"
+    equation_comment: "算式"
+    error_comment: "无法计算"
   long_word_filter:
     count: 2                      # 提升多少个词
     idx: 4                        # 前 idx-1 个候选项保持不动

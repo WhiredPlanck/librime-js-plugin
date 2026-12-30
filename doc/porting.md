@@ -147,6 +147,12 @@ with `module@alias`.
   installations. Read the current installation name with `getInstallationId()`
   instead of parsing `installation.yaml` in JavaScript or using `userId`; it
   reads the file on each call and returns `null` when no id is available.
+- **Evaluate calculator input without `eval`.** There is no string-eval API;
+  parse expressions with a bounded whitelist interpreter.
+  `sample/js/calculator_translator.js` uses the safe JavaScript expression
+  subset in `sample/js/utils/expression.js`; see
+  [Safe JavaScript expressions](expression.md) for the supported language,
+  limits and security rules, or import your own parser for another grammar.
 - **Read the selected candidate's identity.** `context.segment.selectedCandidate`
   and `getCandidateAt(index)` return live candidate views with `genuine` and
   `with()`. `context.getSelectedCandidate()` returns only a plain copy, so use

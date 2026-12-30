@@ -21,7 +21,7 @@ its table from `js/utils/lunar.js` and needs no separate `.db` file.
 | `js/date_translator.js` | several candidates from one input |
 | `js/number_translator.js` | a trigger prefix and importing a helper module |
 | `js/unicode_translator.js` | a recognizer tag and reading its trigger from the recognizer pattern |
-| `js/calculator_translator.js` | parsing instead of `eval`, and candidate quality |
+| `js/calculator_translator.js` | a safe JavaScript expression subset without `eval`, and candidate quality |
 | `js/english_case_translator.js` | both letter cases, gated on an option |
 | `js/lunar_translator.js` | a recognizer-tagged date and a template from config |
 | `js/uuid_translator.js` | generating a UUID |
@@ -187,6 +187,26 @@ them. Type `stats` for today, `stats/YYYY`, `stats/YYYYMM` or
   sample uses `getInstallationId()` from `installation.yaml`, then `"local"`.
 - `input_stats/prefix`: query prefix, default `"stats"`.
 
+### `calculator_translator`
+
+Evaluates a safe subset of JavaScript expressions for segments tagged
+`calculator`. The parser and whitelist interpreter live in
+`js/utils/expression.js` and `js/utils/expression/`; `eval`, `Function` and host
+objects are never exposed. See [Safe JavaScript expressions](../doc/expression.md)
+for syntax, built-ins, limits, extension functions and security notes.
+
+- `calculator_translator/prefix`: trigger prefix, default `"="`.
+- `calculator_translator/show_prefix`: show the typed expression as the
+  candidate preedit, default `false`.
+- `calculator_translator/result_comment`: result comment, default `"计算"`.
+- `calculator_translator/equation_comment`: equation comment, default `"算式"`.
+- `calculator_translator/error_comment`: error prefix, default `"无法计算"`.
+
+A successful expression offers the formatted result with quality `100000` and
+then `${source}=${result}`. A syntax or evaluation error offers one candidate
+echoing the source with `${error_comment}：${message}`. JavaScript number
+semantics apply: `=1/0` yields `Infinity`.
+
 ### `aux_lookup_filter`
 
 Reads `aux_lookup_filter/file` and `frost_aux_filter/trigger_key`. The trigger
@@ -289,7 +309,10 @@ Settings for the configured samples:
 ```yaml
   calculator_translator:
     prefix: "="
-    showPrefix: false
+    show_prefix: false
+    result_comment: "计算"
+    equation_comment: "算式"
+    error_comment: "无法计算"
   long_word_filter:
     count: 2                      # how many words to promote
     idx: 4                        # leave the first idx-1 candidates alone

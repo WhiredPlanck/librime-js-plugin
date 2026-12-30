@@ -147,6 +147,7 @@ python3 plugins/js-plugin/tools/run-benchmark.py \
 | --- | --- |
 | [JavaScript 组件 API](doc/js-api.zh-CN.md) | 编写组件时查处理函数返回值、数据、错误和生命周期 |
 | [示例组件](sample/README.zh-CN.md) | 可运行示例和对应方案配置 |
+| [安全的 JavaScript 表达式](doc/expression.zh-CN.md) | 用有界白名单求值器解析计算器类输入 |
 | [移植现有组件](doc/porting.zh-CN.md) | 从 Lua 或 qjs 移植前核对能力和写法 |
 | [设计说明](doc/design.zh-CN.md) | 候选项身份、状态、存储取舍和 ABI 边界 |
 | [不构建 librime 的组件测试](doc/testing.zh-CN.md) | 在 Node 中快速测试组件 |

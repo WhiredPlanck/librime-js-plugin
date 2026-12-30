@@ -327,5 +327,7 @@ own injected keys.
 - `doc/js-api.md` — complete contract, including `Schema`, `Engine`, events and
   lifetime.
 - `sample/README.md` — what each sample shows and the settings it reads.
+- `doc/expression.md` — the safe JavaScript expression subset and whitelist
+  interpreter used by the calculator sample.
 - `doc/porting.md` — how to judge an existing Lua component before porting it.
 - `doc/design.md` — why an API is missing and what to do instead.

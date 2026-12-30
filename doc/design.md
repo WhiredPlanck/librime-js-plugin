@@ -249,7 +249,7 @@ remove names directly; deprecated names remain for one minor first.
 | Raw `Memory`, `UserDb`, `LevelDb` | use the dictionary, reverse and user-dictionary facades; use `componentData()` for component-private files |
 | Generic component factory | only typed processor and translator proxies |
 | `Spans` or `Phrase` objects | expose plain syllable ranges, `kind` and read-only phrase metadata instead |
-| `eval` / `load` | calculators should parse input |
+| `eval` / `load` | calculators should parse input; see [Safe JavaScript expressions](expression.md) for a bounded whitelist interpreter sample |
 | `collectgarbage` | JavaScript manages its own heap |
 | Rewriting committed text | use segment status and supported reopening actions |
 | Generic candidate deletion | suppress by not yielding; real deletion is a dictionary operation |
