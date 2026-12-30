@@ -400,7 +400,20 @@ declare module "rime" {
     setString(path: string, value: string): boolean;
   }
 
-  /** rime: `Schema`. `selectKeys` is live; the rest is a snapshot. */
+  /**
+   * rime: an owned `Config` loaded from a YAML file. Relative paths resolve
+   * under `<userDataDir>/`; absolute paths are used as given. A missing file
+   * starts empty, while malformed YAML throws.
+   */
+  export interface ConfigFile extends Config {
+    /** Writes the current values back to the file; `false` on I/O failure. */
+    save(): boolean;
+  }
+
+  /**
+   * rime: `Schema`. On `engine.schema`, `selectKeys` is live and the rest is a
+   * snapshot; a `schema(id)` snapshot is independent of the engine.
+   */
   export interface Schema {
     readonly schemaId: string;
     readonly schemaName: string;
@@ -759,6 +772,16 @@ declare module "rime" {
    */
   export function opencc(config: string): Opencc;
 
+  /**
+   * Reads a deployed schema config as an independent snapshot; `null` when it
+   * is unavailable. Dot-prefixed ids read deployed top-level configs, so
+   * `schema(".default")` reads `default.yaml`.
+   */
+  export function schema(id: string): Schema | null;
+
+  /** Opens a YAML config file for values and explicit `save()` writes. */
+  export function configFile(file: string): ConfigFile;
+
   // The host owns every instance; these values exist so `instanceof` works.
   // The constructor takes a value of type `never`, so `new Context()` cannot be
   // written while TypeScript can still narrow an `instanceof` check.
@@ -766,6 +789,7 @@ declare module "rime" {
 
   export const Context: Constructor<Context>;
   export const Config: Constructor<Config>;
+  export const ConfigFile: Constructor<ConfigFile>;
   export const Schema: Constructor<Schema>;
   export const Engine: Constructor<Engine>;
   export const Candidate: Constructor<Candidate>;

@@ -50,6 +50,8 @@
 | 词典短语候选项 | 带 `Language` 的 `Phrase` | `dictionary().candidate(spec)` |
 | 组件存储 | rime 中没有对应概念 | `rime.store()` |
 | 组件数据目录 | rime 中没有对应概念 | `rime.componentData()` |
+| 已部署方案/配置快照 | `Config::Require("schema"/"config")` 配置树 | `rime.schema(id)` |
+| YAML 配置文件 | `Config::LoadFromFile()`、`Config::SaveToFile()` | `rime.configFile(file)`、`ConfigFile.save()` |
 | 安装标识 | `installation.yaml` 的 `installation_id` | `rime.getInstallationId()` |
 | 拼写变换 | `Projection` | `rime.projection()` |
 | OpenCC 转换器 | `Opencc` | `rime.opencc()` |
@@ -63,7 +65,7 @@
 
 `store` 和 `componentData` 都不是 `LevelDb` 的改名。`LevelDb` 是 `UserDb` 根据 `db_class` 选择的后端，包含用户词典元数据和事务，而且没有导出。脚本通过 `userDictionary()` 使用用户词典，通过 `store()` 保存组件自己的 JSON 状态。`componentData` 是组件自己的文件目录，按方案或用户隔离，rime 中没有对应概念；它的名称取自能力（组件私有数据文件），不是某种数据库实现。
 
-`dictionary` 和 `reverse` 对应静态数据：只读、随方案分发、由所有用户共享。`userDictionary` 保存学习结果，`store` 和 `componentData` 保存组件自己的状态。`getInstallationId()` 使用函数而不是属性，因为每次调用都会重新读取 `installation.yaml`，部署前还可能返回 `null`；`userId` 仍是 deployer 的启动快照。
+`dictionary` 和 `reverse` 对应静态数据：只读、随方案分发、由所有用户共享。`userDictionary` 保存学习结果，`store` 和 `componentData` 保存组件自己的状态。`schema(id)` 沿用 rime 的方案概念，但返回独立快照；以 `.` 开头的标识读取 `.default` 等顶层配置。`configFile(file)` 命名文件配置能力：`ConfigFile` 继承 `Config` 并增加显式 `save()`。`getInstallationId()` 使用函数而不是属性，因为每次调用都会重新读取 `installation.yaml`，部署前还可能返回 `null`；`userId` 仍是 deployer 的启动快照。
 
 ## 宿主新增的概念
 
@@ -72,6 +74,7 @@
 - `engine.shared`、`engine.processor()`、`engine.translator()` 是宿主设施，没有对应的 C++ 成员。
 - `userDictionary().candidate(spec)` 和 `dictionary().candidate(spec)` 构造原生短语，但不暴露 `Phrase`、`Language` 或 `DictEntry`。
 - `candidate.kind`、`candidate.phrase` 和 `dictionary().decode(candidate)` 是只读元数据视图或副本，不是 librime 对象或句柄。
+- `schema(id)` 是快照工厂，不是活的 `Schema` 句柄；`configFile()` 返回由句柄持有的配置文档，`save()` 必须显式调用。
 - `context.on()` 返回 `Subscription`，而 rime 返回 signals2 connection。
 
 ## 类型声明和覆盖检查

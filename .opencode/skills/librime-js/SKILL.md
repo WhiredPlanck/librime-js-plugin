@@ -212,6 +212,8 @@ const dict = dictionary("luna_pinyin");
 const user = userDictionary("luna_pinyin");
 const p = projection(["xlit/ABCD/abcd/"]);
 const converter = opencc("t2s.json");
+const defaults = schema(".default");
+const prefs = configFile("preferences.yaml");
 
 user.learn({ text: "你好", customCode: "ni hao" });
 user.lookup("ni hao");
@@ -245,6 +247,15 @@ used as given, and `.ini` or missing files throw. The handle offers
 `randomConvertText()`; open it once in `create()`. A config that exists but
 fails to load logs through librime and falls back to unchanged text and no
 word forms.
+`schema(id)` reads a deployed schema config as an independent `Schema`
+snapshot and returns `null` when unavailable; dot-prefixed ids read top-level
+configs (`schema(".default")` reads `default.yaml`). `configFile(file)` opens
+a YAML file as a `ConfigFile` (inheriting `Config`); relative paths resolve
+under `<user data>/` only, absolute paths are used as given, missing files
+start empty, and malformed YAML throws. Changes stay in memory until explicit
+`save()`, which replaces the file atomically and returns `false` on I/O
+failure. Reopen the file after another writer changes it, and keep
+`getInstallationId()` for read-only `installation.yaml` lookups.
 
 ## 7. Compare keys the way rime does
 

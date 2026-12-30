@@ -664,6 +664,23 @@ inside a surrogate pair throws.
 | `pageSize`, `pageDownCycle` | number |
 | `config` | `Config` |
 
+On `engine.schema`, `selectKeys` is live while the other fields are a
+snapshot. `schema(id)` returns an independent snapshot without touching the
+engine:
+
+```js
+const defaults = schema(".default");
+const firstSchema = defaults?.config.getString("schema_list/@0/schema");
+```
+
+A dot-prefixed id reads a deployed top-level config, so `".default"` reads
+`default.yaml`. The schema id is reported verbatim; `schemaName` falls back to
+the id when `schema/name` is absent, and `pageSize` falls back to `5` when
+`menu/page_size` is missing or not positive. `null` means the deployed config
+is missing or unreadable. The config is deep-copied and does not track later
+deployments, option changes or `applySchema()`; changing the snapshot changes
+only that snapshot.
+
 ### `Config`
 
 Paths are slash-separated, such as `"menu/page_size"`.
@@ -701,8 +718,34 @@ const accept = config.getString("key_binder/bindings/@0/accept");
 ```
 
 Writes change the loaded config in memory. Writing it back to disk is not
-exposed: deployment and reload belong to Rime, and a component has no way to
-request them.
+exposed on schema or engine configs: deployment and reload belong to Rime, and
+a component has no way to request them. Use a `configFile()` handle when a
+component owns a YAML file and needs explicit saves.
+
+### `ConfigFile`
+
+`configFile(file)` opens a YAML config file as a `ConfigFile`, which inherits
+all `Config` methods and adds:
+
+| Method | Result |
+| --- | --- |
+| `save()` | boolean; writes the current values back to the file |
+
+A relative path is resolved under `<userDataDir>/`; an absolute path is used as
+given. The shared data directory is not searched. A missing file starts as an
+empty config, while an existing malformed YAML file throws. `save()` writes
+through a temporary file in the same directory and replaces the target,
+returning `false` on an I/O failure such as a missing parent directory. The
+handle keeps its in-memory values; open the file again to see changes written
+by another handle or process. Use `getInstallationId()` for read-only
+`installation.yaml` lookups.
+
+```js
+const preferences = configFile("preferences.yaml");
+const previous = preferences.getBool("show_preview") ?? true;
+preferences.setBool("show_preview", !previous);
+preferences.save();
+```
 
 ### `Engine`
 
@@ -1018,8 +1061,8 @@ import { Context, Config, Schema, Engine } from "rime";
 The constructors exist for `instanceof`; scripts cannot create instances because
 the host owns every one. The module also exports `Candidate`, `Segment`,
 `Composition`, `Subscription`, `Reverse`, `Store`, `ComponentData`,
-`Processor`, `Translator`, `Dictionary`, `UserDictionary`, `Projection` and
-`Opencc` the same way.
+`Processor`, `Translator`, `Dictionary`, `UserDictionary`, `Projection`,
+`Opencc` and `ConfigFile` the same way.
 
 Other exports:
 
@@ -1042,6 +1085,8 @@ Other exports:
 | `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | opens the user dictionary for learning and lookup |
 | `projection(rules)` | `Projection` | compiles spelling-algebra rules |
 | `opencc(config)` | `Opencc` | opens an OpenCC text converter |
+| `schema(id)` | `Schema` or `null` | reads a deployed schema config as an independent snapshot; dot-prefixed ids read top-level configs |
+| `configFile(file)` | `ConfigFile` | opens a YAML config file; relative paths resolve under `<userDataDir>/` and `save()` writes it back explicitly |
 
 For wall-clock milliseconds use `Date.now()`; the module does not wrap it.
 
@@ -1056,7 +1101,8 @@ until an `installation_update` task runs in the process. Call
 `getInstallationId()` when a component needs the current installation, such as
 when choosing a statistics shard; read it once per component setup rather than
 in a hot loop, and retry later if it is `null` before deployment has created
-the file.
+the file. Use `configFile()` when a component needs to read or explicitly save
+another YAML file.
 
 ### `KeyInfo` and modifiers
 

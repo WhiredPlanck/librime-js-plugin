@@ -38,6 +38,9 @@ void DefineClass(JSContext* ctx,
                  size_t method_count,
                  JSClassFinalizer* finalizer = nullptr);
 
+// Makes instances of a child class inherit the parent class's prototype.
+void SetClassParent(JSContext* ctx, JSClassID child_id, JSClassID parent_id);
+
 // Attaches a pointer to a new object of the class.
 JSValue WrapNative(JSContext* ctx, JSClassID class_id, void* pointer);
 

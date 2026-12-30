@@ -50,6 +50,24 @@ void DefineClass(JSContext* ctx,
     JS_SetClassProto(ctx, *class_id, prototype);
 }
 
+void SetClassParent(JSContext* ctx, JSClassID child_id, JSClassID parent_id) {
+    JSValue child = JS_GetClassProto(ctx, child_id);
+    if (JS_IsException(child)) {
+        ThrowPending(ctx);
+    }
+    JSValue parent = JS_GetClassProto(ctx, parent_id);
+    if (JS_IsException(parent)) {
+        JS_FreeValue(ctx, child);
+        ThrowPending(ctx);
+    }
+    const int status = JS_SetPrototype(ctx, child, parent);
+    JS_FreeValue(ctx, child);
+    JS_FreeValue(ctx, parent);
+    if (status < 0) {
+        ThrowPending(ctx);
+    }
+}
+
 JSValue WrapNative(JSContext* ctx, JSClassID class_id, void* pointer) {
     JSValue object = JS_NewObjectClass(ctx, class_id);
     if (JS_IsException(object)) {

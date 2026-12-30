@@ -5,20 +5,61 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bindings/handle.h"
+#include "bindings/rime_module.h"
+#include "compat/config.h"
 #include "lib/js/class.h"
+#include "lib/js/runtime.h"
 #include "lib/js/value.h"
 
 namespace rime {
 namespace js {
 namespace {
 
+struct ConfigState {
+    an<Config> owned;
+    Config* config = nullptr;
+    path file;
+};
+
+using ConfigHandle = std::shared_ptr<ConfigState>;
+
+ConfigHandle BorrowedState(Config* config) {
+    auto state = std::make_shared<ConfigState>();
+    state->config = config;
+    return state;
+}
+
+ConfigHandle OwnedState(an<Config> config, path file = {}) {
+    auto state = std::make_shared<ConfigState>();
+    state->owned = std::move(config);
+    state->config = state->owned.get();
+    state->file = std::move(file);
+    return state;
+}
+
+ConfigHandle State(JSContext* ctx, JSValueConst this_value) {
+    const Classes& classes = Bindings(ctx);
+    const JSClassID class_id = JS_GetClassID(this_value);
+    if (class_id == classes.config) {
+        return UnwrapHandle<ConfigHandle>(ctx, this_value, classes.config,
+                                          "config");
+    }
+    if (class_id == classes.config_file) {
+        return UnwrapHandle<ConfigHandle>(ctx, this_value, classes.config_file,
+                                          "configFile");
+    }
+    return UnwrapHandle<ConfigHandle>(ctx, this_value, classes.config,
+                                      "config");
+}
+
 Config* Self(JSContext* ctx, JSValueConst this_value) {
-    return UnwrapHandle<Config*>(ctx, this_value, Bindings(ctx).config,
-                                 "config");
+    return State(ctx, this_value)->config;
 }
 
 std::string PathArg(JSContext* ctx, JSValueConst value) {
@@ -492,6 +533,24 @@ JSValue SetString(JSContext* ctx,
     });
 }
 
+JSValue Save(JSContext* ctx,
+             JSValueConst self,
+             int /*argc*/,
+             JSValueConst* /*argv*/) noexcept {
+    return Guard(ctx, [&] {
+        const ConfigHandle state = State(ctx, self);
+        if (state->file.empty()) {
+            return JS_ThrowTypeError(ctx, "save requires a configFile");
+        }
+        try {
+            return JS_NewBool(
+                ctx, compat::SaveConfigFile(*state->config, state->file));
+        } catch (const std::exception& error) {
+            throw Exception(error.what(), "");
+        }
+    });
+}
+
 }  // namespace
 
 void RegisterConfig(JSContext* ctx, JSClassID* class_id) {
@@ -513,7 +572,18 @@ void RegisterConfig(JSContext* ctx, JSClassID* class_id) {
         {"set", Set, 2},
     };
     DefineClass(ctx, "Config", class_id, kMethods,
-                sizeof(kMethods) / sizeof(kMethods[0]), DestroyHandle<Config*>);
+                sizeof(kMethods) / sizeof(kMethods[0]),
+                DestroyHandle<ConfigHandle>);
+}
+
+void RegisterConfigFile(JSContext* ctx, JSClassID* class_id) {
+    static const Method kMethods[] = {
+        {"save", Save, 0},
+    };
+    DefineClass(ctx, "ConfigFile", class_id, kMethods,
+                sizeof(kMethods) / sizeof(kMethods[0]),
+                DestroyHandle<ConfigHandle>);
+    SetClassParent(ctx, *class_id, Bindings(ctx).config);
 }
 
 JSValue MakeConfig(JSContext* ctx,
@@ -523,8 +593,47 @@ JSValue MakeConfig(JSContext* ctx,
     if (!config) {
         return JS_NULL;
     }
-    return WrapHandle(ctx, classes.config, config, std::move(lease), "config")
+    return WrapHandle(ctx, classes.config, BorrowedState(config),
+                      std::move(lease), "config")
         .release();
+}
+
+JSValue MakeOwnedConfig(JSContext* ctx,
+                        const Classes& classes,
+                        an<Config> config,
+                        LeaseRef lease) {
+    if (!config) {
+        return JS_NULL;
+    }
+    return WrapHandle(ctx, classes.config, OwnedState(std::move(config)),
+                      std::move(lease), "config")
+        .release();
+}
+
+JSValue ConfigFileFactory(JSContext* ctx,
+                          JSValueConst /*this_value*/,
+                          int argc,
+                          JSValueConst* argv) noexcept {
+    return Guard(ctx, [&] {
+        if (argc < 1) {
+            return JS_ThrowTypeError(ctx, "configFile requires a file name");
+        }
+        const std::string file = ToString(ctx, argv[0]);
+        if (file.empty()) {
+            return JS_ThrowTypeError(ctx, "configFile requires a file name");
+        }
+        try {
+            compat::ConfigFile opened = compat::OpenConfigFile(file);
+            return WrapHandle(ctx, Bindings(ctx).config_file,
+                              OwnedState(std::move(opened.config),
+                                         std::move(opened.file)),
+                              Runtime::From(ctx)->calls().FrameLease(),
+                              "configFile")
+                .release();
+        } catch (const std::exception& error) {
+            throw Exception(error.what(), "");
+        }
+    });
 }
 
 }  // namespace js

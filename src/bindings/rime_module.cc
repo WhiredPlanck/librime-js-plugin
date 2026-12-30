@@ -228,6 +228,7 @@ struct ClassExport {
 const ClassExport kClassExports[] = {
     {"Context", "context", &Classes::context, RegisterContext},
     {"Config", "config", &Classes::config, RegisterConfig},
+    {"ConfigFile", "config_file", &Classes::config_file, RegisterConfigFile},
     {"Schema", "schema", &Classes::schema, RegisterSchema},
     {"Engine", "engine", &Classes::engine, RegisterEngine},
     {"Candidate", "candidate_view", &Classes::candidate_view,
@@ -278,11 +279,10 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
     if (status == 0 && !ExportParseFunctions(ctx, module)) {
         status = -1;
     }
-    if (status == 0 &&
-        !ExportValue(ctx, module, "getInstallationId",
-                     JS_NewCFunction2(ctx, GetInstallationId,
-                                      "getInstallationId", 0,
-                                      JS_CFUNC_generic, 0))) {
+    if (status == 0 && !ExportValue(ctx, module, "getInstallationId",
+                                    JS_NewCFunction2(ctx, GetInstallationId,
+                                                     "getInstallationId", 0,
+                                                     JS_CFUNC_generic, 0))) {
         status = -1;
     }
     if (status == 0 &&
@@ -332,6 +332,18 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
                                       JS_CFUNC_generic, 0))) {
         status = -1;
     }
+    if (status == 0 &&
+        !ExportValue(ctx, module, "schema",
+                     JS_NewCFunction2(ctx, SchemaFactory, "schema", 1,
+                                      JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
+    if (status == 0 &&
+        !ExportValue(ctx, module, "configFile",
+                     JS_NewCFunction2(ctx, ConfigFileFactory, "configFile", 1,
+                                      JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
     return status;
 }
 
@@ -363,12 +375,27 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
             ThrowPending(ctx);
         }
     }
-    for (const char* name :
-         {"apiVersion", "version", "userDataDir", "sharedDataDir", "userId",
-          "syncDir", "distribution", "KeyModifier", "parseKey", "parseSequence",
-          "getInstallationId", "reverse", "reverseFile", "store",
-          "componentData", "dictionary", "userDictionary", "projection",
-          "opencc"}) {
+    for (const char* name : {"apiVersion",
+                             "version",
+                             "userDataDir",
+                             "sharedDataDir",
+                             "userId",
+                             "syncDir",
+                             "distribution",
+                             "KeyModifier",
+                             "parseKey",
+                             "parseSequence",
+                             "getInstallationId",
+                             "reverse",
+                             "reverseFile",
+                             "store",
+                             "componentData",
+                             "dictionary",
+                             "userDictionary",
+                             "projection",
+                             "opencc",
+                             "schema",
+                             "configFile"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }

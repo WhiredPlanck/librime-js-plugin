@@ -61,6 +61,14 @@ void WriteRawFile(const std::filesystem::path& file, const std::string& text) {
     stream << text;
 }
 
+struct RemoveFileOnExit {
+    std::filesystem::path file;
+    ~RemoveFileOnExit() {
+        std::error_code error;
+        std::filesystem::remove(file, error);
+    }
+};
+
 // A one-word reverse dictionary, so the file factory has a real file to read.
 void WriteReverseDb(const std::filesystem::path& file) {
     const path location(file);
@@ -91,12 +99,13 @@ Segment MakeSelectableSegment(size_t start,
 TEST_F(GearTest, RimeModuleExportsTypes) {
     WriteModule("typed_translator", R"(
         import {
-            Context, Config, Schema, Engine, Candidate, Segment, Composition,
-            Subscription, Dictionary, Reverse, Store, ComponentData,
-            UserDictionary, Projection, Opencc, KeyModifier, apiVersion,
-            parseKey, getInstallationId, version, userDataDir, sharedDataDir,
-            userId, syncDir, distribution, reverse, reverseFile, store,
-            componentData, dictionary, userDictionary, projection, opencc,
+            Context, Config, ConfigFile, Schema, Engine, Candidate, Segment,
+            Composition, Subscription, Dictionary, Reverse, Store,
+            ComponentData, UserDictionary, Projection, Opencc, KeyModifier,
+            apiVersion, parseKey, getInstallationId, version, userDataDir,
+            sharedDataDir, userId, syncDir, distribution, reverse, reverseFile,
+            store, componentData, dictionary, userDictionary, projection,
+            opencc, schema, configFile,
         } from "rime";
 
         function check(condition, message) {
@@ -169,11 +178,14 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
             check(typeof projection === "function", "projection factory");
             check(typeof Opencc === "function", "opencc type");
             check(typeof opencc === "function", "opencc factory");
+            check(typeof ConfigFile === "function", "config file type");
+            check(typeof schema === "function", "schema factory");
+            check(typeof configFile === "function", "config file factory");
 
             // The types are exported so instanceof works, never to be built.
-            for (const type of [Context, Config, Schema, Engine, Composition,
-                                 UserDictionary, Projection, Opencc,
-                                 ComponentData]) {
+            for (const type of [Context, Config, ConfigFile, Schema, Engine,
+                                 Composition, UserDictionary, Projection,
+                                 Opencc, ComponentData]) {
                 let refused = false;
                 try { new type(); } catch { refused = true; }
                 check(refused, `${type.name} can be constructed`);
@@ -228,6 +240,249 @@ TEST_F(GearTest, GetInstallationIdReadsTheFileOnEveryCall) {
     EXPECT_EQ(read(), "null");
     std::filesystem::remove(file, error);
     EXPECT_EQ(read(), "null");
+}
+
+TEST_F(GearTest, SchemaFactoryReadsAnIndependentSnapshot) {
+    const std::filesystem::path file =
+        std::filesystem::path(Service::instance().deployer().staging_dir) /
+        "schema_snapshot_probe.schema.yaml";
+    RemoveFileOnExit cleanup{file};
+    WriteFile(file, R"(
+schema:
+  schema_id: schema_snapshot_probe
+  name: Snapshot Probe
+menu:
+  page_size: 8
+  page_down_cycle: true
+  alternative_select_keys: asdf
+snapshot:
+  enabled: true
+  threshold: 3
+  labels:
+    - 你
+    - 好
+  nested:
+    value: initial
+)");
+
+    WriteModule("schema_snapshot_probe", R"(
+        import { schema, Schema, Config } from "rime";
+        function check(condition, message) {
+            if (!condition) throw new Error(message);
+        }
+        export function create() {
+            return {
+                *translate() {
+                    const probe = schema("schema_snapshot_probe");
+                    check(probe instanceof Schema, "schema instance");
+                    check(probe.config instanceof Config, "config instance");
+                    check(probe.schemaId === "schema_snapshot_probe", "id");
+                    check(probe.schemaName === "Snapshot Probe", "name");
+                    check(probe.pageSize === 8, "page size");
+                    check(probe.pageDownCycle === true, "page down cycle");
+                    check(probe.selectKeys === "asdf", "select keys");
+                    check(probe.config.getBool("snapshot/enabled") === true,
+                          "bool");
+                    check(probe.config.getInt("snapshot/threshold") === 3,
+                          "int");
+                    check(probe.config.getString("snapshot/labels/@0") === "你",
+                          "first label");
+                    check(probe.config.getString("snapshot/labels/@1") === "好",
+                          "second label");
+                    check(probe.config.getString("snapshot/nested/value") ===
+                          "initial", "nested value");
+                    check(schema("schema_snapshot_missing") === null,
+                          "missing schema");
+                    let rejected = 0;
+                    try { schema(); } catch (error) {
+                        if (error instanceof TypeError) rejected++;
+                    }
+                    try { schema(""); } catch (error) {
+                        if (error instanceof TypeError) rejected++;
+                    }
+                    check(rejected === 2, "bad arguments");
+                    probe.config.setString("snapshot/nested/value", "changed");
+                    probe.selectKeys = "12";
+                    const fresh = schema("schema_snapshot_probe");
+                    check(fresh instanceof Schema, "fresh instance");
+                    check(fresh.config.getString("snapshot/nested/value") ===
+                          "initial", "config snapshot isolation");
+                    check(fresh.selectKeys === "asdf",
+                          "select keys snapshot isolation");
+                    yield { text: "schema snapshot ok" };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("schema_snapshot_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "schema snapshot ok");
+}
+
+TEST_F(GearTest, DefaultSchemaSnapshotReadsDeployedDefault) {
+    const auto& deployer = Service::instance().deployer();
+    const std::filesystem::path file =
+        std::filesystem::path(deployer.staging_dir) / "default.yaml";
+    RemoveFileOnExit cleanup{file};
+    WriteRawFile(file, R"(
+schema:
+  name: Default Probe
+menu:
+  page_size: 7
+  page_down_cycle: true
+  alternative_select_keys: zxcv
+schema_list:
+  - schema: luna_pinyin
+  - schema: schema_snapshot_probe
+)");
+    engine_.reset();
+    engine_.reset(Engine::Create());
+
+    WriteModule("default_schema_probe", R"(
+        import { schema, Schema, Config } from "rime";
+        function check(condition, message) {
+            if (!condition) throw new Error(message);
+        }
+        export function create({ engine }) {
+            return {
+                *translate() {
+                    engine.schema.config.setString("snapshot_engine_marker",
+                                                   "engine");
+                    const defaults = schema(".default");
+                    check(defaults instanceof Schema, "schema instance");
+                    check(defaults.config instanceof Config, "config instance");
+                    check(defaults.schemaId === ".default", "schema id");
+                    check(defaults.schemaName === "Default Probe", "schema name");
+                    check(defaults.pageSize === 7, "page size");
+                    check(defaults.pageDownCycle === true, "page down cycle");
+                    check(defaults.selectKeys === "zxcv", "select keys");
+                    check(defaults.config.getListSize("schema_list") === 2,
+                          "schema list size");
+                    check(defaults.config.getString("schema_list/@0/schema") ===
+                          "luna_pinyin", "first schema");
+                    check(defaults.config.getString("schema_list/@1/schema") ===
+                          "schema_snapshot_probe", "second schema");
+                    defaults.config.setString("snapshot_engine_marker",
+                                              "snapshot");
+                    check(engine.schema.config.getString(
+                              "snapshot_engine_marker") === "engine",
+                          "snapshot does not affect engine");
+                    yield { text: "default snapshot ok" };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("default_schema_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "default snapshot ok");
+}
+
+TEST_F(GearTest, ConfigFileReadsMutatesAndSavesYaml) {
+    const std::filesystem::path root =
+        std::filesystem::path(Service::instance().deployer().user_data_dir);
+    const std::filesystem::path existing = root / "config_file_probe.yaml";
+    const std::filesystem::path relative =
+        root / "config_file_relative_probe.yaml";
+    const std::filesystem::path bad = root / "config_file_bad_probe.yaml";
+    RemoveFileOnExit cleanup_existing{existing};
+    RemoveFileOnExit cleanup_relative{relative};
+    RemoveFileOnExit cleanup_bad{bad};
+    WriteFile(existing, R"(
+schemas:
+  alpha:
+    enabled: true
+    weight: 3
+labels:
+  - 甲
+  - 乙
+comment: hello
+)");
+    WriteFile(bad, "broken: [unclosed\n");
+
+    WriteModule("config_file_probe", R"(
+        import { configFile, ConfigFile, Config, userDataDir } from "rime";
+        function check(condition, message) {
+            if (!condition) throw new Error(message);
+        }
+        export function create() {
+            return {
+                *translate() {
+                    const path = `${userDataDir}/config_file_probe.yaml`;
+                    const config = configFile(path);
+                    check(config instanceof ConfigFile, "config file instance");
+                    check(config instanceof Config, "inherits Config");
+                    check(typeof config.save === "function", "save method");
+                    check(config.getBool("schemas/alpha/enabled") === true,
+                          "bool");
+                    check(config.getInt("schemas/alpha/weight") === 3, "int");
+                    check(config.getString("comment") === "hello", "string");
+                    check(config.getListSize("labels") === 2, "list size");
+                    check(config.getString("labels/@1") === "乙", "list value");
+                    check(config.get("schemas").alpha.enabled === true,
+                          "object value");
+                    check(config.setBool("schemas/alpha/enabled", false),
+                          "in-memory write");
+                    const unsaved = configFile(path);
+                    check(unsaved.getBool("schemas/alpha/enabled") === true,
+                          "save is explicit");
+                    check(config.save() === true, "save returns true");
+                    const saved = configFile(path);
+                    check(saved.getBool("schemas/alpha/enabled") === false,
+                          "saved value");
+
+                    const created = configFile("config_file_relative_probe.yaml");
+                    check(created instanceof ConfigFile, "relative instance");
+                    check(created.getString("note") === undefined,
+                          "missing file starts empty");
+                    check(created.setString("note", "created"), "set missing");
+                    check(created.save() === true, "save creates file");
+                    const reopened = configFile(
+                        `${userDataDir}/config_file_relative_probe.yaml`);
+                    check(reopened.getString("note") === "created",
+                          "created file reads back");
+
+                    let malformed = false;
+                    try {
+                        configFile(`${userDataDir}/config_file_bad_probe.yaml`);
+                    } catch (error) {
+                        malformed = error instanceof Error;
+                    }
+                    check(malformed, "malformed YAML throws");
+
+                    let rejected = 0;
+                    try { configFile(); } catch (error) {
+                        if (error instanceof TypeError) rejected++;
+                    }
+                    try { configFile(""); } catch (error) {
+                        if (error instanceof TypeError) rejected++;
+                    }
+                    check(rejected === 2, "bad arguments throw TypeError");
+
+                    let directory = false;
+                    try { configFile(userDataDir); } catch (error) {
+                        directory = error instanceof Error;
+                    }
+                    check(directory, "directory path throws");
+
+                    const missingParent = configFile(
+                        `${userDataDir}/config_file_missing_dir_probe/file.yaml`);
+                    missingParent.setString("value", "x");
+                    check(missingParent.save() === false,
+                          "save reports a missing parent");
+                    yield { text: "config file ok" };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("config_file_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "config file ok");
 }
 
 TEST_F(GearTest, FactoryReceivesThePrescriptionNamespace) {
@@ -2093,14 +2348,15 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
         };
 
         const exported = [
-            "Candidate", "Composition", "Config", "Context", "Engine", "Schema",
-            "Segment", "Dictionary", "Opencc", "Projection", "Reverse",
-            "Store", "ComponentData", "Processor", "Translator", "Subscription",
-            "UserDictionary", "KeyModifier", "apiVersion", "componentData",
-            "dictionary", "distribution", "getInstallationId", "opencc",
-            "parseKey", "parseSequence", "projection", "reverse", "reverseFile",
-            "sharedDataDir", "store", "syncDir", "userDataDir",
-            "userDictionary", "userId", "version",
+            "Candidate", "Composition", "Config", "ConfigFile", "Context",
+            "Engine", "Schema", "Segment", "Dictionary", "Opencc", "Projection",
+            "Reverse", "Store", "ComponentData", "Processor", "Translator",
+            "Subscription", "UserDictionary", "KeyModifier", "apiVersion",
+            "componentData", "configFile", "dictionary", "distribution",
+            "getInstallationId", "opencc", "parseKey", "parseSequence",
+            "projection", "reverse", "reverseFile", "schema", "sharedDataDir",
+            "store", "syncDir", "userDataDir", "userDictionary", "userId",
+            "version",
         ];
 
         function complain(where, names) {

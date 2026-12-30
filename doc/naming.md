@@ -61,6 +61,8 @@ view. They are not two names for different values.
 | dictionary phrase | `Phrase` with `Language` | `dictionary().candidate(spec)` |
 | component-local store | not in rime | `rime.store()` |
 | component data directory | not in rime | `rime.componentData()` |
+| deployed schema/config snapshot | `Config::Require("schema"/"config")` over `Config` | `rime.schema(id)` |
+| YAML config file | `Config::LoadFromFile()`, `Config::SaveToFile()` | `rime.configFile(file)`, `ConfigFile.save()` |
 | installation id | `installation.yaml` `installation_id` | `rime.getInstallationId()` |
 | spelling algebra | `Projection` | `rime.projection()` |
 | OpenCC converter | `Opencc` | `rime.opencc()` |
@@ -83,9 +85,13 @@ files), not for a database implementation.
 
 `dictionary` and `reverse` cover static data: read-only schema data shared by
 every user. `userDictionary` holds learned data, while `store` and
-`componentData` hold the component's own state. `getInstallationId()` is a
-function rather than a property because every call re-reads `installation.yaml`
-and may return `null` before deployment; `userId` stays the deployer snapshot.
+`componentData` hold the component's own state. `schema(id)` keeps rime's
+schema concept but returns an independent snapshot; dot-prefixed ids read a
+top-level config such as `.default`. `configFile(file)` names the file-backed
+config capability: `ConfigFile` extends `Config` and adds explicit `save()`.
+`getInstallationId()` is a function rather than a property because every call
+re-reads `installation.yaml` and may return `null` before deployment; `userId`
+stays the deployer snapshot.
 
 ## Deliberately not rime's names
 
@@ -97,6 +103,8 @@ and may return `null` before deployment; `userId` stays the deployer snapshot.
   native phrase without exposing `Phrase`, `Language` or `DictEntry`.
 - `candidate.kind`, `candidate.phrase` and `dictionary().decode(candidate)` are
   read-only views or copies of metadata, not librime objects or handles.
+- `schema(id)` is a snapshot factory, not a live `Schema` handle; `configFile()`
+  returns an owned config document whose `save()` is explicit.
 - `context.on()` returns a `Subscription`; rime returns a signals2 connection.
 
 ## Type declarations and coverage

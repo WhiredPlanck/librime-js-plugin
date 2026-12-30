@@ -40,6 +40,8 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 | 改写候选项文本、注释、preedit 或范围 | `candidate.with({ text, comment, preedit, start, end })` |
 | 预读并重排或隐藏候选项 | 过滤器接收的可迭代对象 |
 | 读取方案配置，包括嵌套路径 | `config.get(path)` 和类型化读取方法 |
+| 读取另一个方案或顶层配置 | `schema(id)` 返回独立的 `Schema` 快照或 `null`；以 `.` 开头的标识读取 `".default"` 等顶层文件 |
+| 读取、修改并显式保存 YAML 配置文件 | `configFile(file)`，使用 `Config` 方法及 `ConfigFile.save()` |
 | 保存组件内或同引擎共享状态 | `create()` 闭包、`engine.shared` |
 | 持久化少量记录 | `store`，或自行用 `std` 管理文件 |
 | 静态词典、反查、用户词典 | `dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()` |
@@ -61,6 +63,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 - **读取原生候选项元数据。** 用 `candidate.kind` 读取具体原生类别，用 `candidate.phrase` 读取 genuine 原生短语的语言、词条权重和提交次数；两者只读，过滤器 shadow 的 `phrase` 为 `null`，`genuine.phrase` 保留数据。用 `dictionary().decode(candidate)` 以新数组取得 genuine 短语的音节，不读取原始 `DictEntry` 或 `Code`。
 - **构造原生短语。** `dictionary().candidate({ text, spellings, customCode, ... })` 构造绑定到词典语言（按 Rime `Memory` 规则解析）的 `Phrase`；`spellings` 编码进词典 code，`customCode` 原样保存。`weight` 是词条权重，与候选项 `quality` 独立；`commitCount` 对应 `DictEntry::commit_count`。需要方案用户词典学习生成的词时使用 `userDictionary().candidate(spec)`。
 - **用 OpenCC 转换文本。** 在 `create()` 中用 `opencc("t2s.json")`（或其他 OpenCC 1.0 JSON 配置）打开一次并复用句柄。相对名称先查用户目录、再查共享目录下的 `opencc/`；绝对路径按原样使用，`.ini` 或缺失文件会抛错。没有转换时 `convertText()` 返回原文本；没有词典匹配时 `convertWord()` 返回 `null`。转换器可选时捕获打开错误，Lua 移植中缺少配置时通常也这样做。
+- **读取另一个方案或保存 YAML 文件。** 用 `schema(id)` 获取已部署方案配置的独立快照；`schema(".default")` 读取 `default.yaml` 等顶层文件。方案不可用时返回 `null`，并且不影响引擎。组件自己的 YAML 文件使用 `configFile(file)`，修改后显式调用 `save()` 以原子替换写回。相对路径只在 `<userDataDir>/` 下解析，绝对路径按原样使用；文件不存在时从空配置开始，已有文件是非法 YAML 时抛错。其他写入者修改文件后应重新打开；`installation.yaml` 的只读读取继续使用 `getInstallationId()`。
 - **重排或隐藏。** 惰性读取上游，只保留需要的预读窗口，再按目标顺序输出。不输出任何候选项即可隐藏。组件私有状态放在 `create()` 闭包。
 - **包装内置引擎组件。** 使用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`。返回的是直接调用的句柄，不会自动注册进组件链。
 - **处理按键和编辑组合。** 处理器可以使用输入编辑方法和 `setInput()`、`setCaretPos()` 等仅处理器可用操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。

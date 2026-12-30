@@ -8,6 +8,13 @@ for the previous contract breaks.
 
 ### Added
 
+- `schema(id)` reads a deployed schema or dot-prefixed top-level config as an
+  independent `Schema` snapshot and returns `null` when unavailable; for
+  example, `schema(".default")` reads `default.yaml`.
+- `configFile(file)` opens a YAML config file as a `ConfigFile` with all
+  `Config` methods plus explicit `save()` using atomic replacement. Relative
+  paths resolve under `<userDataDir>/`, absolute paths are used as given,
+  missing files start empty, and malformed YAML throws.
 - `opencc(config)` opens an OpenCC 1.0 JSON converter with `convertText()`,
   `convertWord()` and `randomConvertText()`. Relative config names resolve
   under `<userDataDir>/opencc/` then `<sharedDataDir>/opencc/`, absolute paths

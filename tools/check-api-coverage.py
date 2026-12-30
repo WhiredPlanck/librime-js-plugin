@@ -62,7 +62,9 @@ def read_declarations() -> tuple[set[str], dict[str, set[str]]]:
     body = text[start + 1 : end]
 
     interfaces: dict[str, set[str]] = {}
-    for match in re.finditer(r"export interface (\w+)\s*\{", body):
+    for match in re.finditer(
+        r"export interface (\w+)(?:\s+extends\s+\w+)?\s*\{", body
+    ):
         open_index = body.index("{", match.end() - 1)
         close_index = matching_brace(body, open_index)
         interfaces[match.group(1)] = interface_members(
@@ -119,10 +121,18 @@ def read_bindings() -> tuple[set[str], dict[str, set[str]], dict[str, str]]:
         # Some classes attach own properties in their Make* function instead of
         # a getter table.
         if name in ("Schema", "Engine"):
+            for maker in ("Make" + name + "Object", "Make" + name):
+                try:
+                    body = function_body(sources, maker)
+                    break
+                except ValueError:
+                    continue
+            else:
+                raise ValueError(f"cannot find a Make helper for {name}")
             found |= set(
                 re.findall(
                     r'SetProperty\s*\(\s*ctx\s*,\s*object\.get\(\)\s*,\s*"([^"]+)"',
-                    function_body(sources, "Make" + name),
+                    body,
                 )
             )
         members[name] = found

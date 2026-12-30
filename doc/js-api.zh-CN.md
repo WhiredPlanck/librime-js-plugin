@@ -511,6 +511,15 @@ Rime 内部保存 UTF-8 字节偏移，宿主在边界转换。候选范围、`g
 | `pageSize`、`pageDownCycle` | number |
 | `config` | `Config` |
 
+在 `engine.schema` 上，`selectKeys` 是实时的，其余字段是快照。`schema(id)` 返回独立快照，不影响引擎：
+
+```js
+const defaults = schema(".default");
+const firstSchema = defaults?.config.getString("schema_list/@0/schema");
+```
+
+以 `.` 开头的标识读取已部署的顶层配置，因此 `".default"` 读取 `default.yaml`。方案标识按原样返回；缺少 `schema/name` 时 `schemaName` 回退为标识，缺少 `menu/page_size` 或该值不是正数时 `pageSize` 回退为 `5`。返回 `null` 表示已部署配置缺失或无法读取。配置是深拷贝，不跟踪后续部署、选项变化或 `applySchema()`；修改快照只影响快照本身。
+
 ### `Config`
 
 配置路径用 `/` 分隔，例如 `"menu/page_size"`。
@@ -542,7 +551,24 @@ const bindings = config.get("key_binder/bindings");   // 映射数组
 const accept = config.getString("key_binder/bindings/@0/accept");
 ```
 
-写入只改变内存中的配置，不写回磁盘。部署和重载由 Rime 负责，组件不能请求保存配置文件。
+写入只改变内存中的配置，不写回磁盘。方案和引擎配置不提供保存方法：部署和重载由 Rime 负责，组件不能请求保存这些配置文件。组件自己管理的 YAML 文件应使用 `configFile()` 句柄显式保存。
+
+### `ConfigFile`
+
+`configFile(file)` 将 YAML 配置文件打开为 `ConfigFile`，它继承 `Config` 的全部方法，并增加：
+
+| 方法 | 结果 |
+| --- | --- |
+| `save()` | boolean；将当前值写回文件 |
+
+相对路径在 `<userDataDir>/` 下解析；绝对路径按原样使用，不查找共享数据目录。文件不存在时从空配置开始，已有文件不是合法 YAML 时抛错。`save()` 先写入同目录临时文件再替换目标；父目录缺失等 I/O 失败返回 `false`。句柄保留内存中的值；要看到其他句柄或进程写入的内容，应重新打开文件。只读读取 `installation.yaml` 仍使用 `getInstallationId()`。
+
+```js
+const preferences = configFile("preferences.yaml");
+const previous = preferences.getBool("show_preview") ?? true;
+preferences.setBool("show_preview", !previous);
+preferences.save();
+```
 
 ### `Engine`
 
@@ -792,7 +818,7 @@ function once<E extends ContextEvent>(
 import { Context, Config, Schema, Engine } from "rime";
 ```
 
-这些构造函数用于 `instanceof`，脚本不能自行创建实例，所有对象由宿主持有。模块也以同样方式导出 `Candidate`、`Segment`、`Composition`、`Subscription`、`Reverse`、`Store`、`ComponentData`、`Processor`、`Translator`、`Dictionary`、`UserDictionary`、`Projection` 和 `Opencc`。
+这些构造函数用于 `instanceof`，脚本不能自行创建实例，所有对象由宿主持有。模块也以同样方式导出 `Candidate`、`Segment`、`Composition`、`Subscription`、`Reverse`、`Store`、`ComponentData`、`Processor`、`Translator`、`Dictionary`、`UserDictionary`、`Projection`、`Opencc` 和 `ConfigFile`。
 
 其他导出：
 
@@ -815,11 +841,13 @@ import { Context, Config, Schema, Engine } from "rime";
 | `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | 打开用于学习和查询的用户词典 |
 | `projection(rules)` | `Projection` | 编译拼写变换规则 |
 | `opencc(config)` | `Opencc` | 打开 OpenCC 文本转换器 |
+| `schema(id)` | `Schema` 或 `null` | 将已部署的方案配置读成独立快照；以 `.` 开头的标识读取顶层配置 |
+| `configFile(file)` | `ConfigFile` | 打开 YAML 配置文件；相对路径在 `<userDataDir>/` 下解析，`save()` 显式写回 |
 
 墙上时钟毫秒使用 `Date.now()`，`rime` 不再包装。
 
 `getInstallationId()` 每次调用都用 Rime 的配置解析器重新读取
-`<userDataDir>/installation.yaml` 并返回其中的 `installation_id`。文件不存在、解析失败或没有非空值时返回 `null`；它不会返回 `"unknown"`，也不会自行生成 ID。不要把它当作稳定的硬件标识：用户可以改名或在设备间复制该文件，部署或编辑后的新值在下一次调用即可见。`userId` 与此不同，它是 deployer 的启动快照，在本次进程运行过 `installation_update` 任务之前可能一直是 `"unknown"`。组件需要当前安装标识时（例如选择统计分片）调用 `getInstallationId()`；在组件初始化时读取一次即可，不要在热循环中反复调用，部署前读到 `null` 时可以稍后重试。
+`<userDataDir>/installation.yaml` 并返回其中的 `installation_id`。文件不存在、解析失败或没有非空值时返回 `null`；它不会返回 `"unknown"`，也不会自行生成 ID。不要把它当作稳定的硬件标识：用户可以改名或在设备间复制该文件，部署或编辑后的新值在下一次调用即可见。`userId` 与此不同，它是 deployer 的启动快照，在本次进程运行过 `installation_update` 任务之前可能一直是 `"unknown"`。组件需要当前安装标识时（例如选择统计分片）调用 `getInstallationId()`；在组件初始化时读取一次即可，不要在热循环中反复调用，部署前读到 `null` 时可以稍后重试。组件需要读取或显式保存其他 YAML 文件时使用 `configFile()`。
 
 ### `KeyInfo` 和修饰键
 

@@ -1520,6 +1520,14 @@ export function opencc() {
     unsupported("opencc()", "it needs OpenCC dictionaries.");
 }
 
+export function schema() {
+    unsupported("schema()", "it needs rime's deployed schema configs.");
+}
+
+export function configFile() {
+    unsupported("configFile()", "it needs rime's YAML config parser.");
+}
+
 export function parseKey() {
     unsupported("parseKey()", "it needs rime's key table.");
 }
@@ -1579,6 +1587,7 @@ export function reverseFile() {
     unsupported("reverseFile()", "it needs a compiled reverse dictionary.");
 }
 
+const ConfigFile = hostOnly("ConfigFile");
 const Dictionary = hostOnly("Dictionary");
 const UserDictionary = hostOnly("UserDictionary");
 const Processor = hostOnly("Processor");
@@ -1686,6 +1695,7 @@ export {
     Composition,
     Context,
     Config,
+    ConfigFile,
     Schema,
     Engine,
     Subscription,

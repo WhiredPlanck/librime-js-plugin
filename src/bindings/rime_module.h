@@ -2,6 +2,8 @@
 
 #include <quickjs.h>
 
+#include <rime/common.h>
+
 #include "lib/js/lease.h"
 
 namespace rime {
@@ -21,6 +23,8 @@ struct Classes {
     JSClassID engine = 0;
     JSClassID schema = 0;
     JSClassID config = 0;
+    // A YAML config file backed by its own Config object.
+    JSClassID config_file = 0;
     // The iterable a filter receives, and its iterator.
     JSClassID translation = 0;
     JSClassID translation_iterator = 0;
@@ -63,6 +67,7 @@ const Classes& Bindings(JSRuntime* runtime);
 // Per-class registration, called by RegisterRimeModule.
 void RegisterContext(JSContext* ctx, JSClassID* class_id);
 void RegisterConfig(JSContext* ctx, JSClassID* class_id);
+void RegisterConfigFile(JSContext* ctx, JSClassID* class_id);
 void RegisterSchema(JSContext* ctx, JSClassID* class_id);
 void RegisterEngine(JSContext* ctx, JSClassID* class_id);
 void RegisterCandidateView(JSContext* ctx, JSClassID* class_id);
@@ -89,10 +94,22 @@ JSValue MakeConfig(JSContext* ctx,
                    const Classes& classes,
                    Config* config,
                    LeaseRef lease);
+JSValue MakeOwnedConfig(JSContext* ctx,
+                        const Classes& classes,
+                        an<Config> config,
+                        LeaseRef lease);
+JSValue ConfigFileFactory(JSContext* ctx,
+                          JSValueConst this_value,
+                          int argc,
+                          JSValueConst* argv) noexcept;
 JSValue MakeSchema(JSContext* ctx,
                    const Classes& classes,
                    Schema* schema,
                    LeaseRef lease);
+JSValue SchemaFactory(JSContext* ctx,
+                      JSValueConst this_value,
+                      int argc,
+                      JSValueConst* argv) noexcept;
 JSValue MakeEngine(JSContext* ctx,
                    const Classes& classes,
                    Engine* engine,

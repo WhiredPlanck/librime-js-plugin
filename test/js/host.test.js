@@ -6,14 +6,17 @@ import path from "node:path";
 import {
     Candidate,
     ComponentData,
+    ConfigFile,
     KeyModifier,
     Opencc,
     componentData,
+    configFile,
     dictionary,
     getInstallationId,
     opencc,
     parseKey,
     reverse,
+    schema,
     store,
     userDataDir,
 } from "rime";
@@ -583,6 +586,9 @@ test("entries the host cannot provide fail loudly", () => {
     assert.throws(() => dictionary("luna"), /compiled table/);
     assert.throws(() => opencc("t2s.json"), /OpenCC dictionaries/);
     assert.throws(() => new Opencc(), TypeError);
+    assert.throws(() => schema("luna_pinyin"), /deployed schema configs/);
+    assert.throws(() => configFile("preferences.yaml"), /YAML config parser/);
+    assert.throws(() => new ConfigFile(), TypeError);
     assert.throws(() => host.engine.processKey("a"), /native processor chain/);
     assert.throws(() => host.context.reopenPreviousSegment(), /segment lifecycle/);
 });

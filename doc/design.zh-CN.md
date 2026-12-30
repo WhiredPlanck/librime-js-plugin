@@ -8,7 +8,7 @@
 
 输入方案可以添加翻译器、过滤器、处理器和分段器。脚本能接触到的接口都服务于这四类组件。
 
-脚本得到普通数据、可迭代对象、副本或带明确有效期的视图，而不是 librime 对象。这里没有 `Menu`、`Translation`、`Memory`、`UserDb`、`LevelDb`、`Service`、`Session` 或 `Deployer`。数据访问由窄接口承担：`dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()`、`projection()`、`opencc()`、`store()` 和 `componentData()`。
+脚本得到普通数据、可迭代对象、副本或带明确有效期的视图，而不是 librime 对象。这里没有 `Menu`、`Translation`、`Memory`、`UserDb`、`LevelDb`、`Service`、`Session` 或 `Deployer`。数据访问由窄接口承担：`dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()`、`projection()`、`opencc()`、`store()`、`componentData()`、`schema()` 和 `configFile()`。
 
 另一种做法是像 librime-lua 一样镜像 librime 的类图。这会把 librime 的内部表示、对象所有权和 ABI 带入脚本契约，后续升级会更困难。
 
@@ -72,7 +72,11 @@ Rime 只有在能把已选候选项还原为原始候选类型时才会学习。
 
 ## 配置、上下文和事件
 
-配置按 JavaScript 值读写，不暴露配置节点句柄。列表路径使用 Rime 的 `@0`，`get()` 也接受裸数字索引。写入只修改内存中的配置；部署和重载由 Rime 负责。
+配置按 JavaScript 值读写，不暴露配置节点句柄。列表路径使用 Rime 的 `@0`，`get()` 也接受裸数字索引。方案和引擎配置的写入只修改内存中的配置；部署和重载由 Rime 负责。
+
+`schema(id)` 通过 Rime 的已部署配置查找读取并返回独立快照，不可用时返回 `null`。以 `.` 开头的标识读取顶层配置，因此组件无需持有活的 `Schema` 指针，也不会改动 Rime 缓存，就能查看 `default.yaml`。组件配置缓存是共享的，所以快照必须深拷贝：修改快照不能影响引擎，后续部署或切换方案也不能改变旧快照。`schema(id)` 和 `schema.config` 除局部 `selectKeys` 外都是只读快照；局部 `selectKeys` 便于匹配方案的 selector 配置，同时不公开 `Schema` 构造。
+
+`configFile(file)` 将组件自己的 YAML 文件作为 `ConfigFile` 处理，它拥有全部 `Config` 方法并额外提供显式 `save()`。相对路径只在 `<userDataDir>/` 下解析，绝对路径按原样使用，不查找共享数据目录。文件不存在时从空配置开始，已有文件是非法 YAML 时抛错。保存必须显式调用，先写临时文件再重命名，不重新加载其他句柄；把它和 `Config` 分开意味着 Rime 管理的配置仍不会被意外写回。这也是 `getInstallationId()` 仍保留为 `installation.yaml` 的窄只读辅助函数的原因：读取当前安装标识不应创建或保存文件。
 
 `context.segment` 是可写视图，`context.composition` 是分段结果的只读视图，音节边界以普通区间数组提供。当前分段使用视图而不是直接指针，因为 Rime 可能移动底层分段。组合操作按效果分组：
 
@@ -90,7 +94,7 @@ Rime 只有在能把已选候选项还原为原始候选类型时才会学习。
 
 ## 平台和信任边界
 
-脚本属于受信任代码。quickjs-ng 的 `std` 和 `os` 可用，当前没有沙箱。脚本可以通过 `std.writeFile` 写文件、用 `std.popen` 启动进程，在 Unix 上还能调用 `os.exec` 或用 `os.remove` 删除文件。配置不写回磁盘是生命周期语义决定的，不是因为禁止文件访问。
+脚本属于受信任代码。quickjs-ng 的 `std` 和 `os` 可用，当前没有沙箱。脚本可以通过 `std.writeFile` 写文件、用 `std.popen` 启动进程，在 Unix 上还能调用 `os.exec` 或用 `os.remove` 删除文件。方案和引擎配置只修改内存，属于生命周期语义；`configFile()` 通过 `save()` 显式写回。这不是禁止文件访问。
 
 在 Windows 上，独立 DLL 或链接 `rime.lib` 的测试只能使用导出的 librime 符号。合并构建没有这条边界。新增接口的原则很简单：不依赖未导出符号；需要时基于公开头文件增加适配层，或先在上游导出。具体限制和当前兼容情况见 [Windows ABI](windows-abi.zh-CN.md)。
 

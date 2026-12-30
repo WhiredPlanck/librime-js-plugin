@@ -14,7 +14,8 @@ Scripts receive plain data, iterables, copies or views with a defined lifetime,
 not librime objects. There is no `Menu`, `Translation`, `Memory`, `UserDb`,
 `LevelDb`, `Service`, `Session` or `Deployer`. Data access is through narrow
 facades: `dictionary()`, `reverse()`, `reverseFile()`, `userDictionary()`,
-`projection()`, `opencc()`, `store()` and `componentData()`.
+`projection()`, `opencc()`, `store()`, `componentData()`, `schema()` and
+`configFile()`.
 
 The alternative is to mirror librime's class graph, as librime-lua does. That
 would make librime's internal representation, ownership and ABI part of every
@@ -161,8 +162,29 @@ the new behaviour is intentional.
 
 Config is read and written as JavaScript values, not config-node handles.
 Lists use Rime's `@0` paths, while `get()` also accepts a bare integer. Writes
-change the loaded config in memory only; deployment and reload remain Rime's
-job.
+to schema and engine configs change the loaded config in memory only;
+deployment and reload remain Rime's job.
+
+`schema(id)` reads through Rime's deployed config lookup and returns an
+independent snapshot, or `null` when unavailable. Dot-prefixed ids read
+top-level configs, so components can inspect `default.yaml` without a live
+`Schema` pointer or changing Rime's cache. The snapshot is deep-copied because
+the component config cache is shared; mutating the snapshot must not affect
+the engine, and later deployments or schema switches must not change an old
+snapshot. `schema(id)` and `schema.config` are read-only snapshots except for
+their local `selectKeys`, which is useful for matching a schema's selector
+configuration without exposing `Schema` construction.
+
+`configFile(file)` handles a component-owned YAML file as a `ConfigFile` with
+all `Config` methods plus explicit `save()`. Relative paths resolve only under
+`<userDataDir>/`, absolute paths are used as given, and the shared data
+directory is not searched. A missing file starts as an empty config while
+malformed existing YAML throws. Saving is explicit, uses a temporary file and
+rename, and does not reload other handles; keeping it separate from `Config`
+means Rime-managed configs still cannot be written back accidentally. This is
+also why `getInstallationId()` remains the narrow read-only helper for
+`installation.yaml`: reading the current installation id should neither create
+nor save a file.
 
 `context.segment` is a writable view, and `context.composition` is a read-only
 view of the segmentation with syllable boundaries as plain ranges. The current
@@ -197,8 +219,9 @@ equivalent.
 Scripts are trusted. quickjs-ng's `std` and `os` are available; there is no
 sandbox. A script can write files with `std.writeFile`, run processes with
 `std.popen` and, on Unix, call `os.exec` or remove files with `os.remove`.
-Config writes are not exposed for lifecycle reasons, not because file access
-is forbidden.
+Schema and engine config writes stay in memory for lifecycle reasons;
+`configFile()` makes writes explicit through `save()`. File access itself is
+not forbidden.
 
 On Windows, a separate DLL or test linking plugin objects against `rime.lib`
 can use only exported librime symbols. Merged builds have no such boundary.

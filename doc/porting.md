@@ -60,6 +60,8 @@ with `module@alias`.
 | Rewrite candidate text, comment, preedit or range | `candidate.with({ text, comment, preedit, start, end })` |
 | Reorder or hide candidates with lookahead | filter iterable |
 | Read schema config, including nested paths | `config.get(path)` and typed getters |
+| Read another deployed schema or top-level config | `schema(id)` returns an independent `Schema` snapshot, or `null`; dot-prefixed ids read top-level files such as `".default"` |
+| Load, change or explicitly save a YAML config file | `configFile(file)` with `Config` methods and `ConfigFile.save()` |
 | Keep per-component or per-engine state | `create()` closure, `engine.shared` |
 | Persist small records | `store`, or `std` for author-managed files |
 | Static dictionary, reverse lookup, user dictionary | `dictionary()`, `reverse()`, `reverseFile()`, `userDictionary()` |
@@ -101,6 +103,15 @@ with `module@alias`.
   `convertWord()` returns `null` when no dictionary entry matches. Catch the
   open error when the converter is optional, as Lua ports often do for a
   missing config.
+- **Read another schema or save a YAML file.** Use `schema(id)` for an
+  independent snapshot of a deployed schema config, or `schema(".default")`
+  for a top-level file such as `default.yaml`; it returns `null` when
+  unavailable and never changes the engine. For a component-owned YAML file,
+  use `configFile(file)` and call `save()` explicitly to write changes back
+  with atomic replacement. Relative names resolve under `<userDataDir>/` only,
+  absolute paths are used as given, a missing file starts empty, and malformed
+  existing YAML throws. Reopen the file after another writer changes it; keep
+  `getInstallationId()` for read-only `installation.yaml` lookups.
 - **Reorder or suppress.** Read the upstream iterable lazily, keep only as much
   lookahead as needed, and yield in the desired order. Yielding nothing drops
   a candidate. Per-component state belongs in the `create()` closure.
