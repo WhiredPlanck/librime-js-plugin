@@ -44,6 +44,8 @@ struct Classes {
     JSClassID learnable_candidate = 0;
     // A compiled text projection.
     JSClassID projection = 0;
+    // An OpenCC text converter.
+    JSClassID opencc = 0;
     // A built-in processor a script runs itself.
     JSClassID native_processor = 0;
     JSClassID native_translator = 0;
@@ -73,6 +75,7 @@ void RegisterComponentData(JSContext* ctx, JSClassID* class_id);
 void RegisterDictionary(JSContext* ctx, JSClassID* class_id);
 void RegisterUserDictionary(JSContext* ctx, JSClassID* class_id);
 void RegisterProjection(JSContext* ctx, JSClassID* class_id);
+void RegisterOpencc(JSContext* ctx, JSClassID* class_id);
 
 // Builds the JS object for a host-owned instance. Wrappers reachable from it
 // (engine.context, schema.config) are created here, so they stay stable for as

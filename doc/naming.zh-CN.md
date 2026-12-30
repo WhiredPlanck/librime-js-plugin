@@ -52,6 +52,7 @@
 | 组件数据目录 | rime 中没有对应概念 | `rime.componentData()` |
 | 安装标识 | `installation.yaml` 的 `installation_id` | `rime.getInstallationId()` |
 | 拼写变换 | `Projection` | `rime.projection()` |
+| OpenCC 转换器 | `Opencc` | `rime.opencc()` |
 | 事件 | `commit_notifier().connect()` | `context.on("commit")` |
 | 按键解析 | `KeyEvent::Parse()`、`KeySequence::Parse()` | `parseKey()`、`parseSequence()` |
 | 切换方案 | `Engine::ApplySchema(Schema*)` | `engine.applySchema(id)` |

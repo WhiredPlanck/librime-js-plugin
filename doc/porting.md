@@ -63,6 +63,7 @@ with `module@alias`.
 | Keep per-component or per-engine state | `create()` closure, `engine.shared` |
 | Persist small records | `store`, or `std` for author-managed files |
 | Static dictionary, reverse lookup, user dictionary | `dictionary()`, `reverse()`, `reverseFile()`, `userDictionary()` |
+| OpenCC text conversion | `opencc()` with `convertText()`, `convertWord()`, `randomConvertText()` |
 | Build a candidate that Rime learns | `userDictionary().candidate(spec)` |
 | Build a native phrase with dictionary spellings | `dictionary().candidate({ spellings, ... })` |
 | Parse key bindings | `parseKey()`, `parseSequence()` |
@@ -92,6 +93,14 @@ with `module@alias`.
   separate from candidate `quality`; `commitCount` maps to
   `DictEntry::commit_count`. Use `userDictionary().candidate(spec)` when the
   schema's user dictionary should learn the produced word.
+- **Convert text with OpenCC.** Open the config once in `create()` with
+  `opencc("t2s.json")` (or another OpenCC 1.0 JSON config) and reuse the
+  handle. Relative names resolve under the user then shared `opencc/`
+  directories; an absolute path is used as given, and `.ini` or missing files
+  throw. `convertText()` returns text unchanged when there is no conversion;
+  `convertWord()` returns `null` when no dictionary entry matches. Catch the
+  open error when the converter is optional, as Lua ports often do for a
+  missing config.
 - **Reorder or suppress.** Read the upstream iterable lazily, keep only as much
   lookahead as needed, and yield in the desired order. Yielding nothing drops
   a candidate. Per-component state belongs in the `create()` closure.
@@ -195,6 +204,7 @@ The original load-to-table path can be mapped as follows:
 ```text
 Lua/Memory lookup       -> dictionary() or userDictionary()
 Lua ReverseLookup       -> reverse() or reverseFile()
+Lua Opencc              -> opencc()
 Lua shared file table   -> static data in the schema, or a compact script index
 Lua per-component state -> create() closure; store() for small JSON, componentData() for files
 ```

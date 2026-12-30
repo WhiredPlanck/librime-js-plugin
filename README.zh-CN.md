@@ -4,7 +4,7 @@
 
 ![构建状态](https://github.com/WhiredPlanck/librime-js-plugin/actions/workflows/ci.yml/badge.svg)
 
-librime-js 让输入方案用 ES module 添加翻译器、过滤器、处理器和分段器。组件收到普通数据和一个小型 `rime` 模块，不直接接触 librime 的 C++ 类。`rime` 还提供 `dictionary`、`reverse`、`userDictionary`、`projection` 和 `store`，用于静态词典、反查、学习、拼写变换和组件状态。
+librime-js 让输入方案用 ES module 添加翻译器、过滤器、处理器和分段器。组件收到普通数据和一个小型 `rime` 模块，不直接接触 librime 的 C++ 类。`rime` 还提供 `dictionary`、`reverse`、`userDictionary`、`projection`、`opencc` 和 `store`，用于静态词典、反查、学习、拼写与文本变换以及组件状态。
 
 ```js
 // js/luna_pinyin/date_translator.js

@@ -1497,6 +1497,29 @@ export function projection() {
     unsupported("projection()", "it needs rime's compiled spelling algebra.");
 }
 
+class Opencc {
+    constructor(token) {
+        if (token !== INTERNAL) throw new TypeError("new Opencc() is not available; opencc() returns one");
+    }
+
+    convertText() {
+        unsupported("opencc()", "it needs OpenCC dictionaries.");
+    }
+
+    convertWord() {
+        unsupported("opencc()", "it needs OpenCC dictionaries.");
+    }
+
+    randomConvertText() {
+        unsupported("opencc()", "it needs OpenCC dictionaries.");
+    }
+}
+Object.freeze(Opencc.prototype);
+
+export function opencc() {
+    unsupported("opencc()", "it needs OpenCC dictionaries.");
+}
+
 export function parseKey() {
     unsupported("parseKey()", "it needs rime's key table.");
 }
@@ -1669,6 +1692,7 @@ export {
     Store,
     ComponentData,
     Projection,
+    Opencc,
     Dictionary,
     UserDictionary,
     Reverse,

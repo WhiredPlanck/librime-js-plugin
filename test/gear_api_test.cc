@@ -14,9 +14,11 @@
 #include <rime/translation.h>
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
+#include "compat/opencc.h"
 #include "compat/rime.h"
 #include "dictionary_fixture.h"
 #include "gear/js_filter.h"
@@ -29,6 +31,35 @@ namespace rime {
 namespace js {
 namespace test {
 namespace {
+
+#ifdef RIME_JS_OPENCC_DICT_DIR
+const std::filesystem::path kOpenccDictDir{RIME_JS_OPENCC_DICT_DIR};
+
+void InstallOpenccConfig(const std::string& config,
+                         const std::vector<std::string>& dictionaries) {
+    const std::filesystem::path directory =
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+        "opencc";
+    std::error_code error;
+    std::filesystem::create_directories(directory, error);
+    ASSERT_FALSE(error) << error.message();
+    std::vector<std::string> files{config};
+    files.insert(files.end(), dictionaries.begin(), dictionaries.end());
+    for (const std::string& name : files) {
+        std::filesystem::copy_file(
+            kOpenccDictDir / name, directory / name,
+            std::filesystem::copy_options::overwrite_existing, error);
+        ASSERT_FALSE(error) << name << ": " << error.message();
+    }
+}
+#endif
+
+void WriteRawFile(const std::filesystem::path& file, const std::string& text) {
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    std::ofstream stream(file, std::ios::binary);
+    stream << text;
+}
 
 // A one-word reverse dictionary, so the file factory has a real file to read.
 void WriteReverseDb(const std::filesystem::path& file) {
@@ -62,10 +93,10 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
         import {
             Context, Config, Schema, Engine, Candidate, Segment, Composition,
             Subscription, Dictionary, Reverse, Store, ComponentData,
-            UserDictionary, Projection, KeyModifier, apiVersion, parseKey,
-            getInstallationId, version, userDataDir, sharedDataDir, userId,
-            syncDir, distribution, reverse, reverseFile, store, componentData,
-            dictionary, userDictionary, projection,
+            UserDictionary, Projection, Opencc, KeyModifier, apiVersion,
+            parseKey, getInstallationId, version, userDataDir, sharedDataDir,
+            userId, syncDir, distribution, reverse, reverseFile, store,
+            componentData, dictionary, userDictionary, projection, opencc,
         } from "rime";
 
         function check(condition, message) {
@@ -136,10 +167,13 @@ TEST_F(GearTest, RimeModuleExportsTypes) {
                   "user dictionary factory");
             check(typeof Projection === "function", "projection type");
             check(typeof projection === "function", "projection factory");
+            check(typeof Opencc === "function", "opencc type");
+            check(typeof opencc === "function", "opencc factory");
 
             // The types are exported so instanceof works, never to be built.
             for (const type of [Context, Config, Schema, Engine, Composition,
-                                 UserDictionary, Projection, ComponentData]) {
+                                 UserDictionary, Projection, Opencc,
+                                 ComponentData]) {
                 let refused = false;
                 try { new type(); } catch { refused = true; }
                 check(refused, `${type.name} can be constructed`);
@@ -985,6 +1019,127 @@ TEST_F(GearTest, ProjectionAppliesRules) {
     ASSERT_TRUE(translation);
     ASSERT_TRUE(translation->Peek());
     EXPECT_EQ(translation->Peek()->text(), "abc:true:a");
+}
+
+TEST_F(GearTest, OpenccResolvesConfigsInUserAndSharedData) {
+    const path user = directory_ / "user";
+    const path shared = directory_ / "shared";
+    WriteRawFile(user / "opencc" / "both.json", "{}");
+    WriteRawFile(shared / "opencc" / "both.json", "{}");
+    WriteRawFile(shared / "opencc" / "shared.json", "{}");
+    const path absolute = directory_ / "absolute.json";
+    WriteRawFile(absolute, "{}");
+
+    EXPECT_EQ(compat::ResolveOpenccConfig("both.json", user, shared),
+              user / "opencc" / "both.json");
+    EXPECT_EQ(compat::ResolveOpenccConfig("shared.json", user, shared),
+              shared / "opencc" / "shared.json");
+    EXPECT_EQ(compat::ResolveOpenccConfig(absolute.string(), user, shared),
+              absolute);
+    EXPECT_THROW(compat::ResolveOpenccConfig("missing.json", user, shared),
+                 std::runtime_error);
+    EXPECT_THROW(compat::ResolveOpenccConfig("legacy.ini", user, shared),
+                 std::runtime_error);
+    EXPECT_THROW(compat::ResolveOpenccConfig("", user, shared),
+                 std::runtime_error);
+}
+
+#ifdef RIME_JS_OPENCC_DICT_DIR
+TEST_F(GearTest, OpenccConvertsTextAndWords) {
+    InstallOpenccConfig("t2s.json",
+                        {"CJK_Compatibility_Ideographs.ocd2", "TSPhrases.ocd2",
+                         "TSCharactersExt.ocd2", "TSCharacters.ocd2"});
+    WriteModule("opencc_probe", R"(
+        import { opencc, Opencc } from "rime";
+        export function create() {
+            const converter = opencc("t2s.json");
+            const text = converter.convertText("電話號碼");
+            const unchanged = converter.convertText("电话号码");
+            const word = converter.convertWord("裡");
+            const absent = converter.convertWord("abc");
+            const random = converter.randomConvertText("電話號碼");
+            const randomOk = random === "电话号码" || random === "電話號碼";
+            return {
+                *translate() {
+                    yield {
+                        text: `${converter instanceof Opencc}:${text}:` +
+                            `${unchanged}:${word && word.join(",")}:` +
+                            `${absent === null}:${randomOk}`,
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("opencc_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(),
+              "true:电话号码:电话号码:里:true:true");
+}
+
+TEST_F(GearTest, OpenccAcceptsAnAbsoluteConfigPath) {
+    an<compat::OpenccConverter> converter =
+        compat::OpenOpencc((kOpenccDictDir / "t2s.json").string());
+    std::string converted;
+    ASSERT_TRUE(converter->ConvertText("電話號碼", &converted));
+    EXPECT_EQ(converted, "电话号码");
+}
+#endif
+
+TEST_F(GearTest, OpenccRejectsMissingAndOldConfigs) {
+    WriteModule("opencc_failure_probe", R"(
+        import { opencc } from "rime";
+        function refused(open) {
+            try { open(); } catch (error) { return String(error).length > 0; }
+            return false;
+        }
+        export function create() {
+            const missing = refused(() => opencc("missing.json"));
+            const old = refused(() => opencc("legacy.ini"));
+            const absent = refused(() => opencc());
+            return {
+                *translate() {
+                    yield { text: String(missing && old && absent) };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("opencc_failure_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "true");
+}
+
+TEST_F(GearTest, OpenccBrokenConfigSoftDegrades) {
+    const std::filesystem::path file =
+        std::filesystem::path(Service::instance().deployer().user_data_dir) /
+        "opencc" / "broken.json";
+    WriteRawFile(file, "{ not json");
+    WriteModule("opencc_broken_probe", R"(
+        import { opencc } from "rime";
+        export function create() {
+            const converter = opencc("broken.json");
+            const text = converter.convertText("裡");
+            const word = converter.convertWord("裡");
+            const random = converter.randomConvertText("裡");
+            return {
+                *translate() {
+                    yield {
+                        text: `${text}:${word === null}:${random}`,
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("opencc_broken_probe"), host_);
+    an<Translation> translation = translator.Query("x", Segment(0, 1));
+    ASSERT_TRUE(translation);
+    ASSERT_TRUE(translation->Peek());
+    EXPECT_EQ(translation->Peek()->text(), "裡:true:裡");
+    std::error_code error;
+    std::filesystem::remove(file, error);
 }
 
 TEST_F(GearTest, UserDictionaryLearnsAndLooksUp) {
@@ -1939,11 +2094,11 @@ TEST_F(GearTest, UndocumentedNamesAreUnreachable) {
 
         const exported = [
             "Candidate", "Composition", "Config", "Context", "Engine", "Schema",
-            "Segment", "Dictionary", "Projection", "Reverse",
+            "Segment", "Dictionary", "Opencc", "Projection", "Reverse",
             "Store", "ComponentData", "Processor", "Translator", "Subscription",
             "UserDictionary", "KeyModifier", "apiVersion", "componentData",
-            "dictionary", "distribution", "getInstallationId", "parseKey",
-            "parseSequence", "projection", "reverse", "reverseFile",
+            "dictionary", "distribution", "getInstallationId", "opencc",
+            "parseKey", "parseSequence", "projection", "reverse", "reverseFile",
             "sharedDataDir", "store", "syncDir", "userDataDir",
             "userDictionary", "userId", "version",
         ];

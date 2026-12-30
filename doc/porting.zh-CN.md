@@ -43,6 +43,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 | 保存组件内或同引擎共享状态 | `create()` 闭包、`engine.shared` |
 | 持久化少量记录 | `store`，或自行用 `std` 管理文件 |
 | 静态词典、反查、用户词典 | `dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()` |
+| OpenCC 文本转换 | `opencc()` 及 `convertText()`、`convertWord()`、`randomConvertText()` |
 | 构造由 Rime 学习的候选项 | `userDictionary().candidate(spec)` |
 | 用词典音节构造原生短语 | `dictionary().candidate({ spellings, ... })` |
 | 解析按键绑定 | `parseKey()`、`parseSequence()` |
@@ -59,6 +60,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 - **只改呈现行为。** 使用 `candidate.with({ text, comment, preedit, start, end })`。过滤器改写文本或扩展候选项范围时仍保留原词典候选项身份，学习仍使用 `genuine`。
 - **读取原生候选项元数据。** 用 `candidate.kind` 读取具体原生类别，用 `candidate.phrase` 读取 genuine 原生短语的语言、词条权重和提交次数；两者只读，过滤器 shadow 的 `phrase` 为 `null`，`genuine.phrase` 保留数据。用 `dictionary().decode(candidate)` 以新数组取得 genuine 短语的音节，不读取原始 `DictEntry` 或 `Code`。
 - **构造原生短语。** `dictionary().candidate({ text, spellings, customCode, ... })` 构造绑定到词典语言（按 Rime `Memory` 规则解析）的 `Phrase`；`spellings` 编码进词典 code，`customCode` 原样保存。`weight` 是词条权重，与候选项 `quality` 独立；`commitCount` 对应 `DictEntry::commit_count`。需要方案用户词典学习生成的词时使用 `userDictionary().candidate(spec)`。
+- **用 OpenCC 转换文本。** 在 `create()` 中用 `opencc("t2s.json")`（或其他 OpenCC 1.0 JSON 配置）打开一次并复用句柄。相对名称先查用户目录、再查共享目录下的 `opencc/`；绝对路径按原样使用，`.ini` 或缺失文件会抛错。没有转换时 `convertText()` 返回原文本；没有词典匹配时 `convertWord()` 返回 `null`。转换器可选时捕获打开错误，Lua 移植中缺少配置时通常也这样做。
 - **重排或隐藏。** 惰性读取上游，只保留需要的预读窗口，再按目标顺序输出。不输出任何候选项即可隐藏。组件私有状态放在 `create()` 闭包。
 - **包装内置引擎组件。** 使用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`。返回的是直接调用的句柄，不会自动注册进组件链。
 - **处理按键和编辑组合。** 处理器可以使用输入编辑方法和 `setInput()`、`setCaretPos()` 等仅处理器可用操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。
@@ -89,6 +91,7 @@ API v2 的设计来自对真实方案中 Lua/qjs 组件的移植。特定方案�
 ```text
 Lua/Memory 查询       -> dictionary() 或 userDictionary()
 Lua ReverseLookup     -> reverse() 或 reverseFile()
+Lua Opencc            -> opencc()
 Lua 共享文本表        -> 方案静态数据，或紧凑的脚本索引
 Lua 组件内状态        -> create() 闭包；小型 JSON 用 store()，文件用 componentData()
 ```

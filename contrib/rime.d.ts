@@ -615,6 +615,16 @@ declare module "rime" {
     apply(text: string): string | null;
   }
 
+  /** An OpenCC text converter. rime: `Opencc`. */
+  export interface Opencc {
+    /** Whole-text conversion; unchanged text is returned as given. */
+    convertText(text: string): string;
+    /** Whole-word dictionary forms; `null` when no entry matches. */
+    convertWord(text: string): string[] | null;
+    /** Random-variant text conversion; unchanged text is returned as given. */
+    randomConvertText(text: string): string;
+  }
+
   // ---------------------------------------------------------------------------
   // Component contracts
   // ---------------------------------------------------------------------------
@@ -740,6 +750,15 @@ declare module "rime" {
   /** Compiles spelling-algebra rules. */
   export function projection(rules: string[]): Projection;
 
+  /**
+   * Opens an OpenCC config. Relative names are looked up under
+   * `<userDataDir>/opencc/`, then `<sharedDataDir>/opencc/`; an absolute path
+   * is used as given. Old `.ini` configs and missing files throw. A config
+   * that exists but fails to load falls back to librime's logging/no-op
+   * behavior.
+   */
+  export function opencc(config: string): Opencc;
+
   // The host owns every instance; these values exist so `instanceof` works.
   // The constructor takes a value of type `never`, so `new Context()` cannot be
   // written while TypeScript can still narrow an `instanceof` check.
@@ -759,6 +778,7 @@ declare module "rime" {
   export const ComponentData: Constructor<ComponentData>;
   export const UserDictionary: Constructor<UserDictionary>;
   export const Projection: Constructor<Projection>;
+  export const Opencc: Constructor<Opencc>;
   export const Processor: Constructor<Processor>;
   export const Translator: Constructor<Translator>;
 }

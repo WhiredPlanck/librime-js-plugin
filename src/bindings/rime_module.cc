@@ -13,6 +13,7 @@
 #include "bindings/dictionary.h"
 #include "bindings/native_processor.h"
 #include "bindings/native_translator.h"
+#include "bindings/opencc.h"
 #include "bindings/projection.h"
 #include "bindings/user_dictionary.h"
 #include "bindings/reverse.h"
@@ -244,6 +245,7 @@ const ClassExport kClassExports[] = {
     {"UserDictionary", "user_dictionary", &Classes::user_dictionary,
      RegisterUserDictionary},
     {"Projection", "projection", &Classes::projection, RegisterProjection},
+    {"Opencc", "opencc", &Classes::opencc, RegisterOpencc},
     {"Processor", "native_processor", &Classes::native_processor,
      RegisterNativeProcessor},
     {"Translator", "native_translator", &Classes::native_translator,
@@ -324,6 +326,12 @@ int InitRimeModule(JSContext* ctx, JSModuleDef* module) {
                                       JS_CFUNC_generic, 0))) {
         status = -1;
     }
+    if (status == 0 &&
+        !ExportValue(ctx, module, "opencc",
+                     JS_NewCFunction2(ctx, OpenccFactory, "opencc", 1,
+                                      JS_CFUNC_generic, 0))) {
+        status = -1;
+    }
     return status;
 }
 
@@ -359,7 +367,8 @@ void RegisterRimeModule(JSContext* ctx, JSAtom iterator_atom, Classes* out) {
          {"apiVersion", "version", "userDataDir", "sharedDataDir", "userId",
           "syncDir", "distribution", "KeyModifier", "parseKey", "parseSequence",
           "getInstallationId", "reverse", "reverseFile", "store",
-          "componentData", "dictionary", "userDictionary", "projection"}) {
+          "componentData", "dictionary", "userDictionary", "projection",
+          "opencc"}) {
         if (JS_AddModuleExport(ctx, module, name) < 0) {
             ThrowPending(ctx);
         }

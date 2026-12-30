@@ -1018,8 +1018,8 @@ import { Context, Config, Schema, Engine } from "rime";
 The constructors exist for `instanceof`; scripts cannot create instances because
 the host owns every one. The module also exports `Candidate`, `Segment`,
 `Composition`, `Subscription`, `Reverse`, `Store`, `ComponentData`,
-`Processor`, `Translator`, `Dictionary`, `UserDictionary` and `Projection` the
-same way.
+`Processor`, `Translator`, `Dictionary`, `UserDictionary`, `Projection` and
+`Opencc` the same way.
 
 Other exports:
 
@@ -1041,6 +1041,7 @@ Other exports:
 | `dictionary(name)` / `dictionary(engine, { namespace })` | `Dictionary` | opens a compiled static dictionary |
 | `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | opens the user dictionary for learning and lookup |
 | `projection(rules)` | `Projection` | compiles spelling-algebra rules |
+| `opencc(config)` | `Opencc` | opens an OpenCC text converter |
 
 For wall-clock milliseconds use `Date.now()`; the module does not wrap it.
 
@@ -1240,6 +1241,30 @@ in a `spelling_algebra` list. `apply(text)` returns the transformed text, or
 const p = projection(["xlit/ABCD/abcd/"]);
 p.apply("ABC");   // "abc"
 p.apply("123");   // null
+```
+
+### `Opencc`
+
+`opencc(config)` opens an OpenCC 1.0 JSON config, using the same lookup order as
+Rime's simplifier: a relative name is looked up in `<userDataDir>/opencc/`
+first and `<sharedDataDir>/opencc/` second; an absolute path is used as given.
+Old `.ini` configs and missing files throw. A config that exists but fails to
+load is logged by librime and behaves as a no-op converter: text is returned
+unchanged and word conversion has no forms.
+
+The handle is bound to the component that opened it; open it in `create()` and
+reuse it.
+
+| Method | Result |
+| --- | --- |
+| `convertText(text)` | converted text, or `text` when there is no conversion |
+| `convertWord(text)` | dictionary forms for the whole word, or `null` when no entry matches |
+| `randomConvertText(text)` | a random variant, or `text` when there is no conversion |
+
+```js
+const converter = opencc("t2s.json");
+converter.convertText("電話號碼");   // "电话号码"
+converter.convertWord("裡");         // ["里"]
 ```
 
 ### `Store`

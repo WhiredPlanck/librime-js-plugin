@@ -37,6 +37,11 @@ if(rime_js_test_objects AND rime_library)
   target_compile_definitions(rime-js-gear-test
     PRIVATE
     RIME_JS_SAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../sample")
+  if(Opencc_DICT_DIR)
+    target_compile_definitions(rime-js-gear-test
+      PRIVATE
+      RIME_JS_OPENCC_DICT_DIR="${Opencc_DICT_DIR}")
+  endif()
   if(BUILD_SHARED_LIBS)
     target_compile_definitions(rime-js-gear-test PRIVATE RIME_IMPORTS)
   endif()

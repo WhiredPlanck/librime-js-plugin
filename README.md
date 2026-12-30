@@ -7,8 +7,9 @@ English | [简体中文](README.zh-CN.md)
 librime-js lets an input schema add translators, filters, processors and
 segmentors written as ES modules. Components receive plain data and a small
 `rime` module; they do not touch librime's C++ classes. The module also
-provides `dictionary`, `reverse`, `userDictionary`, `projection` and `store` for
-static data, reverse lookup, learning, spelling transforms and component state.
+provides `dictionary`, `reverse`, `userDictionary`, `projection`, `opencc` and
+`store` for static data, reverse lookup, learning, spelling and text transforms,
+and component state.
 
 ```js
 // js/luna_pinyin/date_translator.js

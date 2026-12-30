@@ -14,7 +14,7 @@ Scripts receive plain data, iterables, copies or views with a defined lifetime,
 not librime objects. There is no `Menu`, `Translation`, `Memory`, `UserDb`,
 `LevelDb`, `Service`, `Session` or `Deployer`. Data access is through narrow
 facades: `dictionary()`, `reverse()`, `reverseFile()`, `userDictionary()`,
-`projection()`, `store()` and `componentData()`.
+`projection()`, `opencc()`, `store()` and `componentData()`.
 
 The alternative is to mirror librime's class graph, as librime-lua does. That
 would make librime's internal representation, ownership and ABI part of every
@@ -45,6 +45,12 @@ Data also falls into four groups:
 | User dictionary | user-owned, mutable, survives sync and restart | `userDictionary()` |
 | Component store | component-owned, mutable, survives restart, not learning | `store()` |
 | Component data directory | component-owned files, scoped to a schema or user, survives restart, not learning or synced | `componentData()` |
+
+OpenCC configs are read-only shared data like schema dictionaries. `opencc()`
+resolves relative config names under the user then shared `opencc/` directories
+and keeps librime's converter behind a handle; a file that exists but fails to
+load follows librime's logging and no-op behavior instead of throwing on every
+conversion.
 
 Keeping these separate matters. Static data in the user dictionary would be
 copied per user, included in backups and sync, and mixed with learned words.

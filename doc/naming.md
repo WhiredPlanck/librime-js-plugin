@@ -63,6 +63,7 @@ view. They are not two names for different values.
 | component data directory | not in rime | `rime.componentData()` |
 | installation id | `installation.yaml` `installation_id` | `rime.getInstallationId()` |
 | spelling algebra | `Projection` | `rime.projection()` |
+| OpenCC converter | `Opencc` | `rime.opencc()` |
 | events | `commit_notifier().connect()` | `context.on("commit")` |
 | key parsing | `KeyEvent::Parse()`, `KeySequence::Parse()` | `parseKey()`, `parseSequence()` |
 | schema switch | `Engine::ApplySchema(Schema*)` | `engine.applySchema(id)` |

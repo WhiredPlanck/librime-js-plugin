@@ -8,7 +8,7 @@
 
 输入方案可以添加翻译器、过滤器、处理器和分段器。脚本能接触到的接口都服务于这四类组件。
 
-脚本得到普通数据、可迭代对象、副本或带明确有效期的视图，而不是 librime 对象。这里没有 `Menu`、`Translation`、`Memory`、`UserDb`、`LevelDb`、`Service`、`Session` 或 `Deployer`。数据访问由窄接口承担：`dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()`、`projection()`、`store()` 和 `componentData()`。
+脚本得到普通数据、可迭代对象、副本或带明确有效期的视图，而不是 librime 对象。这里没有 `Menu`、`Translation`、`Memory`、`UserDb`、`LevelDb`、`Service`、`Session` 或 `Deployer`。数据访问由窄接口承担：`dictionary()`、`reverse()`、`reverseFile()`、`userDictionary()`、`projection()`、`opencc()`、`store()` 和 `componentData()`。
 
 另一种做法是像 librime-lua 一样镜像 librime 的类图。这会把 librime 的内部表示、对象所有权和 ABI 带入脚本契约，后续升级会更困难。
 
@@ -32,6 +32,8 @@
 | 用户词典 | 用户所有，可写，跨同步和重启保留 | `userDictionary()` |
 | 组件存储 | 组件所有，可写，跨重启保留，不参与学习 | `store()` |
 | 组件数据目录 | 组件所有的文件，按方案或用户隔离，跨重启保留，不参与学习也不自动同步 | `componentData()` |
+
+OpenCC 配置和方案静态词典一样是只读共享数据。`opencc()` 按相对名称先查用户目录、再查共享目录下的 `opencc/`，并把 librime 的转换器藏在句柄后面；文件存在但加载失败时沿用 librime 的记录日志和无操作行为，而不是每次转换都抛错。
 
 四者不能混用。静态数据写进用户词典会为每个用户复制一份，进入备份和同步，还会和学习结果混在一起。`store` 用于少量状态：它把所有值放在内存里，每次修改重写一个 JSON 文件。大表不适合放进去；保存 40,000 条辅助码的 `Map` 可能占用约 `15 MB`，紧凑的 typed-array 索引约需 `2 MB`。`LevelDb` 是用户词典后端，不是通用键值存储，因此不公开。
 

@@ -7,9 +7,11 @@ import {
     Candidate,
     ComponentData,
     KeyModifier,
+    Opencc,
     componentData,
     dictionary,
     getInstallationId,
+    opencc,
     parseKey,
     reverse,
     store,
@@ -579,6 +581,8 @@ test("entries the host cannot provide fail loudly", () => {
     const host = createHost();
     assert.throws(() => parseKey("a"), /not available in the JavaScript test host/);
     assert.throws(() => dictionary("luna"), /compiled table/);
+    assert.throws(() => opencc("t2s.json"), /OpenCC dictionaries/);
+    assert.throws(() => new Opencc(), TypeError);
     assert.throws(() => host.engine.processKey("a"), /native processor chain/);
     assert.throws(() => host.context.reopenPreviousSegment(), /segment lifecycle/);
 });

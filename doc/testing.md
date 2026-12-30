@@ -141,7 +141,8 @@ the unexported `Composition` method.
 These APIs throw an `UnsupportedError` naming the feature instead of returning
 a plausible result:
 
-- `dictionary()`, `userDictionary()`, `reverseFile()`, `projection()`.
+- `dictionary()`, `userDictionary()`, `reverseFile()`, `projection()`,
+  `opencc()`.
 - `parseKey()`, `parseSequence()`.
 - `engine.processKey()`, `engine.processor()`, `engine.translator()`.
 - `context.clearPreviousSegment()`, `reopenPreviousSegment()`,

@@ -74,6 +74,8 @@ cover `TagMatching`, the config accessors and iteration, `ModuleManager`,
 - Writes config through exported `SetItem` and builds `ConfigValue` objects.
 - Walks config lists by index and maps through the public `rime_api` iterator.
 - Uses exported `ReverseDb` for `reverse()` and `reverseFile()`.
+- Uses the exported `rime::Opencc` methods for `opencc()` inside
+  `src/compat/opencc.cc`.
 - Builds a default `Ticket` and fills public fields instead of calling the
   unexported `Ticket(Schema*, ...)` constructor.
 - Registers test modules through the `rime_api` C API.

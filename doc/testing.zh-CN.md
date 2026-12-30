@@ -109,7 +109,7 @@ const host = createHost({
 
 下列接口会抛出带有功能名称的 `UnsupportedError`，不会返回看似合理的结果：
 
-- `dictionary()`、`userDictionary()`、`reverseFile()`、`projection()`。
+- `dictionary()`、`userDictionary()`、`reverseFile()`、`projection()`、`opencc()`。
 - `parseKey()`、`parseSequence()`。
 - `engine.processKey()`、`engine.processor()`、`engine.translator()`。
 - `context.clearPreviousSegment()`、`reopenPreviousSegment()`、`reopenPreviousSelection()`。

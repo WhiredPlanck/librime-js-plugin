@@ -792,7 +792,7 @@ function once<E extends ContextEvent>(
 import { Context, Config, Schema, Engine } from "rime";
 ```
 
-这些构造函数用于 `instanceof`，脚本不能自行创建实例，所有对象由宿主持有。模块也以同样方式导出 `Candidate`、`Segment`、`Composition`、`Subscription`、`Reverse`、`Store`、`ComponentData`、`Processor`、`Translator`、`Dictionary`、`UserDictionary` 和 `Projection`。
+这些构造函数用于 `instanceof`，脚本不能自行创建实例，所有对象由宿主持有。模块也以同样方式导出 `Candidate`、`Segment`、`Composition`、`Subscription`、`Reverse`、`Store`、`ComponentData`、`Processor`、`Translator`、`Dictionary`、`UserDictionary`、`Projection` 和 `Opencc`。
 
 其他导出：
 
@@ -814,6 +814,7 @@ import { Context, Config, Schema, Engine } from "rime";
 | `dictionary(name)` / `dictionary(engine, { namespace })` | `Dictionary` | 打开编译后的静态词典 |
 | `userDictionary(name)` / `userDictionary(engine, { namespace })` | `UserDictionary` | 打开用于学习和查询的用户词典 |
 | `projection(rules)` | `Projection` | 编译拼写变换规则 |
+| `opencc(config)` | `Opencc` | 打开 OpenCC 文本转换器 |
 
 墙上时钟毫秒使用 `Date.now()`，`rime` 不再包装。
 
@@ -965,6 +966,24 @@ export function create({ engine }) {
 const p = projection(["xlit/ABCD/abcd/"]);
 p.apply("ABC");   // "abc"
 p.apply("123");   // null
+```
+
+### `Opencc`
+
+`opencc(config)` 打开 OpenCC 1.0 JSON 配置，查找顺序与 Rime 的 simplifier 相同：相对文件名先查 `<userDataDir>/opencc/`，再查 `<sharedDataDir>/opencc/`；绝对路径按原样使用。旧的 `.ini` 配置和缺失文件会抛错。文件存在但配置损坏时，librime 会记录日志，转换器按无操作降级：文本原样返回，整词转换没有结果。
+
+句柄绑定到打开它的组件，应在 `create()` 中打开并复用。
+
+| 方法 | 结果 |
+| --- | --- |
+| `convertText(text)` | 转换后的文本；没有变化时返回 `text` |
+| `convertWord(text)` | 整个词的词典转换结果；没有匹配时返回 `null` |
+| `randomConvertText(text)` | 随机变体；没有变化时返回 `text` |
+
+```js
+const converter = opencc("t2s.json");
+converter.convertText("電話號碼");   // "电话号码"
+converter.convertWord("裡");         // ["里"]
 ```
 
 ### `Store`

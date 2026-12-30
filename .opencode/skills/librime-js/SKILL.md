@@ -211,10 +211,13 @@ For data, the `rime` module has narrow facades:
 const dict = dictionary("luna_pinyin");
 const user = userDictionary("luna_pinyin");
 const p = projection(["xlit/ABCD/abcd/"]);
+const converter = opencc("t2s.json");
 
 user.learn({ text: "你好", customCode: "ni hao" });
 user.lookup("ni hao");
 p.apply("ABC");   // "abc" or null
+converter.convertText("電話號碼");   // "电话号码"
+converter.convertWord("裡");         // ["里"] or null
 ```
 
 These handles are not `Memory`/`UserDb`/`LevelDb`. `dictionary().lookup()`
@@ -235,7 +238,13 @@ hash and date shards. Use `getInstallationId()` for the current
 `installation.yaml` `installation_id`; it re-reads the file on every call and
 returns `null` when unavailable, unlike the startup `userId` snapshot.
 `projection()` compiles schema spelling-algebra rules; it is not a general
-regex engine.
+regex engine. `opencc(config)` opens an OpenCC 1.0 JSON config: relative names
+look in `<user data>/opencc/` then `<shared data>/opencc/`, absolute paths are
+used as given, and `.ini` or missing files throw. The handle offers
+`convertText()`, `convertWord()` (`null` when no entry matches) and
+`randomConvertText()`; open it once in `create()`. A config that exists but
+fails to load logs through librime and falls back to unchanged text and no
+word forms.
 
 ## 7. Compare keys the way rime does
 

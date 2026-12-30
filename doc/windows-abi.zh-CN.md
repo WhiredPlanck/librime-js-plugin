@@ -56,6 +56,7 @@ librime 1.19.0 中与本插件相关且未导出的符号包括：
 - 用导出的 `SetItem` 写配置，并构造 `ConfigValue`。
 - 配置列表按索引遍历，映射通过公开的 `rime_api` 迭代器遍历。
 - 使用已导出的 `ReverseDb` 实现 `reverse()` 和 `reverseFile()`。
+- 在 `src/compat/opencc.cc` 中使用已导出的 `rime::Opencc` 方法实现 `opencc()`。
 - 构造默认 `Ticket` 并填写公开字段，不调用未导出的 `Ticket(Schema*, ...)`。
 - 测试通过 `rime_api` C API 注册模块。
 - 把 librime 调用集中在 `src/compat`。

@@ -8,6 +8,11 @@ for the previous contract breaks.
 
 ### Added
 
+- `opencc(config)` opens an OpenCC 1.0 JSON converter with `convertText()`,
+  `convertWord()` and `randomConvertText()`. Relative config names resolve
+  under `<userDataDir>/opencc/` then `<sharedDataDir>/opencc/`, absolute paths
+  are used as given, and `.ini` or missing configs throw. Configs that exist
+  but fail to load keep librime's logging and no-op fallback behavior.
 - `candidate.kind` exposes the concrete native candidate class
   (`"sentence"`, `"phrase"`, `"simple"`, `"shadow"`, `"uniquified"`,
   `"other"`), and `candidate.phrase` returns frozen
