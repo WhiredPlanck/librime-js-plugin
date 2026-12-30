@@ -66,7 +66,7 @@ import * as std from "std";
 
 `Intl` 属于 ECMA-402，`Temporal` 属于 ES2026，但当前 quickjs-ng 尚未实现。组件如果会运行在其他宿主上，使用前应检测并回退到 `Date`。`structuredClone` 和 `AbortController` 是宿主 API，不是 ECMAScript 语言特性。`2026年12月7日` 这类中文日期格式可参考 [`sample/js/utils/date.js`](../sample/js/utils/date.js)。
 
-宿主不会清空引擎的任务队列，也不会等待处理函数结果。因此：
+宿主不会等待引擎任务队列排空，也不会等待处理函数的结果。因此：
 
 - 处理函数必须是同步函数或同步生成器。
 - `async` 处理函数不能工作。
@@ -164,7 +164,7 @@ engine.shared.superEnglish = { upper: new Set() };
 
 ## 处理函数和缺省行为
 
-宿主按名称查找处理函数。没有提供是正常情况，不是错误；属性不是函数时也按未提供处理。
+宿主按名称查找处理函数。处理函数可以省略；未提供不是错误，属性不是函数时也按未提供处理。
 
 | 处理函数 | 未提供时的行为 |
 | --- | --- |
@@ -201,9 +201,9 @@ export function create() {
 - `segment` 是当前分段的可写视图。
 - 返回任意候选项或字符串的可迭代对象。宿主逐项惰性读取，不需要一次生成完整结果集。
 - 返回 `undefined` 或一项都不输出，表示没有候选项，继续下一个翻译器。
-- Rime 提前停止读取时会关闭可迭代对象。例如菜单页已满或过滤器短路。生成器随后执行 `finally`，并清理 `using` 绑定。
+- Rime 提前停止读取时会关闭可迭代对象，例如菜单页已满或过滤器短路。生成器随后执行 `finally`，并清理 `using` 绑定。
 
-如果翻译器在输出第一个候选项之前抛错，宿主返回空结果，下一个翻译器可以继续。如果已经输出候选项，已交付部分保留，翻译器停止继续产出；不会回退到上游，也不会重新询问下一个翻译器。
+如果翻译器在输出第一个候选项之前抛错，宿主返回空结果，下一个翻译器可以继续。如果已经输出候选项，已交付的部分保留，翻译器停止产出，Rime 不会改用另一个翻译器。
 
 ### 过滤器
 
@@ -224,7 +224,7 @@ export function create() {
 
 - `tagsMatch(segment)` 可选。未提供时读取 `<namespace>/tags`，该列表只在组件创建时读取一次；没有列表则应用于所有分段。
 - `filter(translation)` 收到上游候选视图的可迭代对象。
-- 第二次遍历不会从头开始，而是接着读取尚未消费的候选项。因此可以先预读、`break`，再用第二个循环处理剩余部分，不会丢失或重复。
+- 第二次遍历会接着读取尚未消费的候选项，不会从头开始。因此可以先预读或 `break`，再用第二个循环处理剩余部分，不会丢失或重复。
 - 返回候选项或字符串的可迭代对象。原样输出上游项会保留其身份。
 - 不提供 `filter` 或 `filter` 抛错时，上游原样保留，包括脚本已经读取的部分。
 - 一项都不输出是合法结果，表示过滤掉全部候选项。
@@ -284,7 +284,7 @@ export function create() {
 - 返回对象的 `segments` 会被加入分段结果。每项可设置 `start`、`end`、`tags`；`start` 默认是当前起点，`end` 默认等于 `start`。
 - 宿主添加每个分段前会回退到它的 `start`，与内置 matcher 一致。
 - 分段不能从已确认位置之前开始，这类分段不会加入，也不会覆盖用户已经选择的文本。脚本不需要调用 `forward()` 或 `trim()`。
-- 返回 `stop: true` 或 `false` 会终止本轮分段器链，后续分段器不再执行。Rime 通常会在分段边界前进时停止，因此多数组件不需要这个选项。
+- 返回对象中的 `stop: true` 或直接返回 `false` 会终止本轮分段器链，后续分段器不再执行；`stop: false` 或省略 `stop` 则继续。Rime 通常会在分段边界前进时停止，因此多数组件不需要这个选项。
 
 ## 输出和改写候选项
 
@@ -341,7 +341,7 @@ candidate.with({ type: "hint" }).source === "table"   // 如果原来是 table
 
 原生翻译器的 `query()` 或 `iterate()` 返回的候选视图还有 `queryRange`：产生该候选项的查询输入中的半开区间 `{ start, end }`，使用传入该调用的查询字符串的 JavaScript 字符串索引。它不是 `context.input` 的索引；当查询输入比组合输入更长，或查询分段从输入后部开始时，它可以与 `start`、`end` 不同。候选项的 `start`、`end` 仍会被限制在 `context.input` 内，而 `queryRange` 描述原生翻译器从自己的查询输入中消耗的部分。不是来自原生查询的视图，或者原生范围无法按字符边界落在查询输入内时，值为 `null`。
 
-`queryRange` 是来源信息，不是呈现字段：`with()` 即使覆盖 `start`、`end` 也保留它，`genuine` 返回具有相同来源信息的视图。查询输入和查询分段起点在查询开始时保存，因此 `query()` 返回或迭代器关闭后该范围仍可使用。`queryRange` 不会进入 `toJSON()`，普通候选对象也不能设置它。可以用它配合查询字符串截取消耗的代理编码或辅助码，在调用 `candidate.with({ quality })` 前自行计算补偿；`quality` 不会自动修正。它不改变 `syllables`，后者始终使用 `context.input` 索引。
+`queryRange` 只记录来源，不参与呈现：`with()` 即使覆盖 `start`、`end` 也保留它，`genuine` 返回具有相同来源信息的视图。查询输入和查询分段起点在查询开始时保存，因此 `query()` 返回或迭代器关闭后该范围仍可使用。`queryRange` 不会进入 `toJSON()`，普通候选对象也不能设置它。可以用它配合查询字符串截取消耗的代理编码或辅助码，在调用 `candidate.with({ quality })` 前自行计算补偿；`quality` 不会自动修正。它不改变 `syllables`，后者始终使用 `context.input` 索引。
 
 `kind` 是 Rime 原生候选项的具体类别：`"sentence"`、`"phrase"`、`"simple"`、`"shadow"`、`"uniquified"` 或 `"other"`。它不同于可改写的类型标签 `type`。`with()` 产生 shadow 视图，因此 `rewritten.kind` 为 `"shadow"`，而 `rewritten.genuine.kind` 仍是底下的原生类别。`kind` 不进入 `toJSON()`。
 
@@ -404,7 +404,9 @@ export function create({ engine }) {
 }
 ```
 
-`userDictionary().candidate(spec)` 返回不透明且冻结的输出，绑定到句柄对应词典的语言。它不是候选视图，没有可读字段。应在翻译器或过滤器中输出它。Rime 会把它转成原生 `Phrase`，因此分段上屏时会通过正常用户词典事务学习该词条，删除候选项会移除它，上屏后按 Backspace 可以撤销学习，也会遵守 `private_mode`。方案中必须存在能记住该语言的原生组件，例如方案自己的 `table_translator` 或 `script_translator`；只打开用户词典句柄不会注册学习组件。应使用 `engine`/`namespace` 形式打开方案的学习词典，并把句柄保存在 `create()` 中。
+`userDictionary().candidate(spec)` 返回不透明且冻结的输出，绑定到句柄对应词典的语言。它不是候选视图，没有可读字段，应在翻译器或过滤器中输出。Rime 会把它转成原生 `Phrase`，所以分段上屏时会通过正常用户词典事务学习该词条，删除候选项会移除它，上屏后按 Backspace 可以撤销学习，也会遵守 `private_mode`。
+
+方案中必须存在能记住该语言的原生组件，例如方案自己的 `table_translator` 或 `script_translator`；只打开用户词典句柄不会注册学习组件。应使用 `engine`/`namespace` 形式打开方案的学习词典，并把句柄保存在 `create()` 中。
 
 `spec` 的可选字段和默认值与普通候选项相同，学习相关字段如下：
 
@@ -418,7 +420,7 @@ export function create({ engine }) {
 | `commitCount` | number | 可选非负整数；词条提交次数，默认 `0` |
 | `start`、`end` | number | 可选；`context.input` 中的 JavaScript 字符串索引 |
 
-`table_translator` 直接保存 `customCode`。`script_translator` 通过聚合的音节编码学习，而不是逐元素的自定义编码，因此使用该翻译器时 `customCode` 必须是由空格分隔、且存在于方案词典中的音节；插件会把它们转换成词典的音节 ID。包含未知音节时聚合编码为空，不会学习。
+`table_translator` 直接保存 `customCode`。`script_translator` 不使用逐元素的自定义编码，它按聚合的音节编码学习；因此使用该翻译器时，`customCode` 必须是由空格分隔、且存在于方案词典中的音节，插件会把它们转换成词典的音节 ID。包含未知音节时聚合编码为空，不会学习。
 
 展开或序列化该输出会得到 `{}`，再输出这个副本会因无法转换候选项而失败。应直接输出原值。输出后，下游过滤器收到的是普通候选视图；`candidate.with()` 可以修改呈现字段，同时保留原始短语及其学习数据。
 
@@ -445,7 +447,7 @@ const phrase = dict.candidate({
 });
 ```
 
-`dictionary().decode(candidate)` 用该词典解码候选项视图的 genuine 原生 `Phrase`（含 `Sentence`）编码，返回新的音节 `string[]`；候选项不是原生短语或编码无法解码时返回 `null`。音节字母表必须与用于解码的词典一致。修改返回的数组不会影响候选项。
+`dictionary().decode(candidate)` 读取候选视图中 genuine 原生 `Phrase`（含 `Sentence`）的编码，用当前词典解码成新的音节数组 `string[]`；候选项不是原生短语或编码无法解码时返回 `null`。音节字母表必须与用于解码的词典一致。修改返回的数组不会影响候选项。
 
 ### 视图有效期
 
@@ -555,7 +557,7 @@ const accept = config.getString("key_binder/bindings/@0/accept");
 
 ### `ConfigFile`
 
-`configFile(file)` 将 YAML 配置文件打开为 `ConfigFile`，它继承 `Config` 的全部方法，并增加：
+`configFile(file)` 把 YAML 配置文件打开为 `ConfigFile`。它继承 `Config` 的全部方法，并增加：
 
 | 方法 | 结果 |
 | --- | --- |
@@ -611,7 +613,7 @@ const result = selector.process(parseKey("2"));  // "accepted"
 
 `key` 可以是 `KeyInfo`，也可以是 `"Control+j"` 这样的 `repr` 字符串。调用同步完成，选择、上屏和输入修改立即可见。原生组件读取的配置路径和选项与位于处理器链中时相同。
 
-这个接口适合在 Rime 原生按键处理外增加少量规则，不应用来重建 `Context` 已有的能力。
+这个接口适合在 Rime 原生按键处理之外增加少量规则，不要用它重建 `Context` 已有的能力。
 
 ### 原生 `Translator`
 
@@ -636,7 +638,9 @@ for (const candidate of custom.iterate(input, segment)) {
 
 `query()` 返回快照。所有候选项在 `query()` 返回前已经生成，视图在调用后仍有效；后续查询不会使前一次结果失效。结果很小或本来就需要全部候选项时使用它。
 
-`iterate()` 在调用时开始原生查询，但每次 `next()` 只拉取一个候选项。跳出 `for...of` 或调用 `iterator.return()` 会立即释放原生翻译对象；之后 `next()` 返回 `{ done: true }`。省略 `limit` 时一直运行到翻译器耗尽，不复用 `query()` 默认的 1,000 项上限。正的 `limit` 在达到数量后停止；零或负数不产生候选项。迭代器只能遍历一次，`[Symbol.iterator]()` 返回自身。它产生的候选项视图在关闭后仍有效，与 `query()` 的结果一致。尚未结束的迭代器绑定到创建翻译器句柄的组件：组件销毁后，`next()` 会抛错而不是访问已释放的原生翻译器；`return()` 仍可关闭迭代器。
+`iterate()` 在调用时开始原生查询，但每次 `next()` 只拉取一个候选项。跳出 `for...of` 或调用 `iterator.return()` 会立即释放原生翻译对象；之后 `next()` 返回 `{ done: true }`。省略 `limit` 时一直运行到翻译器耗尽，不复用 `query()` 默认的 1,000 项上限。正的 `limit` 在达到数量后停止；零或负数不产生候选项。迭代器只能遍历一次，`[Symbol.iterator]()` 返回自身。它产生的候选项视图在关闭后仍有效，与 `query()` 的结果一致。
+
+尚未结束的迭代器绑定到创建翻译器句柄的组件。组件销毁后，`next()` 会抛错，不会访问已释放的原生翻译器；`return()` 仍可关闭迭代器。
 
 ## 读取和修改输入组合
 
@@ -720,7 +724,7 @@ for (const segment of context.segments) {
 "<name> is only available to a processor or an after option/property callback"
 ```
 
-过滤器不能在正在过滤的轮次中重新计算。选项或属性的 `after` 回调可以刷新一次，让菜单跟随新选项；万象的 `charset_filter` 是这种用法。`before` 回调在 Rime 更新组件条件之前运行，`update` 回调已经运行在 `Compose` 内，两者都不属于允许的调用边界。
+过滤器不能在正在过滤的轮次中重新计算。选项或属性的 `after` 回调可以刷新一次，让菜单跟随新选项，例如按选项切换字符集的过滤器。`before` 回调在 Rime 更新组件条件之前运行，`update` 回调已经运行在 `Compose` 内，两者都不属于允许的调用边界。
 
 ### 仅处理器或选择后回调可用
 
@@ -734,7 +738,7 @@ for (const segment of context.segments) {
 "setInput is only available to a processor or an after-select callback"
 ```
 
-默认情况下，`select` 回调在 Rime 处理完选择之后运行，详见[事件订阅](#事件订阅)。此时改写输入会同步开始新的组合（触发 `update`），所以只允许在 Rime 结束选择处理后调用，不允许在 `{ order: "before" }` 回调或由此触发的 `update` 回调中调用。万象的辅助码上屏逻辑会在选定候选项后去掉辅助码，使用的就是这种边界。
+默认情况下，`select` 回调在 Rime 处理完选择之后运行，详见[事件订阅](#事件订阅)。此时改写输入会同步开始新的组合（触发 `update`），所以只允许在 Rime 结束选择处理后调用，不允许在 `{ order: "before" }` 回调或由此触发的 `update` 回调中调用。例如在选定候选项后去掉输入中的辅助码，就依赖这个边界。
 
 ### 仅处理器可用
 
@@ -751,8 +755,6 @@ for (const segment of context.segments) {
 ```text
 "<name> is only available to a processor"
 ```
-
-这些操作只能由处理器调用。
 
 ## 事件订阅
 
@@ -846,8 +848,9 @@ import { Context, Config, Schema, Engine } from "rime";
 
 墙上时钟毫秒使用 `Date.now()`，`rime` 不再包装。
 
-`getInstallationId()` 每次调用都用 Rime 的配置解析器重新读取
-`<userDataDir>/installation.yaml` 并返回其中的 `installation_id`。文件不存在、解析失败或没有非空值时返回 `null`；它不会返回 `"unknown"`，也不会自行生成 ID。不要把它当作稳定的硬件标识：用户可以改名或在设备间复制该文件，部署或编辑后的新值在下一次调用即可见。`userId` 与此不同，它是 deployer 的启动快照，在本次进程运行过 `installation_update` 任务之前可能一直是 `"unknown"`。组件需要当前安装标识时（例如选择统计分片）调用 `getInstallationId()`；在组件初始化时读取一次即可，不要在热循环中反复调用，部署前读到 `null` 时可以稍后重试。组件需要读取或显式保存其他 YAML 文件时使用 `configFile()`。
+`getInstallationId()` 每次调用都用 Rime 的配置解析器重新读取 `<userDataDir>/installation.yaml`，并返回其中的 `installation_id`。文件不存在、解析失败或没有非空值时返回 `null`；它不会返回 `"unknown"`，也不会自行生成 ID。不要把它当作稳定的硬件标识：用户可以改名，也可以把该文件复制到其他设备；部署或编辑后的新值在下一次调用即可见。
+
+`userId` 与此不同，它是 deployer 的启动快照，在本次进程运行过 `installation_update` 任务之前可能一直是 `"unknown"`。组件需要当前安装标识时（例如选择统计分片）调用 `getInstallationId()`；在组件初始化时读取一次即可，不要在热循环中反复调用。部署前读到 `null` 时可以稍后重试。组件需要读取或显式保存其他 YAML 文件时使用 `configFile()`。
 
 ### `KeyInfo` 和修饰键
 
@@ -910,7 +913,7 @@ for (const one of keys) engine.processKey(one.repr);
 | `lookup(text)` | Rime 为该文本保存的编码，或 `null` |
 | `lookupStems(text)` | Rime 保存的词干，或 `null` |
 
-`reverseFile(file)` 打开随方案分发的数据文件，例如 rime-ice 的 `lua/lunar.db` 或万象的 `lua/data/charset.reverse.bin`。相对文件名先查用户数据目录，再查共享数据目录；绝对路径按原样使用。两个工厂在文件无法加载时都会抛错。
+`reverseFile(file)` 打开随方案分发的数据文件，例如 `lua/lunar.db` 或 `lua/data/charset.reverse.bin`。相对文件名先查用户数据目录，再查共享数据目录；绝对路径按原样使用。两个工厂在文件无法加载时都会抛错。
 
 ### `Dictionary`
 
@@ -998,7 +1001,7 @@ p.apply("123");   // null
 
 ### `Opencc`
 
-`opencc(config)` 打开 OpenCC 1.0 JSON 配置，查找顺序与 Rime 的 simplifier 相同：相对文件名先查 `<userDataDir>/opencc/`，再查 `<sharedDataDir>/opencc/`；绝对路径按原样使用。旧的 `.ini` 配置和缺失文件会抛错。文件存在但配置损坏时，librime 会记录日志，转换器按无操作降级：文本原样返回，整词转换没有结果。
+`opencc(config)` 打开 OpenCC 1.0 JSON 配置，查找顺序与 Rime 的 simplifier 相同：相对文件名先查 `<userDataDir>/opencc/`，再查 `<sharedDataDir>/opencc/`；绝对路径按原样使用。旧的 `.ini` 配置和缺失文件会抛错。文件存在但配置损坏时，librime 会记录日志，转换器退化为空操作：文本原样返回，整词转换没有结果。
 
 句柄绑定到打开它的组件，应在 `create()` 中打开并复用。
 
@@ -1022,7 +1025,7 @@ converter.convertWord("裡");         // ["里"]
 
 写入立即生效，下一进程也能读取。静态方案数据应使用 `dictionary()` 或 `reverse()`，学习词条使用 `userDictionary()`。
 
-存储会把所有值保存在内存，并在每次修改时重写一个 JSON 文件，不适合词典规模的数据。同一进程中，同名存储由所有句柄共享，因此处理器和过滤器可以通过它共享学习记录。
+存储会把所有值保存在内存，并在每次修改时重写一个 JSON 文件，不适合词典规模的数据。同一进程中，同名存储由所有句柄共享，因此处理器和过滤器可以通过它共享同一份记录。
 
 句柄绑定到打开它的组件，应在 `create()` 中创建。回调内打开的句柄只在当前调用有效。`name` 是普通文件名，不是路径。
 
@@ -1037,7 +1040,7 @@ converter.convertWord("裡");         // ["里"]
 
 ### `ComponentData`
 
-`componentData(engine, { name, scope })` 打开组件自己的私有目录，用于保存组件文件。它不是 Rime 的用户词典，不会写入 `.userdb` 数据库，也不参与 Rime 的用户词典同步。适合保存 `store()` 不适合承载的较大或按文件组织的数据，例如紧凑表、计数分片或固定词导出文件。学习词条仍属于 `userDictionary()`，真正静态的方案数据仍应放在方案词典或反查文件中。
+`componentData(engine, { name, scope })` 打开组件自己的私有目录，用于保存组件文件。它不是 Rime 的用户词典，不会写入 `.userdb` 数据库，也不参与 Rime 的用户词典同步。适合保存 `store()` 不适合承载的较大或按文件组织的数据，例如紧凑表、计数分片或固定词导出文件。学习词条仍属于 `userDictionary()`，静态方案数据仍应放在方案词典或反查文件中。
 
 `scope` 默认为 `"schema"`，对应两种位置：
 
@@ -1046,7 +1049,7 @@ converter.convertWord("裡");         // ["里"]
 | `"schema"` | `<userDataDir>/js-data/schema/<schemaId>/<name>/` |
 | `"user"` | `<userDataDir>/js-data/user/<name>/` |
 
-`name` 是普通目录名，不是路径；应选择对使用它的组件或子系统唯一的名称，例如 `snow.fixed` 或 `snow.statistics`。句柄绑定到打开它的组件：在 `create()` 中打开并复用该句柄。回调内打开的句柄只在当前调用期间有效。
+`name` 是普通目录名，不是路径；应选择对使用它的组件或子系统唯一的名称，例如 `example.fixed` 或 `example.stats`。句柄绑定到打开它的组件：在 `create()` 中打开并复用该句柄。回调内打开的句柄只在当前调用期间有效。
 
 所有文件名都是该目录内的相对路径。绝对路径、`..`、反斜杠、NUL、盘符冒号以及保留的 `.tmp` 目录都会被拒绝。写入时会自动创建父目录。接口中的路径使用 `/`；`list()` 返回排序后的 `/` 分隔相对路径，并可按相对路径前缀过滤（`"dir/"` 只列出该目录下的文件）。
 
@@ -1123,7 +1126,7 @@ js: 'date_translator': unexpected input "2000-13-01"
 
 ### `dispose()`
 
-组件销毁时调用一次，触发场景包括引擎重载、方案切换和插件关闭。它必须幂等且不应抛错。抛出的错误会记录并吞掉，让清理流程继续。此后宿主不会再调用该组件。
+组件销毁时调用一次，触发场景包括引擎重载、方案切换和插件关闭。它必须幂等，也不应抛错。抛出的错误会记录并吞掉，让清理流程继续。此后宿主不会再调用该组件。
 
 两种写法都可以：
 

@@ -7,9 +7,8 @@ can still raise the process baseline for every schema that loads it. This
 benchmark records load time, steady-state latency and resident memory, and
 compares them with a checked-in baseline.
 
-The case layout and process-memory helper are borrowed from librime-qjs.
-Timing uses a small `std::chrono` harness rather than Google Benchmark, so the
-tool adds no dependency.
+The case layout and process-memory helper are borrowed from librime-qjs. Timing
+uses a small `std::chrono` harness and does not depend on Google Benchmark.
 
 ## Build
 

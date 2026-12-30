@@ -74,6 +74,8 @@ have Simplified Chinese versions.
 - [`doc/js-api.md`](doc/js-api.md) ([中文](doc/js-api.zh-CN.md)) — the contract.
 - [`sample/README.md`](sample/README.md) ([中文](sample/README.zh-CN.md)) —
   what each sample shows and the settings it reads.
+- [`doc/expression.md`](doc/expression.md) ([中文](doc/expression.zh-CN.md)) —
+  the safe JavaScript expression subset used by the calculator sample.
 - [`doc/testing.md`](doc/testing.md) ([中文](doc/testing.zh-CN.md)) — the JS
   host and its limits.
 - [`doc/porting.md`](doc/porting.md) ([中文](doc/porting.zh-CN.md)) — judging

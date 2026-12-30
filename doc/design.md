@@ -10,8 +10,8 @@ records the main choices behind API v2 and their trade-offs.
 A schema can add four component types: translators, filters, processors and
 segmentors. Everything exposed to scripts serves one of those four.
 
-Scripts receive plain data, iterables, copies or views with a defined lifetime,
-not librime objects. There is no `Menu`, `Translation`, `Memory`, `UserDb`,
+Scripts receive plain data, iterables, copies or views with a defined lifetime.
+They never receive librime objects. There is no `Menu`, `Translation`, `Memory`, `UserDb`,
 `LevelDb`, `Service`, `Session` or `Deployer`. Data access is through narrow
 facades: `dictionary()`, `reverse()`, `reverseFile()`, `userDictionary()`,
 `projection()`, `opencc()`, `store()`, `componentData()`, `schema()` and
@@ -45,7 +45,7 @@ Data also falls into four groups:
 | Static dictionary, reverse table | schema-owned, read-only, shared by users | `dictionary()`, `reverse()`, `reverseFile()` |
 | User dictionary | user-owned, mutable, survives sync and restart | `userDictionary()` |
 | Component store | component-owned, mutable, survives restart, not learning | `store()` |
-| Component data directory | component-owned files, scoped to a schema or user, survives restart, not learning or synced | `componentData()` |
+| Component data directory | component-owned files, scoped to a schema or user, survives restart, not learning data and not part of Rime user-dictionary sync | `componentData()` |
 
 OpenCC configs are read-only shared data like schema dictionaries. `opencc()`
 resolves relative config names under the user then shared `opencc/` directories
@@ -130,7 +130,7 @@ or JSON round trip has no provenance and becomes a new, non-learned candidate.
 Views are valid only for their call (or their candidate stream), so stale use
 throws instead of reading freed state.
 
-Read-only metadata stays semantic rather than exposing raw librime objects.
+Read-only metadata stays semantic: components never receive raw librime objects.
 `candidate.kind` reports the concrete native candidate class separately from the
 behaviour label `type`; `candidate.phrase` exposes a frozen `{ language, weight,
 commitCount }` summary only when the genuine candidate is a native `Phrase`

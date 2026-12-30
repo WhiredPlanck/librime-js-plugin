@@ -81,9 +81,10 @@ cover `TagMatching`, the config accessors and iteration, `ModuleManager`,
 - Registers test modules through the `rime_api` C API.
 - Keeps librime calls in `src/compat`.
 
-`Schema(const string&)` is still not exported in 1.19.0, so
-`engine.applySchema` works in the merged build. A separately linked Windows
-test may receive a runtime error for that operation instead of a link failure.
+`Schema(const string&)` is still not exported in 1.19.0, so with the current
+1.19.0 baseline, `engine.applySchema` works only in a merged build. A separately
+linked Windows test may receive a runtime error for that operation instead of a
+link failure.
 
 The formal baseline is librime `1.19.0`, merged build. `1.19.0` provides
 `Spans::vertices()`, the `ReverseDb` exports, user-dictionary updates and

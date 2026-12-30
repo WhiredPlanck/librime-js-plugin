@@ -127,7 +127,7 @@
 
 ### `user_pin`
 
-灵感来自 rime-moran 的固定词处理器、过滤器和翻译器。需要把模块同时启用为这三种角色，功能才完整：Ctrl+t 切换当前候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序，输入 `code//word` 会给出提示，并在上屏时把当前分段选中的候选项固定到该分段的编码下。提示与学习都使用当前分段的区间，过滤器也会抑制上游的重复候选项。固定词保存在一条 `store("user_pin")` JSON 记录中，不依赖 LevelDb 数据库。可选配置：
+灵感来自 rime-moran 的固定词处理器、过滤器和翻译器。模块需要同时启用为这三种角色，功能才完整：Ctrl+t 切换当前候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序，输入 `code//word` 会给出提示，上屏时再把当前分段选中的候选项固定到该分段的编码下。提示和学习都使用当前分段的区间，过滤器会过滤掉上游的重复候选项。固定词保存在一条 `store("user_pin")` JSON 记录中，不依赖 LevelDb 数据库。可选配置：
 
 - `user_pin/indicator`：候选项注释，默认 `"📌"`。
 - `user_pin/max`：每个编码保留的固定词数量，默认 `8`。
@@ -137,8 +137,7 @@
 
 ### `sharded_pins`
 
-`user_pin` 的 `componentData()` 对照示例，演示类似冰雪固定词覆盖的小型方案作用域分片表。模块需要同时启用为处理器和过滤器：Ctrl+t 切换所选候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序。固定词按 32 个哈希桶存放在
-`<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`，修改一个编码只重写它所在的桶；两个角色通过 `engine.shared` 共用一份缓存。分片记录按编码排序；损坏的分片文件会记录警告并视为空表，随后在下一次写入时修复。可选配置：
+`user_pin` 的 `componentData()` 对照示例，使用方案作用域的小型分片表。模块需要同时启用为处理器和过滤器：Ctrl+t 切换所选候选项的固定状态，Ctrl+minus 和 Ctrl+equal 调整顺序。固定词按 32 个哈希桶存放在 `<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`，修改一个编码只重写它所在的桶；处理器和过滤器通过 `engine.shared` 共用缓存。分片记录按编码排序；损坏的分片文件会记录警告并当作空表，下一次写入该桶时覆盖修复。可选配置：
 
 - `sharded_pins/indicator`：候选项注释，默认 `"📌"`。
 - `sharded_pins/max`：每个编码保留的固定词数量，默认 `8`。
@@ -146,24 +145,22 @@
 
 ### `input_stats`
 
-演示冰雪统计所用的按日分片布局，是用户作用域的小型计数器。模块需要同时启用为处理器和翻译器。每次上屏会更新
-`<userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json`。
-处理器把上屏次数和字数合并进一次原子写入；翻译器列出多个安装下的匹配分片并汇总。输入 `stats` 查看今日，`stats/YYYY`、`stats/YYYYMM`、`stats/YYYYMMDD` 按日期前缀查询，`stats/all` 汇总当前方案的全部记录；其他 `stats/...` 查询不返回候选项。
+按日分片的小型计数器，作用域为用户。模块需要同时启用为处理器和翻译器。每次上屏更新 `<userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json`。处理器把上屏次数和字数合并成一次原子写入；翻译器列出多个安装下的匹配分片并汇总。输入 `stats` 查看今日，`stats/YYYY`、`stats/YYYYMM`、`stats/YYYYMMDD` 按日期前缀查询，`stats/all` 汇总当前方案的全部记录；其他 `stats/...` 查询不返回候选项。
 
 - `input_stats/installation`：路径中使用的设备名。省略或为空白时先使用 `getInstallationId()` 从 `installation.yaml` 读取，读不到再用 `"local"`。
 - `input_stats/prefix`：查询前缀，默认 `"stats"`。
 
 ### `calculator_translator`
 
-为带 `calculator` 标签的分段求值一个安全的 JavaScript 表达式子集。解析器和白名单解释器位于 `js/utils/expression.js` 与 `js/utils/expression/`，不暴露 `eval`、`Function` 或宿主对象。语法、内置对象、限制、扩展函数及安全说明见[安全的 JavaScript 表达式](../doc/expression.zh-CN.md)。
+对带 `calculator` 标签的分段求值，只支持安全的 JavaScript 表达式子集。解析器和白名单解释器位于 `js/utils/expression.js` 与 `js/utils/expression/`，不使用 `eval`、`Function`，也不暴露宿主对象。语法、内置对象、限制、扩展函数和安全说明见[安全的 JavaScript 表达式](../doc/expression.zh-CN.md)。
 
 - `calculator_translator/prefix`：触发前缀，默认 `"="`。
-- `calculator_translator/show_prefix`：是否把输入表达式作为候选项 preedit，默认 `false`。
+- `calculator_translator/show_prefix`：是否把去掉前缀后的表达式放进候选项 preedit，默认 `false`。
 - `calculator_translator/result_comment`：结果注释，默认 `"计算"`。
 - `calculator_translator/equation_comment`：算式注释，默认 `"算式"`。
 - `calculator_translator/error_comment`：错误注释前缀，默认 `"无法计算"`。
 
-表达式成功时先给出质量为 `100000` 的格式化结果，再给出 `${source}=${result}`；语法或求值错误时给出一个回显输入并带 `${error_comment}：${message}` 的候选项。遵循 JavaScript 数字语义：`=1/0` 得到 `Infinity`。
+表达式成功时先给出质量为 `100000` 的格式化结果，再给出 `${source}=${result}`；语法、求值或限制出错时，给出一个回显输入、注释为 `${error_comment}：${message}` 的候选项。数字按 JavaScript 语义计算，`=1/0` 得到 `Infinity`。
 
 ### `aux_lookup_filter`
 
@@ -183,7 +180,7 @@
 
 - `pairs`：只在 macOS 上通过 `os.exec` 移动系统光标；其他平台上屏成对符号，把光标交给前端处理。
 - `select_key_comment_filter`：通过 `engine.schema.selectKeys` 读取 `menu/select_keys`。
-- `english_case_translator`：只有 `english` 打开且 `ascii_mode` 关闭时才生效，与万象方案的门控方式一致。
+- `english_case_translator`：只有 `english` 选项打开且 `ascii_mode` 关闭时才生效。
 - `calculator_translator`、`long_word_filter`、`pin_cand_filter`：读取各自的 `<name>/` 配置节。
 - `autocap_filter`、`t9_preedit`：不需要配置。
 

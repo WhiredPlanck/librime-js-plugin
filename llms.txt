@@ -16,8 +16,9 @@ and `.opencode/skills/librime-js/SKILL.md` for the component checklist.
 
 ## Reference
 
-- [JavaScript component API](doc/js-api.md) ([中文](doc/js-api.zh-CN.md)): loading, handlers, candidates, the `rime` module (`dictionary`, `reverse`, `userDictionary`, `projection`, `store`), `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
+- [JavaScript component API](doc/js-api.md) ([中文](doc/js-api.zh-CN.md)): loading, handlers, candidates, the `rime` module (`dictionary`, `reverse`, `userDictionary`, `projection`, `opencc`, `store`, `componentData`, `schema`, `configFile`), `Context`, `Config`, `Schema`, `Engine`, errors and lifetime.
 - [Sample components](sample/README.md) ([中文](sample/README.zh-CN.md)): what each sample demonstrates, the settings it reads, and a schema patch that enables all of them.
+- [Safe JavaScript expressions](doc/expression.md) ([中文](doc/expression.zh-CN.md)): the bounded whitelist evaluator used by the calculator sample, including supported syntax, limits and security notes.
 - [Sample source](sample/js/): translators, filters, processors and segmentors, including ports of real schema components.
 
 ## Porting and design

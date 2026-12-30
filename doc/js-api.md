@@ -2,7 +2,7 @@
 
 English | [简体中文](js-api.zh-CN.md)
 
-A component is an ES module that Rime loads when a schema names it. This
+A component is an ES module that the plugin loads when a schema names it. This
 document defines API v2, the value of `rime.apiVersion`.
 [`contrib/rime.d.ts`](../contrib/rime.d.ts) declares the same surface for
 editors.
@@ -85,7 +85,7 @@ The host never drains the engine's job queue and never awaits a handler result:
 
 - handlers must be synchronous functions or generators;
 - `async` handlers do not work;
-- a `Promise` returned from a handler is not resolved.
+- a `Promise` returned from a handler is not awaited.
 
 ## Module resolution and instance aliases
 
@@ -201,8 +201,8 @@ factory info object itself is created per component.
 
 ## Handlers and defaults
 
-The host looks up handlers by name. A missing handler is normal, not an error;
-a non-function property also counts as missing.
+The host looks up handlers by name. Handlers can be omitted: a missing handler
+is not an error, and a non-function property is treated as missing too.
 
 | Handler | When it is missing |
 | --- | --- |
@@ -214,8 +214,8 @@ a non-function property also counts as missing.
 | `segment` | the segmentor chain continues |
 | `dispose` / `[Symbol.dispose]` | the host releases nothing on its behalf |
 
-A misspelled handler name is therefore silent. To make it visible, the plugin
-logs the handlers each component provides when loading:
+A misspelled handler name is silently treated as missing. To make it visible,
+the plugin logs the handlers each component provides when loading:
 
 ```text
 js: 'drop_short_filter' provides: filter, tagsMatch
@@ -336,8 +336,8 @@ export function create() {
   `start`.
 - The host rewinds the segmentation to each segment's `start` before adding it,
   as built-in matchers do. It stops at the confirmed position, so a segment
-  starting earlier is not added rather than replacing already chosen text.
-  Scripts never need `forward()` or `trim()`.
+  starting earlier is skipped and never replaces already chosen text. Scripts
+  never need `forward()` or `trim()`.
 - `stop: true` or returning `false` ends the segmentor chain for the round.
   Rime usually stops as soon as the segment boundary advances, so most
   segmentors never need this.
@@ -521,10 +521,10 @@ the learning fields:
 | `commitCount` | number | optional non-negative integer; entry commit count, defaults to `0` |
 | `start`, `end` | number | optional; JavaScript string indices in `context.input` |
 
-`table_translator` stores `customCode` directly. `script_translator` learns
-through an aggregate syllable code instead of per-element custom codes, so for
-that translator `customCode` must be space-separated syllables present in the
-schema dictionary; the plugin encodes them into the dictionary's syllable ids.
+`table_translator` stores `customCode` directly. `script_translator` does not use
+per-element custom codes; it learns through an aggregate syllable code. For that
+translator, `customCode` must be space-separated syllables present in the schema
+dictionary; the plugin encodes them into the dictionary's syllable ids.
 A code with an unknown syllable leaves the aggregate code empty and does not
 learn.
 
@@ -934,8 +934,8 @@ option/property callback throws:
 ```
 
 A filter must not recompose the round it is filtering. An after option or
-property callback may refresh once so the menu follows a new option; Wanxiang's
-`charset_filter` is that case. A `before` callback runs before Rime updates the
+property callback may refresh once so the menu follows a new option, for example
+a filter that switches character sets with an option. A `before` callback runs before Rime updates the
 component conditions, and an `update` callback runs inside `Compose`; neither
 is an allowed boundary.
 
@@ -955,8 +955,8 @@ A `select` callback runs after Rime's own selection handling by default; see
 [Event subscriptions](#event-subscriptions). Rewriting the input there starts a
 new composition synchronously and emits `update`, so it is allowed after Rime
 has finished with the selection, not in `{ order: "before" }` or in an `update`
-callback it triggers. This is how a schema removes an auxiliary code after
-choosing a candidate.
+callback it triggers. Removing an auxiliary code from the input after choosing a
+candidate relies on this boundary.
 
 ### Processor only
 
@@ -1088,7 +1088,7 @@ Other exports:
 | `schema(id)` | `Schema` or `null` | reads a deployed schema config as an independent snapshot; dot-prefixed ids read top-level configs |
 | `configFile(file)` | `ConfigFile` | opens a YAML config file; relative paths resolve under `<userDataDir>/` and `save()` writes it back explicitly |
 
-For wall-clock milliseconds use `Date.now()`; the module does not wrap it.
+For wall-clock milliseconds use `Date.now()`; `rime` no longer wraps it.
 
 `getInstallationId()` reads `<userDataDir>/installation.yaml` afresh on every
 call with Rime's config parser and returns its `installation_id`. It returns
@@ -1158,6 +1158,8 @@ const keys = parseSequence("{Up}a{Control+j}");   // three KeyInfo objects
 for (const one of keys) engine.processKey(one.repr);
 ```
 
+## Dictionaries, learning and component storage
+
 ### `Reverse`
 
 `reverse(name)` opens a reverse lookup dictionary from the schema's data
@@ -1169,8 +1171,7 @@ directory. It is a live handle, not a snapshot:
 | `lookupStems(text)` | the stems Rime stored for `text`, or `null` |
 
 `reverseFile(file)` opens a reverse lookup dictionary shipped as a data file,
-such as rime-ice's `lua/lunar.db` or Wanxiang's
-`lua/data/charset.reverse.bin`. A relative name is looked up in the user data
+such as `lua/lunar.db` or `lua/data/charset.reverse.bin`. A relative name is looked up in the user data
 directory first and the shared one second; an absolute path is used as given.
 Both factories throw when the file cannot be loaded.
 
@@ -1327,8 +1328,8 @@ Writes are immediate and visible to the next process. Use `dictionary()` or
 
 A store keeps every value in memory and rewrites one JSON file on every change,
 so it is not for dictionary-sized tables. One store per name is shared by every
-handle in the process; a processor and its filter can share learned data this
-way.
+handle in the process; a processor and its filter can share the same records
+this way.
 
 The handle is bound to the component that opened it: open it in `create()` and
 reuse that handle. A handle opened inside a callback is leased to that call.
@@ -1350,7 +1351,7 @@ component's own files. It is not Rime's user dictionary, is never stored in a
 `.userdb` database, and is not included in Rime's user-dictionary sync. Use it
 for data that is too large or too file-shaped for `store()`, such as a compact
 table, a counter shard, or a fixed-word export file. Learned words still belong
-in `userDictionary()`, and truly static schema data still belongs in schema
+in `userDictionary()`, and static schema data still belongs in schema
 dictionaries or reverse files.
 
 `scope` defaults to `"schema"` and selects one of two locations:
@@ -1361,7 +1362,7 @@ dictionaries or reverse files.
 | `"user"` | `<userDataDir>/js-data/user/<name>/` |
 
 `name` is a plain directory name, not a path; choose a name unique to the
-component or subsystem using it, such as `snow.fixed` or `snow.statistics`. The
+component or subsystem using it, such as `example.fixed` or `example.stats`. The
 handle is bound to the component that opened it: open it in `create()` and
 reuse that handle. A handle opened inside a callback is leased to that call.
 

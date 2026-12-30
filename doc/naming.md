@@ -30,14 +30,15 @@ operation: `with`, `source`, `genuine`, `store`, `parseKey`.
 
 ## One name per concept
 
-Two names for one value are not allowed. A second name is allowed only as a
-compatibility shim (`@deprecated`, removed in the next minor) or when the
-semantics differ, such as `context.segment` for the current call's segment and
+A value gets one name. The only exceptions are a compatibility shim
+(`@deprecated`, removed in the next minor) or genuinely different semantics,
+such as `context.segment` for the current call's segment and
 `context.composition.back` for the last segment.
 
-`context.segments` and `composition.segments` use the same word and return the
-same array. The first is the short path; the second belongs to the composition
-view. They are not two names for different values.
+`context.segments` and `composition.segments` use the same word and return
+arrays of segment views with the same contents. The first is the short path; the
+second belongs to the composition view. They are not two names for different
+values.
 
 ## rime-to-API mapping
 

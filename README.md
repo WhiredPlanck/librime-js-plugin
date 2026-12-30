@@ -4,12 +4,16 @@ English | [简体中文](README.zh-CN.md)
 
 ![Build status](https://github.com/WhiredPlanck/librime-js-plugin/actions/workflows/ci.yml/badge.svg)
 
-librime-js lets an input schema add translators, filters, processors and
-segmentors written as ES modules. Components receive plain data and a small
-`rime` module; they do not touch librime's C++ classes. The module also
-provides `dictionary`, `reverse`, `userDictionary`, `projection`, `opencc` and
-`store` for static data, reverse lookup, learning, spelling and text transforms,
-and component state.
+librime-js is a librime plugin that adds JavaScript component support to the RIME
+input method.
+
+It lets input schemas write candidate generation, filtering, key handling and
+segmentation in JavaScript. Components use standard JavaScript patterns: ES
+modules, plain objects and arrays, iterables and synchronous generators.
+
+At the same time, they remain part of the Rime schema: dictionaries, candidate
+identity, learning and configuration stay under Rime's control, and JavaScript
+handles only the component's own logic.
 
 ```js
 // js/luna_pinyin/date_translator.js
@@ -61,8 +65,8 @@ supported; remove it when porting a schema. Full lookup rules are in the
 ## Requirements
 
 - librime `1.19.0` or newer.
-- quickjs-ng `0.18.0` or newer. Linux expects a system installation by default;
-  other platforms build the bundled submodule statically.
+- quickjs-ng `0.18.0` or newer. Linux uses the system installation by default;
+  other platforms build and statically link the bundled submodule.
 - ECMAScript 2026 as the language baseline. Do not rely on features
   standardised later, even if the bundled engine implements them.
 - CMake `3.25` or newer.
@@ -73,8 +77,8 @@ version-specific path.
 
 ## Build and install
 
-Build the plugin from a librime checkout with this repository linked as
-`plugins/js-plugin`:
+Link this repository into librime as `plugins/js-plugin`, then build from the
+librime tree:
 
 ```bash
 git clone --recurse-submodules https://github.com/WhiredPlanck/librime-js-plugin
@@ -178,7 +182,7 @@ regression rules.
 The bundled engine has no `Intl`, `Temporal`, `structuredClone` or
 `AbortController`, and the host has no timer. Use `Date` and your own helpers
 where needed. Handlers are synchronous: `async` functions and returned
-`Promise`s do not work. `console` writes to Rime's log; `dispose()`,
+`Promise`s are not awaited. `console` writes to Rime's log; `dispose()`,
 `Symbol.dispose` and `using` work for cleanup.
 
 ## Documentation

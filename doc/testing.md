@@ -74,8 +74,9 @@ component reads them, as `sample/js/calculator_translator.js` does with `name`.
 Set the composition through `host.compose()`. A candidate spec may carry
 `syllables`, standing in for the spans of a `Phrase`, `kind`/`phrase` to model
 its native class and metadata, and `queryRange` to model native query
-provenance. The first three are test-host extensions, not part of a plain
-candidate's contract:
+provenance. `syllables`, `kind`, `phrase` and `queryRange` are all test-host
+extensions, not part of a plain candidate's contract; `queryRange` only models
+provenance from a native query view:
 
 ```js
 host.compose({
@@ -102,8 +103,8 @@ one made while a handler runs.
 
 ```js
 const host = createHost({
-    config: { translator: { dictionary: "wanxiang_pro" } },
-    reverse: { wanxiang_pro: { "你": "ni", "好": "hao" } },
+    config: { translator: { dictionary: "example_dict" } },
+    reverse: { example_dict: { "你": "ni", "好": "hao" } },
 });
 ```
 

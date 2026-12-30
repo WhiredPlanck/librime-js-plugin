@@ -143,12 +143,12 @@ digit row and the main keyboard are untouched.
 
 ### `user_pin`
 
-Inspired by rime-moran's pin processor, filter and translator. Enable the
-module as all three roles so the feature works end to end: Ctrl+t toggles the
-selected candidate, Ctrl+minus and Ctrl+equal reorder pins, and typing
-`code//word` offers a pin tip and pins the selected candidate of the active
-segment when committed. Prompts and learned codes use the active segment's
-range, and the filter suppresses duplicate upstream candidates. Pins live in
+Inspired by rime-moran's pin processor, filter and translator. Enable the module
+in all three roles for the full feature: Ctrl+t toggles the selected candidate,
+Ctrl+minus and Ctrl+equal reorder pins, and typing `code//word` shows a pin tip;
+on commit, the selected candidate of the active segment is pinned under that
+segment's code. Prompts and learning use the active segment's range, and the
+filter drops duplicate candidates from upstream. Pins live in
 one `store("user_pin")` JSON record rather than a LevelDb database. Optional
 settings:
 
@@ -161,15 +161,15 @@ settings:
 
 ### `sharded_pins`
 
-The `componentData()` counterpart to `user_pin`, showing a small schema-scoped
-sharded table like snow's fixed-word overrides. Enable the module as both a
-processor and a filter. Ctrl+t toggles the selected candidate's pin; Ctrl+minus
-and Ctrl+equal reorder pins. Pins live in 32 hash buckets under
-`<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`; editing a
-code rewrites only its bucket, and both roles share one cache through
-`engine.shared`. Shard entries are sorted by code; a malformed shard file is
-logged and treated as empty, then repaired by the next change. Optional
-settings:
+The `componentData()` counterpart to `user_pin`, using a small schema-scoped
+sharded table. Enable the module as both a processor and a filter. Ctrl+t
+toggles the selected candidate's pin; Ctrl+minus and Ctrl+equal reorder pins.
+Pins live in 32 hash buckets under
+`<userDataDir>/js-data/schema/<schemaId>/sharded_pins/shards/NN.json`; editing
+one code rewrites only its bucket, and both roles share one cache through
+`engine.shared`. Shard entries are sorted by code; a malformed shard logs a
+warning and is treated as empty, then overwritten on the next write to that
+bucket. Optional settings:
 
 - `sharded_pins/indicator`: candidate comment, default `"📌"`.
 - `sharded_pins/max`: pins kept per code, default `8`.
@@ -178,9 +178,8 @@ settings:
 
 ### `input_stats`
 
-Shows a small user-scoped daily counter with the shard layout used by snow's
-statistics. Enable the module as both a processor and a translator. Each commit
-increments one day file under
+Shows a small user-scoped daily counter. Enable the module as both a processor
+and a translator. Each commit updates one day file under
 `<userDataDir>/js-data/user/input_stats/schemas/<schemaId>/<installation>/<YYYYMMDD>.json`.
 The processor batches the commit count and character count into one atomic
 write; the translator lists matching shards across installations and sums
@@ -197,21 +196,21 @@ them. Type `stats` for today, `stats/YYYY`, `stats/YYYYMM` or
 
 Evaluates a safe subset of JavaScript expressions for segments tagged
 `calculator`. The parser and whitelist interpreter live in
-`js/utils/expression.js` and `js/utils/expression/`; `eval`, `Function` and host
-objects are never exposed. See [Safe JavaScript expressions](../doc/expression.md)
+`js/utils/expression.js` and `js/utils/expression/`; it never uses `eval` or
+`Function`, and never exposes host objects. See [Safe JavaScript expressions](../doc/expression.md)
 for syntax, built-ins, limits, extension functions and security notes.
 
 - `calculator_translator/prefix`: trigger prefix, default `"="`.
-- `calculator_translator/show_prefix`: show the typed expression as the
-  candidate preedit, default `false`.
+- `calculator_translator/show_prefix`: show the expression with the prefix
+  removed as the candidate preedit, default `false`.
 - `calculator_translator/result_comment`: result comment, default `"计算"`.
 - `calculator_translator/equation_comment`: equation comment, default `"算式"`.
 - `calculator_translator/error_comment`: error prefix, default `"无法计算"`.
 
-A successful expression offers the formatted result with quality `100000` and
-then `${source}=${result}`. A syntax or evaluation error offers one candidate
-echoing the source with `${error_comment}：${message}`. JavaScript number
-semantics apply: `=1/0` yields `Infinity`.
+A successful expression offers the formatted result with quality `100000`, then
+`${source}=${result}`. A syntax, evaluation or limit error offers one candidate
+echoing the source, with comment `${error_comment}：${message}`. Numbers follow
+JavaScript semantics: `=1/0` yields `Infinity`.
 
 ### `aux_lookup_filter`
 
@@ -241,7 +240,7 @@ the user or shared data directory to use it.
 - `select_key_comment_filter` reads `menu/select_keys` through
   `engine.schema.selectKeys`.
 - `english_case_translator` acts only while `english` is on and `ascii_mode`
-  is off, matching how it is gated in Wanxiang.
+  is off.
 - `calculator_translator`, `long_word_filter` and `pin_cand_filter` read their
   own `<name>/` sections.
 - `autocap_filter` and `t9_preedit` need no configuration.

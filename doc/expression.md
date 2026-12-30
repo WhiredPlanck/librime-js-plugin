@@ -2,11 +2,11 @@
 
 English | [简体中文](expression.zh-CN.md)
 
-`sample/js/utils/expression.js` evaluates a small, pure subset of JavaScript
-expressions. It is a reference for calculator-like translators that must parse
-user input rather than call `eval`, `Function` or the engine's string compiler.
-The plugin itself still does not expose `eval`; this module runs inside a
-component with the normal extension permissions of a script.
+`sample/js/utils/expression.js` evaluates a restricted subset of JavaScript
+expressions. It is a reference for calculator-like translators that need to parse
+user input, without `eval`, `Function` or the engine's string compiler. The plugin
+itself does not provide those interfaces; this module runs as a normal component
+script with the same permissions as any other script.
 
 ```js
 import { expression, formatValue } from "./utils/expression.js";
@@ -93,8 +93,8 @@ names.
 | `maxStringLength` | 4096 | Any produced string value or object key |
 | `maxArrayLength` | 4096 | Array elements, array results and object property counts |
 
-Limits are enforced while parsing and evaluating; they are not a replacement
-for process-level limits on untrusted workloads. Keep extensions trusted: a
+Limits are enforced while parsing and evaluating, but they do not replace
+process-level limits for untrusted workloads. Keep extensions trusted: a
 host callback's own work is not bounded by `maxSteps`, but expression functions
 it calls synchronously share the active evaluation state and limits.
 
@@ -108,7 +108,7 @@ The syntax and semantics follow JavaScript for the supported subset:
   `NaN`, `Infinity`, array literals, object literals and arrow functions.
 - **Operators:** member access `.` / `[]`, calls `()`, unary `! + - typeof`,
   exponent `**`, multiplicative `* / %`, additive `+ -`, relational
-  `< <= > >=`, strict equality `=== !==`, logical `&& || ! ??` and conditional
+  `< <= > >=`, strict equality `=== !==`, logical `&& || ??` and conditional
   `? :`.
 - **Precedence:** JavaScript precedence and associativity. `**` is
   right-associative and, as in JavaScript, `-2 ** 2` is a syntax error; write
@@ -205,18 +205,19 @@ native call, and string-producing methods are length-checked against
 `calculator` recognizer tag:
 
 - `calculator_translator/prefix`: trigger prefix, default `"="`.
-- `calculator_translator/show_prefix`: whether the typed expression is shown
-  as the candidate `preedit`, default `false`.
+- `calculator_translator/show_prefix`: whether the expression with the prefix
+  removed is shown as the candidate `preedit`, default `false`.
 - `calculator_translator/result_comment`: default `"计算"`.
 - `calculator_translator/equation_comment`: default `"算式"`.
 - `calculator_translator/error_comment`: default `"无法计算"`; errors use
   `${error_comment}：${message}`.
 
 A successful expression yields the formatted result candidate with quality
-`100000` and an equation candidate `${source}=${result}`. A syntax, evaluation
-or limit error yields one candidate echoing the source with the error comment.
-Whitespace-only input after the prefix yields no candidates. Candidate types
-are left to the component default. Since this is JavaScript semantics,
+`100000`, then an equation candidate `${source}=${result}`. A syntax, evaluation
+or limit error yields one candidate echoing the source, with comment
+`${error_comment}：${message}`.
+Whitespace-only input after the prefix yields no candidates. The component leaves
+candidate types to the default. Since this is JavaScript semantics,
 `=1/0` produces `Infinity`, and `1 + "2"` produces `"12"`.
 
 ## Security notes
