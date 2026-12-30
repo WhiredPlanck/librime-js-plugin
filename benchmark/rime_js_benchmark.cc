@@ -47,6 +47,7 @@ struct Result {
     double rss_delta_mib = 0;
     double op_us = 0;
     int repeat = 0;
+    bool failed = false;
 };
 
 double RssMiB() {
@@ -72,9 +73,15 @@ std::filesystem::path MakeTempDir() {
     const auto stamp =
         std::chrono::steady_clock::now().time_since_epoch().count();
     std::error_code error;
-    auto dir = std::filesystem::temp_directory_path(error) /
-               ("rime-js-bench-" + std::to_string(stamp));
+    const auto base = std::filesystem::temp_directory_path(error);
+    if (error) {
+        return {};
+    }
+    auto dir = base / ("rime-js-bench-" + std::to_string(stamp));
     std::filesystem::create_directories(dir / "js", error);
+    if (error) {
+        return {};
+    }
     return dir;
 }
 
@@ -87,6 +94,9 @@ struct RimeSession {
 
     RimeSession() {
         dir = MakeTempDir();
+        if (dir.empty()) {
+            return;
+        }
         data = dir.string();
         RIME_STRUCT_INIT(RimeTraits, traits);
         traits.shared_data_dir = data.c_str();
@@ -166,6 +176,9 @@ bool WriteAuxTable(const std::filesystem::path& dir,
     const auto file = dir / "lua" / "aux_code" / "moqi_aux_code.txt";
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);
+    if (error) {
+        return false;
+    }
     std::ofstream output(file, std::ios::binary | std::ios::trunc);
     if (!output) {
         return false;
@@ -205,6 +218,9 @@ bool WriteNativeTable(const std::filesystem::path& dir,
 bool WriteText(const std::filesystem::path& file, const std::string& text) {
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);
+    if (error) {
+        return false;
+    }
     std::ofstream output(file, std::ios::binary | std::ios::trunc);
     output << text;
     return static_cast<bool>(output);
@@ -273,6 +289,7 @@ Result RunFilterAux(Bench& bench, int repeat) {
     std::string first;
     if (!WriteAuxTable(bench.dir, 40502, &first)) {
         std::cerr << "cannot write the aux table\n";
+        result.failed = true;
         return result;
     }
 
@@ -341,6 +358,7 @@ Result RunTranslatorNative(Bench& bench,
     const std::string input = "a";
     if (!WriteNativeTable(bench.dir, dictionary, input, 1200)) {
         std::cerr << "cannot write the native query dictionary\n";
+        result.failed = true;
         return result;
     }
 
@@ -387,6 +405,7 @@ export function create({ engine, namespace }) {
 )";
     if (!WriteText(bench.dir / "js" / "native_query.js", module)) {
         std::cerr << "cannot write the native query module\n";
+        result.failed = true;
         return result;
     }
 
@@ -491,6 +510,9 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (result.failed) {
+        return 1;
+    }
     rime::js::PrintJson(result);
     return 0;
 }

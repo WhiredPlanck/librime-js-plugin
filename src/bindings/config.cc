@@ -5,13 +5,13 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "bindings/handle.h"
-#include "bindings/rime_module.h"
 #include "compat/config.h"
 #include "lib/js/class.h"
 #include "lib/js/runtime.h"
@@ -89,7 +89,15 @@ bool ListIndex(const std::string& key, size_t* index) {
     if (!IsDigits(digits)) {
         return false;
     }
-    *index = static_cast<size_t>(std::strtoul(digits, nullptr, 10));
+    size_t value = 0;
+    for (; *digits; ++digits) {
+        const size_t digit = static_cast<size_t>(*digits - '0');
+        if (value > (std::numeric_limits<size_t>::max() - digit) / 10) {
+            return false;
+        }
+        value = value * 10 + digit;
+    }
+    *index = value;
     return true;
 }
 

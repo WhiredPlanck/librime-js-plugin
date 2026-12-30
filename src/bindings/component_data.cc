@@ -169,10 +169,14 @@ std::filesystem::path CanonicalRoot(const ComponentData& data) {
 
 std::filesystem::path CanonicalDirectory(const ComponentData& data) {
     const std::filesystem::path root = CanonicalRoot(data);
+    const std::filesystem::path relative =
+        data.directory.lexically_relative(data.root);
+    const std::filesystem::path expected = (root / relative).lexically_normal();
     std::error_code error;
     const std::filesystem::path directory =
         std::filesystem::weakly_canonical(data.directory, error);
-    if (error || !IsWithin(root, directory)) {
+    if (error || relative.empty() || !IsWithin(root, directory) ||
+        directory != expected) {
         throw Exception("component data directory is outside its boundary", "");
     }
     return directory;

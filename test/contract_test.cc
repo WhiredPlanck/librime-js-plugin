@@ -2346,6 +2346,50 @@ TEST_F(GearTest, ComponentDataRejectsSymlinksIntoAnotherComponent) {
     std::filesystem::remove_all(victim, error);
 }
 
+TEST_F(GearTest, ComponentDataRejectsSymlinkedComponentDirectory) {
+    const std::filesystem::path user_data =
+        Service::instance().deployer().user_data_dir;
+    const std::filesystem::path root = user_data / "js-data" / "user";
+    const std::filesystem::path victim = root / "victim_linked_data";
+    const std::filesystem::path linked = root / "linked_data";
+    std::error_code error;
+    std::filesystem::remove_all(linked, error);
+    std::filesystem::remove_all(victim, error);
+    std::filesystem::create_directories(victim, error);
+    ASSERT_FALSE(error) << error.message();
+    WriteFile(victim / "secret.txt", "secret");
+    std::filesystem::create_directory_symlink(victim, linked, error);
+    if (error) {
+        GTEST_SKIP() << "symlinks unavailable: " << error.message();
+    }
+    WriteModule("component_data_directory_symlink_probe", R"(
+        import { componentData } from "rime";
+        export function create({ engine }) {
+            const data = componentData(engine, {
+                name: "linked_data",
+                scope: "user",
+            });
+            return {
+                *translate() {
+                    let refused = false;
+                    try { data.readText("secret.txt"); }
+                    catch (error) {
+                        refused = String(error.message).includes(
+                            "outside its boundary");
+                    }
+                    yield { text: String(refused) };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("component_data_directory_symlink_probe"),
+                            host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true"}));
+    std::filesystem::remove_all(linked, error);
+    std::filesystem::remove_all(victim, error);
+}
+
 TEST_F(GearTest, GetCandidateAtReadsTheMenu) {
     WriteModule("menu_reader", R"(
 export function create({ engine }) {
