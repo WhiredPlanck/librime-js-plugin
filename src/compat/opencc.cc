@@ -17,6 +17,17 @@ bool IsRegularFile(const path& file) {
     return std::filesystem::is_regular_file(file, error);
 }
 
+bool IsWithin(const path& parent, const path& child) {
+    auto parent_part = parent.begin();
+    auto child_part = child.begin();
+    for (; parent_part != parent.end(); ++parent_part, ++child_part) {
+        if (child_part == child.end() || *parent_part != *child_part) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void RejectOldConfig(const std::string& config, const path& file) {
     if (file.extension().string() != ".ini") {
         return;
@@ -38,7 +49,19 @@ path FindConfig(const std::string& config,
     }
 
     for (const path& root : {user_data_dir, shared_data_dir}) {
-        const path candidate = root / "opencc" / relative;
+        const path opencc_dir = root / "opencc";
+        const path candidate = opencc_dir / relative;
+        std::error_code error;
+        const path canonical_root =
+            std::filesystem::weakly_canonical(opencc_dir, error);
+        if (error) {
+            continue;
+        }
+        const path resolved =
+            std::filesystem::weakly_canonical(candidate, error);
+        if (error || !IsWithin(canonical_root, resolved)) {
+            continue;
+        }
         if (IsRegularFile(candidate)) {
             return candidate;
         }

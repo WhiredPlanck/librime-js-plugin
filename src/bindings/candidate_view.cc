@@ -28,6 +28,10 @@ struct View {
     // The span in the native query that produced this candidate, preserved
     // across derivations such as with() and genuine.
     std::optional<QueryRange> query_range;
+    // Phrase metadata is snapshotted while the translator that owns the
+    // Language is alive. Reading language()->name() later would dangle.
+    std::optional<compat::CandidatePhraseInfo> phrase;
+    std::optional<compat::CandidatePhraseInfo> genuine_phrase;
 };
 
 std::optional<QueryRange> QueryRangeFromBytes(const std::string& input,
@@ -96,6 +100,31 @@ View* Live(JSContext* ctx, JSValueConst this_value) {
     return view;
 }
 
+Value MakeView(JSContext* ctx,
+               JSClassID class_id,
+               const an<Candidate>& candidate,
+               LeaseRef lease,
+               const std::string& input,
+               std::optional<QueryRange> query_range,
+               std::optional<compat::CandidatePhraseInfo> phrase,
+               std::optional<compat::CandidatePhraseInfo> genuine_phrase) {
+    auto* view = new View{candidate,
+                          std::move(lease),
+                          input,
+                          std::move(query_range),
+                          std::move(phrase),
+                          std::move(genuine_phrase)};
+    JSValue object = WrapNative(ctx, class_id, view);
+    if (JS_IsException(object)) {
+        delete view;
+        return Value(ctx, object);
+    }
+    Value result(ctx, object);
+    // No own properties can be added: identity lives in the object.
+    Freeze(ctx, result.get());
+    return result;
+}
+
 JSValue Text(JSContext* ctx,
              JSValueConst this_value,
              int /*argc*/,
@@ -147,9 +176,10 @@ JSValue Genuine(JSContext* ctx,
                 JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
         const View* view = Live(ctx, this_value);
-        return CandidateToView(ctx, Bindings(ctx).candidate_view,
-                               Candidate::GetGenuineCandidate(view->candidate),
-                               view->lease, view->input, view->query_range)
+        return MakeView(ctx, Bindings(ctx).candidate_view,
+                        Candidate::GetGenuineCandidate(view->candidate),
+                        view->lease, view->input, view->query_range,
+                        view->genuine_phrase, view->genuine_phrase)
             .release();
     });
 }
@@ -191,8 +221,8 @@ JSValue Phrase(JSContext* ctx,
                int /*argc*/,
                JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
-        const std::optional<compat::CandidatePhraseInfo> info =
-            compat::CandidatePhrase(Live(ctx, this_value)->candidate);
+        const std::optional<compat::CandidatePhraseInfo>& info =
+            Live(ctx, this_value)->phrase;
         if (!info) {
             return JS_NULL;
         }
@@ -273,6 +303,7 @@ JSValue ReadQueryRange(JSContext* ctx,
         SetProperty(
             ctx, range.get(), "end",
             NewNumber(ctx, static_cast<double>(view->query_range->end)).get());
+        Freeze(ctx, range.get());
         return range.release();
     });
 }
@@ -452,8 +483,9 @@ JSValue With(JSContext* ctx,
             ReadDerivedFields(ctx, overrides, view->candidate, view->input);
         auto derived =
             New<DerivedCandidate>(view->candidate, std::move(fields));
-        return CandidateToView(ctx, Bindings(ctx).candidate_view, derived,
-                               view->lease, view->input, view->query_range)
+        return MakeView(ctx, Bindings(ctx).candidate_view, derived, view->lease,
+                        view->input, view->query_range, std::nullopt,
+                        view->genuine_phrase)
             .release();
     });
 }
@@ -504,17 +536,15 @@ Value CandidateToView(JSContext* ctx,
                       LeaseRef lease,
                       const std::string& input,
                       std::optional<QueryRange> query_range) {
-    auto* view =
-        new View{candidate, std::move(lease), input, std::move(query_range)};
-    JSValue object = WrapNative(ctx, class_id, view);
-    if (JS_IsException(object)) {
-        delete view;
-        return Value(ctx, object);
-    }
-    Value result(ctx, object);
-    // No own properties can be added: identity lives in the object.
-    Freeze(ctx, result.get());
-    return result;
+    const an<Candidate> genuine = Candidate::GetGenuineCandidate(candidate);
+    std::optional<compat::CandidatePhraseInfo> phrase =
+        compat::CandidatePhrase(candidate);
+    std::optional<compat::CandidatePhraseInfo> genuine_phrase =
+        genuine.get() == candidate.get() ? phrase
+                                         : compat::CandidatePhrase(genuine);
+    return MakeView(ctx, class_id, candidate, std::move(lease), input,
+                    std::move(query_range), std::move(phrase),
+                    std::move(genuine_phrase));
 }
 
 an<Candidate> CandidateFromView(JSValueConst value, JSClassID class_id) {

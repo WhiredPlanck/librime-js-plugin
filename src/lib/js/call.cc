@@ -75,6 +75,13 @@ bool CallStack::CanSetInput() const {
     return !scopes_.empty() && scopes_.back().permissions.can_set_input;
 }
 
+CallStack::KeepFunction CallStack::CurrentKeeper() const {
+    if (scopes_.empty()) {
+        return {};
+    }
+    return scopes_.back().keep;
+}
+
 void CallStack::Keep(const std::shared_ptr<Subscription>& subscription) const {
     if (scopes_.empty() || !scopes_.back().keep) {
         throw Exception(

@@ -699,11 +699,12 @@ void Dispatch(Runtime* runtime,
               const std::shared_ptr<Value>& callback,
               const std::function<void(JSContext*, std::vector<Value>&)>& fill,
               const std::string& event,
-              EventOrder order) {
+              EventOrder order,
+              const CallStack::KeepFunction& keeper) {
     Runtime::Access access(runtime);
     JSContext* ctx = access.context();
     try {
-        CallScope scope(runtime->calls(), EntryKind::event, {}, {}, nullptr,
+        CallScope scope(runtime->calls(), EntryKind::event, {}, keeper, nullptr,
                         PermissionsForEvent(event, order));
         std::vector<Value> arguments;
         if (fill) {
@@ -738,28 +739,29 @@ boost::signals2::connection Connect(Context* context,
                                     Runtime* runtime,
                                     const std::string& event,
                                     EventOrder order,
-                                    const std::shared_ptr<Value>& callback) {
+                                    const std::shared_ptr<Value>& callback,
+                                    const CallStack::KeepFunction& keeper) {
     using boost::signals2::connection;
-    auto plain = [runtime, callback, event, order](Context*) {
-        Dispatch(runtime, callback, nullptr, event, order);
+    auto plain = [runtime, callback, event, order, keeper](Context*) {
+        Dispatch(runtime, callback, nullptr, event, order, keeper);
     };
-    auto with_name = [runtime, callback, event, order](Context*,
-                                                       const string& name) {
+    auto with_name = [runtime, callback, event, order, keeper](
+                         Context*, const string& name) {
         Dispatch(
             runtime, callback,
             [&name](JSContext* ctx, std::vector<Value>& arguments) {
                 arguments.push_back(NewString(ctx, name));
             },
-            event, order);
+            event, order, keeper);
     };
-    auto with_key = [runtime, callback, event, order](Context*,
-                                                      const KeyEvent& key) {
+    auto with_key = [runtime, callback, event, order, keeper](
+                        Context*, const KeyEvent& key) {
         Dispatch(
             runtime, callback,
             [&key](JSContext* ctx, std::vector<Value>& arguments) {
                 arguments.push_back(KeyEventToValue(ctx, key));
             },
-            event, order);
+            event, order, keeper);
     };
 
     if (event == "commit") {
@@ -811,10 +813,15 @@ JSValue On(JSContext* ctx,
             return JS_EXCEPTION;
         }
         Runtime* runtime = SelfState(ctx, self).runtime;
+        const CallStack::KeepFunction keeper = runtime->calls().CurrentKeeper();
+        if (!keeper) {
+            throw Exception(
+                "on() must be called while a component is handling a call", "");
+        }
         auto callback = std::make_shared<Value>(ctx, JS_DupValue(ctx, argv[1]));
         auto subscription = std::make_shared<Subscription>(
             Connect(Self(ctx, self), runtime, ToString(ctx, argv[0]), *order,
-                    callback),
+                    callback, keeper),
             callback);
         runtime->calls().Keep(subscription);
         return MakeSubscription(ctx, Bindings(ctx).subscription, subscription)

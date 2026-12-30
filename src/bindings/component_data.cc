@@ -35,7 +35,9 @@ namespace {
 
 struct ComponentData {
     std::filesystem::path directory;
-    std::filesystem::path boundary;
+    // The shared js-data directory. `directory` must resolve inside it, and
+    // every file operation must resolve inside `directory` itself.
+    std::filesystem::path root;
 };
 
 std::string ProcessId() {
@@ -155,14 +157,25 @@ bool IsWithin(const std::filesystem::path& parent,
     return true;
 }
 
-std::filesystem::path CanonicalBoundary(const ComponentData& data) {
+std::filesystem::path CanonicalRoot(const ComponentData& data) {
     std::error_code error;
-    const std::filesystem::path boundary =
-        std::filesystem::weakly_canonical(data.boundary, error);
+    const std::filesystem::path root =
+        std::filesystem::weakly_canonical(data.root, error);
     if (error) {
         throw Exception("cannot resolve the component data directory", "");
     }
-    return boundary;
+    return root;
+}
+
+std::filesystem::path CanonicalDirectory(const ComponentData& data) {
+    const std::filesystem::path root = CanonicalRoot(data);
+    std::error_code error;
+    const std::filesystem::path directory =
+        std::filesystem::weakly_canonical(data.directory, error);
+    if (error || !IsWithin(root, directory)) {
+        throw Exception("component data directory is outside its boundary", "");
+    }
+    return directory;
 }
 
 std::filesystem::path ResolveFile(const ComponentData& data,
@@ -170,11 +183,11 @@ std::filesystem::path ResolveFile(const ComponentData& data,
                                   const char* operation) {
     const std::filesystem::path relative = ParseRelativePath(name, operation);
     const std::filesystem::path target = data.directory / relative;
+    const std::filesystem::path directory = CanonicalDirectory(data);
     std::error_code error;
-    const std::filesystem::path boundary = CanonicalBoundary(data);
     const std::filesystem::path resolved =
         std::filesystem::weakly_canonical(target, error);
-    if (error || !IsWithin(boundary, resolved)) {
+    if (error || !IsWithin(directory, resolved)) {
         throw Exception(
             std::string(operation) +
                 " path must stay inside the component data directory",
@@ -232,10 +245,10 @@ void WriteFileAtomically(const ComponentData& data,
     if (error) {
         throw Exception("cannot prepare the component data directory", "");
     }
-    const std::filesystem::path boundary = CanonicalBoundary(data);
+    const std::filesystem::path directory = CanonicalDirectory(data);
     const std::filesystem::path resolved_directory =
         std::filesystem::weakly_canonical(temporary_directory, error);
-    if (error || !IsWithin(boundary, resolved_directory)) {
+    if (error || !IsWithin(directory, resolved_directory)) {
         throw Exception(
             "component data temporary directory is outside its boundary", "");
     }
@@ -352,13 +365,7 @@ JSValue List(JSContext* ctx,
         }
         const ComponentData data = Self(ctx, self);
         std::error_code error;
-        const std::filesystem::path boundary = CanonicalBoundary(data);
-        const std::filesystem::path directory =
-            std::filesystem::weakly_canonical(data.directory, error);
-        if (error || !IsWithin(boundary, directory)) {
-            throw Exception("component data directory is outside its boundary",
-                            "");
-        }
+        const std::filesystem::path directory = CanonicalDirectory(data);
         if (!std::filesystem::exists(directory, error)) {
             if (error) {
                 throw Exception("cannot read the component data directory", "");
@@ -631,7 +638,7 @@ JSValue ComponentDataFactory(JSContext* ctx,
             }
         }
 
-        const std::filesystem::path boundary =
+        const std::filesystem::path root =
             Service::instance().deployer().user_data_dir / "js-data";
         std::filesystem::path directory;
         if (scope == "schema") {
@@ -643,12 +650,12 @@ JSValue ComponentDataFactory(JSContext* ctx,
             }
             const std::string schema_id = schema->schema_id();
             ValidateSegment(schema_id, "schema id");
-            directory = boundary / "schema" / schema_id / name;
+            directory = root / "schema" / schema_id / name;
         } else {
-            directory = boundary / "user" / name;
+            directory = root / "user" / name;
         }
         return WrapHandle(ctx, Bindings(ctx).component_data,
-                          ComponentData{directory, boundary},
+                          ComponentData{directory, root},
                           Runtime::From(ctx)->calls().FrameLease(),
                           "componentData")
             .release();

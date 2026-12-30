@@ -9,6 +9,7 @@
 #include <rime/translation.h>
 #include <rime/translator.h>
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -36,7 +37,43 @@ struct Native {
     LeaseRef lease;
 };
 
-constexpr int kDefaultQueryLimit = 1000;
+constexpr uint32_t kDefaultQueryLimit = 1000;
+// A query materialises candidates eagerly; keep a script from forcing an
+// unbounded snapshot with a wrapped or huge numeric limit.
+constexpr uint32_t kMaxQueryLimit = 100000;
+
+bool ReadQueryLimit(JSContext* ctx,
+                    int argc,
+                    JSValueConst* argv,
+                    const char* method,
+                    bool default_has_limit,
+                    uint32_t default_limit,
+                    uint32_t* limit,
+                    bool* has_limit) {
+    *limit = default_limit;
+    *has_limit = default_has_limit;
+    if (argc <= 2 || JS_IsUndefined(argv[2]) || JS_IsNull(argv[2])) {
+        return true;
+    }
+    if (!JS_IsNumber(argv[2])) {
+        JS_ThrowTypeError(ctx, "%s limit must be a non-negative integer",
+                          method);
+        return false;
+    }
+    double value = 0.0;
+    if (JS_ToFloat64(ctx, &value, argv[2]) < 0) {
+        return false;
+    }
+    if (!std::isfinite(value) || std::floor(value) != value || value < 0 ||
+        value > kMaxQueryLimit) {
+        JS_ThrowRangeError(ctx, "%s limit must be an integer between 0 and %u",
+                           method, kMaxQueryLimit);
+        return false;
+    }
+    *limit = static_cast<uint32_t>(value);
+    *has_limit = true;
+    return true;
+}
 
 Native Self(JSContext* ctx, JSValueConst this_value) {
     return UnwrapHandle<Native>(ctx, this_value,
@@ -147,17 +184,23 @@ JSValue Query(JSContext* ctx,
         if (!ReadQueryTarget(ctx, argc, argv, "query", &target)) {
             return JS_EXCEPTION;
         }
-        int limit = kDefaultQueryLimit;
-        if (argc > 2 && JS_IsNumber(argv[2])) {
-            limit = ToInt32(ctx, argv[2]);
+        uint32_t limit = kDefaultQueryLimit;
+        bool has_limit = true;
+        if (!ReadQueryLimit(ctx, argc, argv, "query", true, kDefaultQueryLimit,
+                            &limit, &has_limit)) {
+            return JS_EXCEPTION;
         }
         const Native native = Self(ctx, self);
-        std::string composition_input;
         JSValue result = JS_NewArray(ctx);
+        if (has_limit && limit == 0) {
+            return result;
+        }
+        std::string composition_input;
         uint32_t length = 0;
         an<Translation> translation = StartTranslation(
             native, target.origin.input, target.segment, &composition_input);
-        for (; translation && !translation->exhausted() && length < limit;
+        for (; translation && !translation->exhausted() &&
+               (!has_limit || length < limit);
              translation->Next()) {
             if (const auto candidate = translation->Peek()) {
                 JSValue view =
@@ -187,19 +230,23 @@ JSValue Iterate(JSContext* ctx,
         if (!ReadQueryTarget(ctx, argc, argv, "iterate", &target)) {
             return JS_EXCEPTION;
         }
+        uint32_t limit = 0;
+        bool has_limit = false;
+        if (!ReadQueryLimit(ctx, argc, argv, "iterate", false, 0, &limit,
+                            &has_limit)) {
+            return JS_EXCEPTION;
+        }
         QueryIterator iterator;
         iterator.native = Self(ctx, self);
-        if (argc > 2 && JS_IsNumber(argv[2])) {
-            const int32_t limit = ToInt32(ctx, argv[2]);
-            iterator.has_limit = true;
-            iterator.limit = limit > 0 ? static_cast<uint32_t>(limit) : 0;
-        }
-        iterator.translation =
-            StartTranslation(iterator.native, target.origin.input,
-                             target.segment, &iterator.composition_input);
+        iterator.has_limit = has_limit;
+        iterator.limit = limit;
         iterator.origin = std::move(target.origin);
         if (iterator.has_limit && iterator.limit == 0) {
             CloseIterator(&iterator);
+        } else {
+            iterator.translation =
+                StartTranslation(iterator.native, iterator.origin.input,
+                                 target.segment, &iterator.composition_input);
         }
 
         JSValue object =

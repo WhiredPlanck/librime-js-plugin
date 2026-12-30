@@ -66,27 +66,50 @@ std::vector<std::string> MapKeys(Config& source, const std::string& path) {
     return keys;
 }
 
-an<ConfigItem> CloneItem(Config& source, const std::string& path) {
-    if (an<ConfigMap> map = source.GetMap(path)) {
-        an<ConfigMap> copy = New<ConfigMap>();
-        for (const std::string& key : MapKeys(source, path)) {
-            copy->Set(key, CloneItem(source, ChildPath(path, key)));
-        }
-        return copy;
+an<ConfigItem> CloneItem(Config& source,
+                         const std::string& path,
+                         const an<ConfigItem>& item) {
+    if (!item) {
+        return nullptr;
     }
-    if (an<ConfigList> list = source.GetList(path)) {
-        an<ConfigList> copy = New<ConfigList>();
-        for (size_t index = 0; index < list->size(); ++index) {
-            copy->Append(CloneItem(
-                source, ChildPath(path, "@" + std::to_string(index))));
+    switch (item->type()) {
+        case ConfigItem::kNull:
+            return nullptr;
+        case ConfigItem::kScalar:
+            return New<ConfigValue>(As<ConfigValue>(item)->str());
+        case ConfigItem::kList: {
+            const an<ConfigList> list = As<ConfigList>(item);
+            an<ConfigList> copy = New<ConfigList>();
+            for (size_t index = 0; index < list->size(); ++index) {
+                copy->Append(CloneItem(source, "", list->GetAt(index)));
+            }
+            return copy;
         }
-        return copy;
-    }
-    std::string text;
-    if (source.GetString(path, &text)) {
-        return New<ConfigValue>(text);
+        case ConfigItem::kMap: {
+            const an<ConfigMap> map = As<ConfigMap>(item);
+            an<ConfigMap> copy = New<ConfigMap>();
+            // ConfigMap::begin/end are not exported from a shared rime, so
+            // enumerate keys through the C API and read children directly by
+            // key. Reading through path would split keys containing '/'.
+            for (const std::string& key : MapKeys(source, path)) {
+                copy->Set(key, CloneItem(source, ChildPath(path, key),
+                                         map->Get(key)));
+            }
+            return copy;
+        }
     }
     return nullptr;
+}
+
+bool IsWithin(const path& parent, const path& child) {
+    auto parent_part = parent.begin();
+    auto child_part = child.begin();
+    for (; parent_part != parent.end(); ++parent_part, ++child_part) {
+        if (child_part == child.end() || *parent_part != *child_part) {
+            return false;
+        }
+    }
+    return true;
 }
 
 path ResolveConfigFile(const std::string& file) {
@@ -94,10 +117,22 @@ path ResolveConfigFile(const std::string& file) {
         throw std::runtime_error("configFile requires a file name");
     }
     const path given(file);
+    const path user_data_dir = Service::instance().deployer().user_data_dir;
     if (given.is_absolute()) {
         return given;
     }
-    return Service::instance().deployer().user_data_dir / given;
+    std::error_code error;
+    const path root = std::filesystem::weakly_canonical(user_data_dir, error);
+    if (error) {
+        throw std::runtime_error("cannot resolve the user data directory");
+    }
+    const path resolved =
+        std::filesystem::weakly_canonical(user_data_dir / given, error);
+    if (error || !IsWithin(root, resolved)) {
+        throw std::runtime_error(
+            "configFile path must stay inside the user data directory");
+    }
+    return user_data_dir / given;
 }
 
 bool ExistingRegularFile(const path& file) {
@@ -144,7 +179,7 @@ std::optional<SchemaSnapshot> OpenSchemaSnapshot(const std::string& schema_id) {
     }
 
     an<Config> snapshot = New<Config>();
-    if (!snapshot->SetItem("", CloneItem(*loaded, ""))) {
+    if (!snapshot->SetItem("", CloneItem(*loaded, "", *loaded))) {
         throw std::runtime_error("cannot copy the config for schema '" +
                                  schema_id + "'");
     }

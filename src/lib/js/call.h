@@ -90,6 +90,9 @@ public:
     SegmentAnchor CurrentSegment() const;
     bool CanRecompose() const;
     bool CanSetInput() const;
+    // The subscription keeper for the innermost call, so an event callback can
+    // publish a nested context.on() to the component that owns the callback.
+    KeepFunction CurrentKeeper() const;
     void Keep(const std::shared_ptr<Subscription>& subscription) const;
 
 private:

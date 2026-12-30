@@ -9,6 +9,7 @@
 #include <rime/dict/vocabulary.h>
 #include <rime/gear/translator_commons.h>
 #include <rime/key_event.h>
+#include <rime/language.h>
 #include <rime/menu.h>
 #include <rime/registry.h>
 #include <rime/schema.h>
@@ -18,6 +19,7 @@
 #include <rime/translator.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -152,6 +154,46 @@ public:
 
     ~ScopedCountingTranslator() {
         Registry::instance().Unregister(kCountingTranslator);
+    }
+};
+
+// The translation owns its Language, so closing the query destroys it. A
+// candidate view must not keep a pointer into it for later metadata reads.
+class LanguageTranslation : public FifoTranslation {
+public:
+    LanguageTranslation() : language_("contract_language") {
+        auto entry = New<DictEntry>();
+        entry->text = "phrase";
+        entry->weight = 1.5;
+        entry->commit_count = 3;
+        Append(New<Phrase>(&language_, "phrase", 0, 1, entry));
+    }
+
+private:
+    Language language_;
+};
+
+constexpr const char* kLanguageTranslator = "contract_language_translator";
+
+class LanguageTranslator : public Translator {
+public:
+    using Translator::Translator;
+
+    an<Translation> Query(const string& /*input*/,
+                          const Segment& /*segment*/) override {
+        return New<LanguageTranslation>();
+    }
+};
+
+class ScopedLanguageTranslator {
+public:
+    ScopedLanguageTranslator() {
+        Registry::instance().Register(kLanguageTranslator,
+                                      new Component<LanguageTranslator>);
+    }
+
+    ~ScopedLanguageTranslator() {
+        Registry::instance().Unregister(kLanguageTranslator);
     }
 };
 
@@ -595,6 +637,27 @@ TEST_F(GearTest, NativeTranslatorIterateLimitsAndKeepsRanges) {
                     if (none.length !== 0) {
                         failures.push(`zero:${none.length}`);
                     }
+                    if (table.query(input, segment, 2).length !== 2 ||
+                        table.query(input, segment, 0).length !== 0) {
+                        failures.push("query-limits");
+                    }
+                    for (const bad of [-1, 1.5, NaN, Infinity, 100001, "2"]) {
+                        let rejectedQuery = false;
+                        try { table.query(input, segment, bad); }
+                        catch (error) {
+                            rejectedQuery = error instanceof RangeError ||
+                                error instanceof TypeError;
+                        }
+                        let rejectedIterate = false;
+                        try { table.iterate(input, segment, bad); }
+                        catch (error) {
+                            rejectedIterate = error instanceof RangeError ||
+                                error instanceof TypeError;
+                        }
+                        if (!rejectedQuery || !rejectedIterate) {
+                            failures.push(`invalid-limit:${String(bad)}`);
+                        }
+                    }
                     let consumed = 0;
                     for (const candidate of table.iterate(input, segment)) {
                         consumed++;
@@ -684,6 +747,40 @@ TEST_F(GearTest, NativeTranslatorIterateIsRefusedAfterComponentDestroyed) {
               (std::vector<std::string>{"refused:true:true"}));
     EXPECT_EQ(counting_queries, 1);
     EXPECT_EQ(counting_destroyed, 1);
+}
+
+TEST_F(GearTest, NativeCandidatePhraseMetadataOutlivesItsQuery) {
+    ScopedLanguageTranslator registered;
+    WriteModule("phrase_lifetime_probe", R"(
+        export function create({ engine }) {
+            const native = engine.translator("contract_language_translator");
+            return {
+                *translate() {
+                    const candidate = native.query("x")[0];
+                    const derived = candidate.with({ comment: "changed" });
+                    const iterator = native.iterate("x");
+                    const lazy = iterator.next().value;
+                    iterator.return();
+                    yield {
+                        text: [
+                            candidate.kind,
+                            candidate.phrase.language,
+                            candidate.phrase.weight,
+                            candidate.phrase.commitCount,
+                            derived.phrase === null,
+                            derived.genuine.phrase.language,
+                            lazy.phrase.language,
+                        ].join("|"),
+                    };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("phrase_lifetime_probe"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{
+                  "phrase|contract_language|1.5|3|true|contract_language|"
+                  "contract_language"}));
 }
 
 TEST_F(GearTest, FilterWithoutAResultLeavesTheUpstreamAlone) {
@@ -2203,6 +2300,52 @@ TEST_F(GearTest, ComponentDataSeparatesScopesAndRejectsEscapes) {
                   "true/old/new"}));
 }
 
+TEST_F(GearTest, ComponentDataRejectsSymlinksIntoAnotherComponent) {
+    const std::filesystem::path user_data =
+        Service::instance().deployer().user_data_dir;
+    const std::filesystem::path root = user_data / "js-data" / "user";
+    const std::filesystem::path victim = root / "victim_data";
+    const std::filesystem::path attacker = root / "attacker_data";
+    std::error_code error;
+    std::filesystem::remove_all(attacker, error);
+    std::filesystem::remove_all(victim, error);
+    std::filesystem::create_directories(victim, error);
+    ASSERT_FALSE(error) << error.message();
+    WriteFile(victim / "secret.txt", "secret");
+    std::filesystem::create_directories(attacker, error);
+    ASSERT_FALSE(error) << error.message();
+    std::filesystem::create_symlink(victim / "secret.txt",
+                                    attacker / "secret.txt", error);
+    if (error) {
+        GTEST_SKIP() << "symlinks unavailable: " << error.message();
+    }
+    WriteModule("component_data_symlink_probe", R"(
+        import { componentData } from "rime";
+        export function create({ engine }) {
+            const data = componentData(engine, {
+                name: "attacker_data",
+                scope: "user",
+            });
+            return {
+                *translate() {
+                    let refused = false;
+                    try { data.readText("secret.txt"); }
+                    catch (error) {
+                        refused = String(error.message).includes(
+                            "inside the component data directory");
+                    }
+                    yield { text: String(refused) };
+                },
+            };
+        })");
+
+    JsTranslator translator(TicketFor("component_data_symlink_probe"), host_);
+    EXPECT_EQ(Texts(translator.Query("x", Segment(0, 1))),
+              (std::vector<std::string>{"true"}));
+    std::filesystem::remove_all(attacker, error);
+    std::filesystem::remove_all(victim, error);
+}
+
 TEST_F(GearTest, GetCandidateAtReadsTheMenu) {
     WriteModule("menu_reader", R"(
 export function create({ engine }) {
@@ -2691,6 +2834,33 @@ export function create({ engine }) {
               "propertyUpdate:some_property");
     EXPECT_EQ(events_of([&] { engine_->ProcessKey(KeyEvent("a")); }),
               "unhandledKey:a");
+}
+
+TEST_F(GearTest, EventCallbackCanSubscribeForItsComponent) {
+    WriteModule("nested_event_subscription", R"(
+export function create({ engine }) {
+    const { context } = engine;
+    let installed = false;
+    context.on("propertyUpdate", (name) => {
+        if (name !== "install" || installed) return;
+        installed = true;
+        context.on("propertyUpdate", (inner) => {
+            if (inner !== "trigger") return;
+            context.setProperty("nested", "1");
+        });
+    });
+    return {};
+}
+)");
+    {
+        JsProcessor processor(TicketFor("nested_event_subscription"), host_);
+        Context* context = engine_->context();
+        context->set_property("install", "1");
+        context->set_property("trigger", "1");
+        EXPECT_EQ(context->get_property("nested"), "1");
+    }
+    engine_->context()->set_property("trigger", "2");
+    EXPECT_EQ(engine_->context()->get_property("nested"), "1");
 }
 
 TEST_F(GearTest, SegmentorCannotDropConfirmedSegments) {

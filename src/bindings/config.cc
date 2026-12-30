@@ -110,6 +110,8 @@ bool IsNumberText(const std::string& text) {
            IsDigits(dot + 1);
 }
 
+constexpr uint32_t kMaxCollectionLength = 65536;
+
 // A scalar in the config carries no type of its own: rime stores the text and
 // lets the caller interpret it. Read it back as a boolean or a number when the
 // text is unambiguously one, and as a string otherwise.
@@ -258,6 +260,29 @@ Value ItemToValue(JSContext* ctx,
     return Value(ctx, JS_UNDEFINED);
 }
 
+struct PropertyNames {
+    JSContext* ctx = nullptr;
+    JSPropertyEnum* names = nullptr;
+    uint32_t count = 0;
+
+    ~PropertyNames() {
+        if (names) {
+            JS_FreePropertyEnum(ctx, names, count);
+        }
+    }
+};
+
+struct OwnedCString {
+    JSContext* ctx = nullptr;
+    const char* text = nullptr;
+
+    ~OwnedCString() {
+        if (text) {
+            JS_FreeCString(ctx, text);
+        }
+    }
+};
+
 an<ConfigItem> ValueToItem(JSContext* ctx, JSValueConst value) {
     if (JS_IsNull(value) || JS_IsUndefined(value)) {
         return nullptr;
@@ -276,12 +301,15 @@ an<ConfigItem> ValueToItem(JSContext* ctx, JSValueConst value) {
         return New<ConfigValue>(ToString(ctx, value));
     }
     if (JS_IsArray(value)) {
-        an<ConfigList> list = New<ConfigList>();
-        uint32_t length = 0;
-        if (const Value size = GetProperty(ctx, value, "length");
-            !size.empty()) {
-            length = static_cast<uint32_t>(ToDouble(ctx, size.get()));
+        const Value size = GetProperty(ctx, value, "length");
+        const double length_value = ToDouble(ctx, size.get());
+        if (!std::isfinite(length_value) || length_value < 0 ||
+            length_value > kMaxCollectionLength ||
+            std::floor(length_value) != length_value) {
+            throw Exception{"config array is too large", ""};
         }
+        const uint32_t length = static_cast<uint32_t>(length_value);
+        an<ConfigList> list = New<ConfigList>();
         for (uint32_t index = 0; index < length; ++index) {
             Value element = GetElement(ctx, value, index);
             list->Append(ValueToItem(ctx, element.get()));
@@ -290,23 +318,23 @@ an<ConfigItem> ValueToItem(JSContext* ctx, JSValueConst value) {
     }
     if (JS_IsObject(value)) {
         an<ConfigMap> map = New<ConfigMap>();
-        JSPropertyEnum* names = nullptr;
-        uint32_t count = 0;
-        if (JS_GetOwnPropertyNames(ctx, &names, &count, value,
+        PropertyNames names{ctx};
+        if (JS_GetOwnPropertyNames(ctx, &names.names, &names.count, value,
                                    JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) {
             ThrowPending(ctx);
         }
-        for (uint32_t index = 0; index < count; ++index) {
-            const char* key = JS_AtomToCString(ctx, names[index].atom);
-            if (!key) {
-                JS_FreePropertyEnum(ctx, names, count);
+        if (names.count > kMaxCollectionLength) {
+            throw Exception{"config object has too many keys", ""};
+        }
+        for (uint32_t index = 0; index < names.count; ++index) {
+            const char* raw = JS_AtomToCString(ctx, names.names[index].atom);
+            if (!raw) {
                 ThrowPending(ctx);
             }
-            Value element = GetProperty(ctx, value, names[index].atom);
-            map->Set(key, ValueToItem(ctx, element.get()));
-            JS_FreeCString(ctx, key);
+            OwnedCString key{ctx, raw};
+            Value element = GetProperty(ctx, value, names.names[index].atom);
+            map->Set(key.text, ValueToItem(ctx, element.get()));
         }
-        JS_FreePropertyEnum(ctx, names, count);
         return map;
     }
     throw Exception{

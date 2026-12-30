@@ -468,6 +468,23 @@ comment: hello
                     }
                     check(directory, "directory path throws");
 
+                    let escaped = false;
+                    try {
+                        configFile("../config_file_escape_probe.yaml");
+                    } catch (error) {
+                        escaped = String(error.message).includes(
+                            "inside the user data directory");
+                    }
+                    check(escaped, "relative path stays in user data directory");
+
+                    let tooLarge = false;
+                    try {
+                        config.set("oversized", new Array(65537));
+                    } catch (error) {
+                        tooLarge = error instanceof Error;
+                    }
+                    check(tooLarge, "oversized arrays are rejected");
+
                     const missingParent = configFile(
                         `${userDataDir}/config_file_missing_dir_probe/file.yaml`);
                     missingParent.setString("value", "x");
@@ -1296,6 +1313,8 @@ TEST_F(GearTest, OpenccResolvesConfigsInUserAndSharedData) {
     EXPECT_THROW(compat::ResolveOpenccConfig("legacy.ini", user, shared),
                  std::runtime_error);
     EXPECT_THROW(compat::ResolveOpenccConfig("", user, shared),
+                 std::runtime_error);
+    EXPECT_THROW(compat::ResolveOpenccConfig("../absolute.json", user, shared),
                  std::runtime_error);
 }
 
