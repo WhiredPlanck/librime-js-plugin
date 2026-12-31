@@ -10,9 +10,11 @@
 #include <rime/translator.h>
 
 #include <cmath>
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "bindings/candidate_view.h"
 #include "bindings/handle.h"
@@ -192,16 +194,16 @@ JSValue Query(JSContext* ctx,
             return JS_EXCEPTION;
         }
         const Native native = Self(ctx, self);
-        JSValue result = JS_NewArray(ctx);
         if (has_limit && limit == 0) {
-            return result;
+            return JS_NewArray(ctx);
         }
         std::string composition_input;
-        uint32_t length = 0;
+        std::vector<JSValue> candidate_views;
+        candidate_views.reserve(std::min(limit, kDefaultQueryLimit));
         an<Translation> translation = StartTranslation(
             native, target.origin.input, target.segment, &composition_input);
         for (; translation && !translation->exhausted() &&
-               (!has_limit || length < limit);
+               (!has_limit || candidate_views.size() < limit);
              translation->Next()) {
             if (const auto candidate = translation->Peek()) {
                 JSValue view =
@@ -210,13 +212,17 @@ JSValue Query(JSContext* ctx,
                         .release();
                 if (JS_IsException(view)) {
                     JS_FreeValue(ctx, view);
-                    JS_FreeValue(ctx, result);
+                    for (JSValue stored : candidate_views) {
+                        JS_FreeValue(ctx, stored);
+                    }
                     return JS_EXCEPTION;
                 }
-                JS_SetPropertyUint32(ctx, result, length++, view);
+                candidate_views.push_back(view);
             }
         }
-        return result;
+        // JS_NewArrayFrom takes ownership of the views, including on failure.
+        return JS_NewArrayFrom(ctx, static_cast<int>(candidate_views.size()),
+                               candidate_views.data());
     });
 }
 
