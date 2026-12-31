@@ -19,18 +19,39 @@ SharedLease CallStack::Push(EntryKind kind,
                             KeepFunction keep,
                             SharedLease lease,
                             CallPermissions permissions) {
-    const bool borrowed = lease != nullptr;
-    if (!borrowed) {
+    const bool supplied = lease != nullptr;
+    if (!supplied) {
         lease = std::make_shared<Lease>();
     }
-    scopes_.push_back(Scope{kind, anchor, std::move(lease), !borrowed,
-                            std::move(keep), permissions});
-    return scopes_.back().lease;
+    Scope scope;
+    scope.kind = kind;
+    scope.anchor = anchor;
+    scope.stored_lease = std::move(lease);
+    scope.revoke_lease = !supplied;
+    scope.stored_keep = std::move(keep);
+    scope.permissions = permissions;
+    scopes_.push_back(std::move(scope));
+    return scopes_.back().Lease();
+}
+
+void CallStack::PushBorrowed(EntryKind kind,
+                             SegmentAnchor anchor,
+                             const KeepFunction& keep,
+                             const SharedLease& lease,
+                             CallPermissions permissions) {
+    Scope scope;
+    scope.kind = kind;
+    scope.anchor = anchor;
+    scope.borrowed_lease = &lease;
+    scope.borrowed_keep = &keep;
+    scope.permissions = permissions;
+    scopes_.push_back(std::move(scope));
 }
 
 void CallStack::Pop() {
-    if (scopes_.back().owns_lease) {
-        scopes_.back().lease->Revoke();
+    Scope& scope = scopes_.back();
+    if (scope.revoke_lease) {
+        scope.stored_lease->Revoke();
     }
     scopes_.pop_back();
 }
@@ -45,6 +66,20 @@ CallScope::CallScope(CallStack& stack,
     stack_.Push(kind, anchor, std::move(keep), std::move(lease), permissions);
 }
 
+CallScope::CallScope(CallStack& stack,
+                     EntryKind kind,
+                     SegmentAnchor anchor,
+                     const CallStack::KeepFunction* borrowed_keep,
+                     const SharedLease* borrowed_lease,
+                     CallPermissions permissions)
+    : stack_(stack) {
+    if (!borrowed_keep || !borrowed_lease) {
+        throw Exception("borrowed call scope needs a keeper and lease", "");
+    }
+    stack_.PushBorrowed(kind, anchor, *borrowed_keep, *borrowed_lease,
+                        permissions);
+}
+
 CallScope::~CallScope() {
     stack_.Pop();
 }
@@ -57,7 +92,7 @@ LeaseRef CallStack::FrameLease() const {
     if (scopes_.empty()) {
         return {};
     }
-    return LeaseRef(scopes_.back().lease);
+    return LeaseRef(scopes_.back().Lease());
 }
 
 SegmentAnchor CallStack::CurrentSegment() const {
@@ -83,15 +118,15 @@ CallStack::KeepFunction CallStack::CurrentKeeper() const {
     if (scopes_.empty()) {
         return {};
     }
-    return scopes_.back().keep;
+    return scopes_.back().Keeper();
 }
 
 void CallStack::Keep(const std::shared_ptr<Subscription>& subscription) const {
-    if (scopes_.empty() || !scopes_.back().keep) {
+    if (scopes_.empty() || !scopes_.back().Keeper()) {
         throw Exception(
             "on() must be called while a component is handling a call", "");
     }
-    scopes_.back().keep(subscription);
+    scopes_.back().Keeper()(subscription);
 }
 
 }  // namespace js

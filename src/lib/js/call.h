@@ -78,12 +78,20 @@ public:
     using KeepFunction = std::function<void(std::shared_ptr<Subscription>)>;
 
     // Publishes one call. A null `lease` creates one that Pop revokes; a
-    // supplied lease is borrowed, for a call whose views must outlive it.
+    // supplied lease stays with its owner and is not revoked here.
     SharedLease Push(EntryKind kind,
                      SegmentAnchor anchor,
                      KeepFunction keep,
                      SharedLease lease = nullptr,
                      CallPermissions permissions = {});
+    // Publishes a call whose keeper and lease are owned by the caller and
+    // outlive this scope. Used when a translation advances one candidate at a
+    // time without copying its shared state for every step.
+    void PushBorrowed(EntryKind kind,
+                      SegmentAnchor anchor,
+                      const KeepFunction& keep,
+                      const SharedLease& lease,
+                      CallPermissions permissions = {});
     void Pop();
 
     EntryKind kind() const;
@@ -101,10 +109,19 @@ private:
     struct Scope {
         EntryKind kind = EntryKind::setup;
         SegmentAnchor anchor;
-        SharedLease lease;
-        bool owns_lease = true;
-        KeepFunction keep;
+        SharedLease stored_lease;
+        const SharedLease* borrowed_lease = nullptr;
+        bool revoke_lease = false;
+        KeepFunction stored_keep;
+        const KeepFunction* borrowed_keep = nullptr;
         CallPermissions permissions;
+
+        const SharedLease& Lease() const {
+            return borrowed_lease ? *borrowed_lease : stored_lease;
+        }
+        const KeepFunction& Keeper() const {
+            return borrowed_keep ? *borrowed_keep : stored_keep;
+        }
     };
 
     std::vector<Scope> scopes_;
@@ -120,6 +137,13 @@ public:
               SegmentAnchor anchor = {},
               CallStack::KeepFunction keep = {},
               SharedLease lease = nullptr,
+              CallPermissions permissions = {});
+    // Borrows the keeper and lease; both must outlive this scope.
+    CallScope(CallStack& stack,
+              EntryKind kind,
+              SegmentAnchor anchor,
+              const CallStack::KeepFunction* borrowed_keep,
+              const SharedLease* borrowed_lease,
               CallPermissions permissions = {});
     ~CallScope();
 

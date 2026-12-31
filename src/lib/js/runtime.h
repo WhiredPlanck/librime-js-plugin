@@ -100,7 +100,8 @@ public:
     // The caller holds Access.
     class ComponentScope {
     public:
-        ComponentScope(Runtime* runtime, std::string name);
+        // `name` must outlive the scope.
+        ComponentScope(Runtime* runtime, const std::string& name);
         ~ComponentScope();
 
         ComponentScope(const ComponentScope&) = delete;
@@ -108,7 +109,7 @@ public:
 
     private:
         Runtime* runtime_;
-        std::string previous_;
+        const std::string* previous_ = nullptr;
     };
 
     // The calls in progress; host wrappers resolve their permissions here.
@@ -178,7 +179,8 @@ private:
     const Classes* bindings_ = nullptr;
     std::map<std::string, Value> modules_;
     Value shared_namespace_;
-    std::string current_component_;
+    // Borrowed from the active ComponentScope; null outside a component.
+    const std::string* current_component_ = nullptr;
     CallStack calls_;
 
     std::recursive_mutex mutex_;

@@ -537,13 +537,14 @@ size_t Runtime::GarbageCollect() {
     return static_cast<size_t>(usage.malloc_size);
 }
 
-Runtime::ComponentScope::ComponentScope(Runtime* runtime, std::string name)
-    : runtime_(runtime), previous_(std::move(runtime->current_component_)) {
-    runtime_->current_component_ = std::move(name);
+Runtime::ComponentScope::ComponentScope(Runtime* runtime,
+                                        const std::string& name)
+    : runtime_(runtime), previous_(runtime->current_component_) {
+    runtime_->current_component_ = &name;
 }
 
 Runtime::ComponentScope::~ComponentScope() {
-    runtime_->current_component_ = std::move(previous_);
+    runtime_->current_component_ = previous_;
 }
 
 void Runtime::InstallConsole() {
@@ -591,8 +592,8 @@ JSValue Runtime::ConsoleWrite(JSContext* ctx,
 
 void Runtime::WriteConsole(ConsoleLevel level, const std::string& text) {
     std::string line = "js: ";
-    if (!current_component_.empty()) {
-        line += "'" + current_component_ + "': ";
+    if (current_component_ && !current_component_->empty()) {
+        line += "'" + *current_component_ + "': ";
     }
     line += text;
     switch (level) {

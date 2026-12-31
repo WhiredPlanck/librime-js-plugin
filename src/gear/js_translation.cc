@@ -43,7 +43,7 @@ bool JsTranslation::NextFromScript() {
     // A generator runs one step per candidate, long after the handler
     // returned; the scope belongs to this translation's lease so the segment
     // it works on stays the same one.
-    CallScope call(host_->runtime()->calls(), kind_, anchor_, keep_, lease_);
+    CallScope call(host_->runtime()->calls(), kind_, anchor_, &keep_, &lease_);
     try {
         Value item;
         if (!iterator_->Next(&item)) {
