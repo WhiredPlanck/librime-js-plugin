@@ -41,7 +41,7 @@ its table from `js/utils/lunar.js` and needs no separate `.db` file.
 | `js/en_spacer.js` | reading commit history |
 | `js/cn_en_spacer.js` | spacing a mixed Chinese/ASCII candidate |
 | `js/v_filter.js` | moving one-character candidates first |
-| `js/sort_by_pinyin.js` | reordering by the reading in the comment |
+| `js/sort_by_pinyin.js` | reordering by the reading in the comment without per-candidate regexps |
 | `js/aux_lookup_filter.js` | the original rime-frost `char → code` auxiliary-code filter |
 | `js/corrector.js` | a correction table keyed by the pinyin comment |
 | `js/reduce_english_filter.js` | lowering a configurable word list |
@@ -242,7 +242,9 @@ a custom value must start with `/`. Do not write
 `.../rimelua/...`.
 
 The file uses `char=code` rows and is read lazily on the first auxiliary
-lookup. The sample ports the phrase-and-sentence filter; the original's
+lookup. Lookups scan sorted typed arrays without building temporary arrays per
+candidate, and a variant table is skipped for groups with fewer than two
+entries. The sample ports the phrase-and-sentence filter; the original's
 `char_processor` is not included. Copy `lua/aux_code/moqi_aux_code.txt` into
 the user or shared data directory to use it.
 

@@ -98,30 +98,29 @@ To check whether the JavaScript host has a noticeable latency or memory penalty 
 
 | Case | JS (quickjs-ng) | LuaJIT 2.1 | Lua 5.5.1 |
 | --- | ---: | ---: | ---: |
-| `filter/identity` over 100 candidates | 72.0 µs | 87.5 µs | 59.6 µs |
-| `filter/single_char` over 100 candidates | 176.4 µs | 101.7 µs | 111.3 µs |
-| `filter/sort_by_pinyin` | 355.3 µs | 206.3 µs | 231.6 µs |
-| `filter/aux_lookup` | 11.4 µs | 6.8 µs | 8.9 µs |
-| `translator/date` | 5.8 µs | 4.5 µs | 5.1 µs |
-| `translator/native_query_limited` / `_lazy` (5 candidates) | 6.8 / 7.8 µs | 14.6 / 14.7 µs | 9.5 / 9.8 µs |
-| Full 1,200-candidate native query | 1118 µs | 1483 µs | 1411 µs |
+| `filter/identity` over 100 candidates | 60.4 µs | 93.1 µs | 62.2 µs |
+| `filter/single_char` over 100 candidates | 178.6 µs | 115.6 µs | 100.5 µs |
+| `filter/sort_by_pinyin` | 238.1 µs | 223.1 µs | 233.9 µs |
+| `filter/aux_lookup` | 6.6 µs | 7.2 µs | 8.8 µs |
+| `translator/date` | 5.4 µs | 4.8 µs | 5.3 µs |
+| `translator/native_query_limited` / `_lazy` (5 candidates) | 6.8 / 7.8 µs | 15.7 / 15.8 µs | 11.1 / 10.6 µs |
+| Full 1,200-candidate native query | 1123 µs | 1582 µs | 1427 µs |
 
 The Lua plugin has no eager query-with-limit equivalent, so both Lua columns use the lazy five-candidate path for the limited/lazy row. The `filter/identity`, `filter/single_char`, `filter/sort_by_pinyin` and `filter/aux_lookup` rows use equivalent modules written for this comparison; the date row uses each plugin's sample component. `filter/identity` also exists in `benchmark/baseline.json` as a bridge-overhead guard; `filter/single_char` is an extra comparison case and is not checked in there.
 
 | Metric | JS | LuaJIT 2.1 | Lua 5.5.1 |
 | --- | ---: | ---: | ---: |
-| `runtime` total RSS | 11.84 MiB | 11.65 MiB | 10.70 MiB |
-| Plugin runtime above the ~9.89 MiB engine floor | +1.95 MiB | +1.76 MiB | +0.81 MiB |
-| Small module load time | 0.12–0.32 ms | 0.04–0.14 ms | 0.05–0.16 ms |
-| Small module RSS delta | +0.21–0.32 MiB | +0.01–0.03 MiB | +0.02–0.03 MiB |
-| `filter/aux_lookup` load and first query | 52.7 ms | 28.3 ms | 31.7 ms |
-| `filter/aux_lookup` RSS delta | +2.59 MiB | +6.45 MiB | +7.08 MiB |
-| `filter/aux_lookup` total RSS | 14.40 MiB | 18.11 MiB | 17.81 MiB |
+| `runtime` total RSS | 11.77 MiB | 11.67 MiB | 10.84 MiB |
+| Small module load time | 0.12–0.35 ms | 0.05–0.12 ms | 0.05–0.14 ms |
+| Small module RSS delta | +0.20–0.27 MiB | +0.01–0.03 MiB | +0.02–0.03 MiB |
+| `filter/aux_lookup` load and first query | 53.3 ms | 33.0 ms | 32.8 ms |
+| `filter/aux_lookup` RSS delta | +2.80 MiB | +6.48 MiB | +6.92 MiB |
+| `filter/aux_lookup` total RSS | 14.59 MiB | 18.13 MiB | 17.67 MiB |
 
 What the numbers show:
 
-- Wrapping a native translator is still where JavaScript wins: JS is about 1.2–1.3x faster than both Lua builds for the full 1,200-candidate query and about 1.3–2.1x faster for five-candidate queries. The Lua path creates a coroutine per call, wraps each candidate as userdata and runs an extra extraction call.
-- Script-heavy filters favor Lua: with LuaJIT, `single_char`, `sort_by_pinyin` and `aux_lookup` are about 1.7x faster than JS; Lua 5.5.1 is faster in those cases too, by about 1.2–1.6x. On plain pass-through (`filter/identity`), Lua 5.5.1 beats JS while LuaJIT is slower.
-- Idle RSS is close between JS and LuaJIT; Lua 5.5.1 is about 1 MiB lower because its runtime library is about half the size. JS adds roughly 0.2–0.3 MiB per small component, versus almost nothing for Lua. For the large table, JS's typed arrays and packed string cost 2.59 MiB against 6.45–7.08 MiB for Lua's table, keeping total process RSS about 3.4–3.7 MiB lower; the trade-off is a slower first load (52.7 ms versus 28–32 ms) because JS sorts and packs the table.
+- Wrapping a native translator is still where JavaScript wins: JS is about 1.3–1.4x faster than both Lua builds for the full 1,200-candidate query and about 1.4–2.3x faster for five-candidate queries. The Lua path creates a coroutine per call, wraps each candidate as userdata and runs an extra extraction call.
+- Script-heavy filters keep Lua's edge mainly on `single_char`: LuaJIT is about 1.5x faster and Lua 5.5.1 about 1.8x faster. `sort_by_pinyin` is now close on both Lua builds (within about 7%), and `aux_lookup` is faster on JS (about 1.1x faster than LuaJIT, 1.4x faster than Lua 5.5.1). On plain pass-through (`filter/identity`), JS is faster than LuaJIT (about 1.5x) and level with Lua 5.5.1.
+- Idle RSS is close between JS and LuaJIT (11.77 versus 11.67 MiB); Lua 5.5.1 is about 1 MiB lower because its runtime library is about half the size. JS adds roughly 0.2–0.3 MiB per small component, versus almost nothing for Lua. For the large table, JS's typed arrays and packed string keep its RSS delta at 2.80 MiB against 6.48–6.92 MiB for Lua's table, keeping total process RSS about 3.1–3.5 MiB lower; the trade-off is a slower first load (53.3 ms versus 33 ms) because JS sorts and packs the table.
 - Lua no longer takes one GC step after every translation. Its current GC pacer instead runs incremental collection during binding calls, using heap size relative to the live-object estimate. That change matters on LuaJIT: the same cases measured 115 µs for `aux_lookup`, 23.9 µs for date and 34 µs for a five-candidate native query before it, and 6.8 µs, 4.5 µs and 14.7 µs after. Comparisons against an older Lua build therefore look much worse for Lua than against the current one.
-- Each host wins on a different path; neither is ahead across the board. Both answer the common filter and translator paths in well under a millisecond. The `native_query` guidance above is still the biggest single win on the JS side and matters more than the difference between the runtimes. Treat these numbers as a one-machine snapshot; `benchmark/baseline.json` remains the only checked-in budget.
+- Each host wins on a different path; neither is ahead across the board. JS now leads on native translator wrapping and `aux_lookup` and is level on `sort_by_pinyin`, while Lua still leads `single_char`, small module loading and idle memory. Both answer the common filter and translator paths in well under a millisecond. The `native_query` guidance above is still the biggest single win on the JS side and matters more than the difference between the runtimes. Treat these numbers as a one-machine snapshot; `benchmark/baseline.json` remains the only checked-in budget.

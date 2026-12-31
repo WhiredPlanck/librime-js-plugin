@@ -4,6 +4,19 @@ All notable changes to the plugin. The package version, the git tag and
 `rime.apiVersion` are separate: `apiVersion` changes only when a script written
 for the previous contract breaks.
 
+## [Unreleased]
+
+### Changed
+
+- Hot bindings reuse pre-interned property atoms, native query snapshots build
+  directly into a JS array, candidate views borrow the shared lease, and
+  composition input is shared instead of copied per view. Per-candidate call
+  scopes also avoid lease locks; the new `filter/identity` benchmark guards
+  the pass-through bridge overhead.
+- `sample/js/sort_by_pinyin.js` parses readings without per-candidate regexps
+  or temporary arrays, and `sample/js/aux_lookup_filter.js` uses a
+  typed-array index with allocation-light matching and variant lookups.
+
 ## [0.5.0] - 2026-12-31
 
 ### Added

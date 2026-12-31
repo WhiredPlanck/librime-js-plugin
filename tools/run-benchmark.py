@@ -23,6 +23,7 @@ DEFAULT_BASELINE = Path(__file__).resolve().parent.parent / "benchmark" / "basel
 # Latency cases need a loop; the rest measure construction only.
 REPEAT = {
     "filter/sort_by_pinyin": 500,
+    "filter/identity": 500,
     "filter/aux_lookup": 500,
     "translator/date": 500,
     "translator/native_query": 500,
@@ -34,6 +35,7 @@ CASES = [
     "runtime",
     "load/sort_by_pinyin",
     "filter/sort_by_pinyin",
+    "filter/identity",
     "filter/aux_lookup",
     "translator/date",
     "translator/native_query",
