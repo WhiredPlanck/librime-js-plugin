@@ -341,6 +341,11 @@ TEST_F(SampleTest, RandomTools) {
     EXPECT_TRUE(std::regex_match(ulid->Peek()->text(),
                                  std::regex("[0-9A-HJKMNP-TV-Z]{26}")));
 
+#if defined(_WIN32)
+    // The sample requires /dev/urandom for passwords and omits them when it
+    // is unavailable instead of falling back to Math.random.
+    EXPECT_FALSE(translator.Query("/mima", Segment(0, 5)));
+#else
     an<Translation> passwords = translator.Query("/mima", Segment(0, 5));
     ASSERT_TRUE(passwords);
     std::vector<size_t> sizes;
@@ -349,6 +354,7 @@ TEST_F(SampleTest, RandomTools) {
         passwords->Next();
     }
     EXPECT_EQ(sizes, (std::vector<size_t>{6, 8, 10, 16}));
+#endif
 }
 
 TEST_F(SampleTest, UuidTranslator) {
