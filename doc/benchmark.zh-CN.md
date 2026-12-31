@@ -61,3 +61,37 @@ python3 plugins/js-plugin/tools/run-benchmark.py \
 ## 移动端内存
 
 JSON 结果中的 `rss_total_mib` 是进程总内存，`rss_delta_mib` 只是该用例带来的增量。要和移动平台的内存上限比较时应看前者，因为运行时和组件共用同一份进程预算。
+
+## 与 librime-lua 的对比
+
+为了看 JavaScript 宿主相比 Lua 插件是否有明显的延迟或内存劣势，也用同一组用例测了 librime-lua。环境是 librime-lua `bebfd62`（包含 GC 节奏调整 `fdff60e`）、librime 1.19.0 的 `RelWithDebInfo` 构建，以及同一台 Linux x86_64 机器（GCC 16.2.1）。Lua 分别链接 LuaJIT 2.1 和 Lua 5.5.1，JavaScript 使用内置的 quickjs-ng。下表数值是七轮交替独立进程、每个用例 500 次操作的中位数。数值受机器影响，不能当作回归阈值。
+
+| 用例 | JS（quickjs-ng） | LuaJIT 2.1 | Lua 5.5.1 |
+| --- | ---: | ---: | ---: |
+| `filter/identity`，100 个候选项 | 72.0 µs | 87.5 µs | 59.6 µs |
+| `filter/single_char`，100 个候选项 | 176.4 µs | 101.7 µs | 111.3 µs |
+| `filter/sort_by_pinyin` | 355.3 µs | 206.3 µs | 231.6 µs |
+| `filter/aux_lookup` | 11.4 µs | 6.8 µs | 8.9 µs |
+| `translator/date` | 5.8 µs | 4.5 µs | 5.1 µs |
+| `translator/native_query_limited` / `_lazy`，5 个候选项 | 6.8 / 7.8 µs | 14.6 / 14.7 µs | 9.5 / 9.8 µs |
+| 原生查询，完整取回 1,200 个候选项 | 1118 µs | 1483 µs | 1411 µs |
+
+Lua 插件没有带 `limit` 的即时查询接口，所以 limited/lazy 这一行里，两种 Lua 构建都走惰性取 5 个候选项的路径。`filter/identity`、`filter/single_char`、`filter/sort_by_pinyin` 和 `filter/aux_lookup` 这几行使用为这次对比编写的等价模块；date 行使用两个插件各自的示例组件。`filter/identity` 和 `filter/single_char` 是额外补充的用例，不在 `benchmark/baseline.json` 中。
+
+| 指标 | JS | LuaJIT 2.1 | Lua 5.5.1 |
+| --- | ---: | ---: | ---: |
+| `runtime` 总 RSS | 11.84 MiB | 11.65 MiB | 10.70 MiB |
+| 相对约 9.89 MiB 的 engine 基线，插件运行时增加的 RSS | +1.95 MiB | +1.76 MiB | +0.81 MiB |
+| 小模块加载时间 | 0.12–0.32 ms | 0.04–0.14 ms | 0.05–0.16 ms |
+| 小模块增加的 RSS | +0.21–0.32 MiB | +0.01–0.03 MiB | +0.02–0.03 MiB |
+| `filter/aux_lookup` 加载并完成首次查询 | 52.7 ms | 28.3 ms | 31.7 ms |
+| `filter/aux_lookup` RSS 增量 | +2.59 MiB | +6.45 MiB | +7.08 MiB |
+| `filter/aux_lookup` 总 RSS | 14.40 MiB | 18.11 MiB | 17.81 MiB |
+
+从数据看：
+
+- 包装原生翻译器时，JavaScript 仍然更快：对 1,200 个候选项的完整查询，JS 比两种 Lua 构建快约 1.2–1.3 倍；5 个候选项的小查询快约 1.3–2.1 倍。Lua 路径每次调用都要新建协程、把每个候选项包装成 userdata，还会多一次提取调用。
+- 脚本逻辑一重，优势就偏向 Lua：用 LuaJIT 时，`single_char`、`sort_by_pinyin` 和 `aux_lookup` 比 JS 快约 1.7 倍；Lua 5.5.1 在这几项上也快约 1.2–1.6 倍。简单透传（`filter/identity`）在 Lua 5.5.1 上比 JS 快，在 LuaJIT 上比 JS 慢。
+- JS 和 LuaJIT 的空闲 RSS 接近；Lua 5.5.1 低约 1 MiB，因为它的运行时库只有约一半大小。JS 每多一个小模块约增加 0.2–0.3 MiB，Lua 几乎没有增量。对大表来说，JS 的 typed array 加打包字符串只增加 2.59 MiB，Lua table 增加 6.45–7.08 MiB，所以 JS 的进程总 RSS 低约 3.4–3.7 MiB；代价是首次加载更慢（52.7 ms 对 28–32 ms），因为 JS 要排序并打包这张表。
+- Lua 不再在每次翻译后固定执行一步 GC，而是在绑定调用时根据堆大小和存活对象估算来推进增量回收（pacer）。这个改动对 LuaJIT 影响很大：同一批用例中，`aux_lookup` 从 115 µs 降到 6.8 µs，date 从 23.9 µs 降到 4.5 µs，5 个候选项的原生查询从 34 µs 降到 14.7 µs。拿更早的 Lua 构建来比，Lua 会显得比现在差很多。
+- 两边各有快慢，没有哪一方全面占优：常见过滤器和翻译器路径都在 1 ms 以内。相比宿主本身的速度差异，前面关于 `native_query` 的用法建议更值得关注，它是 JS 侧单项收益最大的地方。这些数字只是一台机器上的快照，仓库里作为阈值的仍然只有 `benchmark/baseline.json`。
