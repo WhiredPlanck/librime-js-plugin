@@ -775,11 +775,11 @@ process(key) {
 
 `engine.processor(name)` looks up `name` in Rime's component registry and
 creates a processor bound to the current schema and optional `namespace`
-(default `""`). It works for Rime's built-in processors such as `selector`,
-`ascii_composer` or `speller`, and for any Processor registered by another
-loaded Rime module, including an external native plugin. The component does not
-have to appear in `engine/processors`. The returned handle is not registered in
-the engine's processor chain; hold it and call `process(key)`:
+(default `""`). It can create Rime's built-in processors such as `selector`,
+`ascii_composer` or `speller`, or any Processor registered by another loaded
+Rime module, including an external native plugin. The component does not have
+to appear in `engine/processors`. The returned handle is not registered in the
+engine's processor chain; hold it and call `process(key)`:
 
 | Method | Result |
 | --- | --- |
@@ -808,8 +808,8 @@ compatibility of external modules are Rime and platform responsibilities (see
 
 `engine.translator(name)` looks up `name` in Rime's component registry and
 creates a translator bound to the current schema and optional `namespace`
-(default `""`). It works for Rime's built-in translators such as
-`script_translator` or `table_translator`, and for any Translator registered by
+(default `""`). It can create Rime's built-in translators such as
+`script_translator` or `table_translator`, or any Translator registered by
 another loaded Rime module. The component does not have to appear in
 `engine/translators`. It reads `<namespace>/dictionary`, prism, packs, user
 dictionary and options as it would in the chain.
@@ -993,18 +993,17 @@ These actions are restricted to processors.
 | --- | --- |
 | `showOnEmpty(tags?)` | nothing |
 
-`showOnEmpty(tags?)` requests a zero-length placeholder segment for the
-composition update that follows a commit. `tags` is optional; when present it
+`showOnEmpty(tags?)` requests a zero-length placeholder segment in the
+composition update that follows a commit. `tags` is optional; if provided, it
 must be an array of non-empty strings. The host always adds the reserved
-`placeholder` tag, waits for the update caused by the commit, and inserts the
-segment before Rime recomposes, but only if the next update still has empty
-input. If input arrives first, the request is dropped. Multiple calls during
-one commit merge their tags.
+`placeholder` tag. When the update caused by the commit arrives, the host inserts
+the segment before Rime recomposes, but only if the input is still empty; if
+input arrives first, the request is dropped. Multiple calls during one commit
+merge their tags.
 
-This is not a Rime API: without a segment, Rime skips segmentors and trims
-empty segments, so a translator cannot produce candidates on empty input.
-Request it from a `commit` callback when a translator will answer for one of
-the tags:
+This is not a Rime API. Without a segment, Rime skips segmentors and trims empty
+segments, so a translator cannot produce candidates on empty input. When a
+translator will answer for one of the tags, request it from a `commit` callback:
 
 ```js
 context.on("commit", () => {
@@ -1017,12 +1016,12 @@ if (input === "" && segment.hasTag("prediction")) {
 }
 ```
 
-Use your own tag to scope translators, filters and processors; the reserved
+Use your own tags to target translators, filters and processors; the reserved
 `placeholder` tag identifies the segment. Normal input replaces the placeholder
-through the segmentor path, and `clear()` / `abortComposition()` remove it.
-Request it only when a translator will yield candidates for one of the tags;
-otherwise the placeholder leaves an empty composition. Calling it outside a
-`commit` callback throws
+through the segmentors, and `clear()` or `abortComposition()` removes it. Call it
+only when a translator will yield candidates for one of the tags; otherwise the
+empty composition keeps a placeholder segment. Calling it outside a `commit`
+callback throws
 `"showOnEmpty is only available in a commit callback"`; invalid `tags` throw
 `TypeError`.
 

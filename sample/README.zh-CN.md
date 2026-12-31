@@ -4,7 +4,7 @@
 
 把 `js/` 和 `rime.js` 复制到 Rime 用户目录，也就是 `default.custom.yaml` 所在目录，再在方案的 `*.custom.yaml` 中启用需要的组件。
 
-随方案分发的表、缓存和保留格式的 YAML 修改见[文件、静态数据与缓存](../doc/files.zh-CN.md)。
+关于随方案分发的表、缓存和保留格式的 YAML 修改，见[文件、静态数据与缓存](../doc/files.zh-CN.md)。
 
 `js/` 下的文件采用 GPL-3.0-only，见 `js/LICENSE`。本目录的其他内容和插件核心采用 Apache-2.0。多数示例来自现有输入方案，文件开头注明了来源；`pairs` 和 `sort_by_pinyin` 来自 rime-frost 的 qjs 分支。农历翻译器直接读取 `js/utils/lunar.js`，不需要额外的 `.db` 文件。
 
@@ -106,7 +106,7 @@
 
 ### `random_tools`
 
-读取 `random_tools/uuid`、`random_tools/uuid7`、`random_tools/ulid`、`random_tools/password`、`random_tools/password_special`、`random_tools/password_lengths` 和 `random_tools/chars/{upper,lower,digit,special}`。UUID/ULID 是用 `Math.random` 生成的标识符。密码使用 `/dev/urandom`；系统随机设备不可用时（例如在 Windows 上），不会回退到 `Math.random`，而是不输出密码候选项。
+配置项有 `random_tools/uuid`、`random_tools/uuid7`、`random_tools/ulid`、`random_tools/password`、`random_tools/password_special`、`random_tools/password_lengths` 和 `random_tools/chars/{upper,lower,digit,special}`。UUID 和 ULID 是使用 `Math.random` 生成的标识符，密码使用 `/dev/urandom`。如果系统随机设备不可用（例如 Windows），组件不会退回 `Math.random`，而是不提供密码候选项。
 
 ### `number_conversion` 和 `unicode_translator`
 

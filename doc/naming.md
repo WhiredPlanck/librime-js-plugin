@@ -108,8 +108,9 @@ stays the deployer snapshot.
 - `schema(id)` is a snapshot factory, not a live `Schema` handle; `configFile()`
   returns an owned config document whose `save()` is explicit.
 - `context.on()` returns a `Subscription`; rime returns a signals2 connection.
-- `context.showOnEmpty()` is a commit-only request for a zero-length placeholder
-  segment on the next empty input update; rime has no corresponding action.
+- `context.showOnEmpty()` can be called only from a `commit` callback. It
+  requests a zero-length placeholder segment on the next empty-input update;
+  rime has no corresponding action.
 
 ## Type declarations and coverage
 

@@ -597,7 +597,7 @@ process(key) {
 
 ### 原生 `Processor`
 
-`engine.processor(name)` 按名称从 Rime 组件注册表查找并创建处理器，绑定当前方案和可选的 `namespace`（默认 `""`）。它可用于 Rime 内置处理器（例如 `selector`、`ascii_composer`、`speller`），也可用于其他已加载的 Rime 模块注册的任何 Processor，包括外部原生插件；组件不必出现在 `engine/processors` 中。返回对象不会注册进引擎处理器链，需要由脚本持有并调用：
+`engine.processor(name)` 按名称从 Rime 的组件注册表查找并创建处理器，绑定当前方案和可选的 `namespace`（默认 `""`）。它可以创建 Rime 内置处理器（例如 `selector`、`ascii_composer`、`speller`），也可以创建由其他已加载 Rime 模块注册的 Processor，包括外部原生插件；组件不必出现在 `engine/processors` 中。返回对象不会自动加入引擎处理器链，需要由脚本持有并调用：
 
 ```js
 const selector = engine.processor("selector");
@@ -613,11 +613,11 @@ const result = selector.process(parseKey("2"));  // "accepted"
 
 这个接口适合在 Rime 原生按键处理之外增加少量规则，不要用它重建 `Context` 已有的能力。
 
-插件只解析已经向 Rime 注册的组件，不会加载或附带原生模块；外部模块是否可用、如何加载以及 ABI 兼容性由 Rime 和平台决定（见 [Windows ABI](windows-abi.zh-CN.md)）。
+插件只查找已经注册到 Rime 的组件，不会加载或附带原生模块。外部模块是否可用、如何加载以及 ABI 是否兼容，由 Rime 和运行平台决定（见 [Windows ABI](windows-abi.zh-CN.md)）。
 
 ### 原生 `Translator`
 
-`engine.translator(name)` 按名称从 Rime 组件注册表查找并创建翻译器，绑定当前方案和可选的 `namespace`（默认 `""`）。它可用于 Rime 内置翻译器（例如 `script_translator`、`table_translator`），也可用于其他已加载的 Rime 模块注册的任何 Translator；组件不必出现在 `engine/translators` 中。它读取 `<namespace>/dictionary`、prism、packs、用户词典和选项，与位于引擎链中时一致。
+`engine.translator(name)` 按名称从 Rime 的组件注册表查找并创建翻译器，绑定当前方案和可选的 `namespace`（默认 `""`）。它可以创建 Rime 内置翻译器（例如 `script_translator`、`table_translator`），也可以创建由其他已加载 Rime 模块注册的 Translator；组件不必出现在 `engine/translators` 中。读取的 `<namespace>/dictionary`、prism、packs、用户词典和选项，与位于引擎链中时相同。
 
 | 方法 | 结果 |
 | --- | --- |
@@ -762,9 +762,9 @@ for (const segment of context.segments) {
 | --- | --- |
 | `showOnEmpty(tags?)` | 无返回值 |
 
-`showOnEmpty(tags?)` 为提交之后的下一次组合更新请求一个零长度占位分段。`tags` 可选；提供时必须是仅包含非空字符串的数组。宿主始终添加保留标签 `placeholder`，等待提交触发的更新，并在 Rime 重新计算组合之前插入分段，但只有下一次更新时输入仍为空才会插入；如果之前已经出现输入，请求会丢弃。同一次提交中的多次调用会合并标签。
+`showOnEmpty(tags?)` 在提交后的下一次组合更新中请求插入一个零长度占位分段。`tags` 可选；如果提供，必须是由非空字符串组成的数组。宿主总会加上保留标签 `placeholder`。提交触发的更新到来时，只有输入仍为空，宿主才会在 Rime 重新计算组合之前插入分段；如果输入先到了，请求会被丢弃。同一次提交中的多次调用会合并标签。
 
-这不是 Rime 原生 API：没有分段时，Rime 会跳过分段器并裁剪掉空分段，翻译器无法为空输入产生候选。在 `commit` 回调中，当翻译器会响应某个标签时再请求它：
+这不是 Rime 原生 API。没有分段时，Rime 会跳过分段器并裁掉空分段，翻译器无法为空输入产生候选。当翻译器会响应某个标签时，在 `commit` 回调中这样请求：
 
 ```js
 context.on("commit", () => {
@@ -777,13 +777,13 @@ if (input === "" && segment.hasTag("prediction")) {
 }
 ```
 
-用自己的标签来限定翻译器、过滤器和处理器；保留的 `placeholder` 标签标识这个分段。正常输入会通过分段器路径替换占位分段，`clear()` / `abortComposition()` 会移除它。只有翻译器会为某个标签产出候选时才请求；否则占位分段会留下空组合。在 `commit` 回调之外调用会抛错：
+用自定义标签筛选翻译器、过滤器和处理器；分段由保留的 `placeholder` 标签标识。正常输入会经由分段器替换占位分段，`clear()` 或 `abortComposition()` 会移除它。只有翻译器会为其中某个标签产出候选时才调用；否则空组合里会留下一个占位分段。在 `commit` 回调之外调用会抛错：
 
 ```text
 "showOnEmpty is only available in a commit callback"
 ```
 
-无效的 `tags` 抛出 `TypeError`。
+无效的 `tags` 会抛出 `TypeError`。
 
 ## 事件订阅
 
@@ -1069,7 +1069,7 @@ converter.convertWord("裡");         // ["里"]
 
 ### `ComponentData`
 
-`componentData(engine, { name, scope })` 打开组件自己的私有目录，用于保存组件文件。它不是 Rime 的用户词典，不会写入 `.userdb` 数据库，也不参与 Rime 的用户词典同步。适合保存 `store()` 不适合承载的较大或按文件组织的数据，例如紧凑表、计数分片或固定词导出文件。学习词条仍属于 `userDictionary()`，静态方案数据仍应放在方案词典或反查文件中。存储方式的选择、用 `std`/`os` 原子替换、二进制缓存和保留格式的 YAML 修改见[文件、静态数据与缓存](files.zh-CN.md)。
+`componentData(engine, { name, scope })` 打开组件自己的私有目录，用于保存组件文件。它不是 Rime 的用户词典，不会写入 `.userdb` 数据库，也不参与 Rime 的用户词典同步。适合保存 `store()` 不适合承载的较大或按文件组织的数据，例如紧凑表、计数分片或固定词导出文件。学习词条仍属于 `userDictionary()`，静态方案数据仍应放在方案词典或反查文件中。存储方式的选择、用 `std`/`os` 原子替换、二进制缓存和保留格式的 YAML 修改，见[文件、静态数据与缓存](files.zh-CN.md)。
 
 `scope` 默认为 `"schema"`，对应两种位置：
 

@@ -5,7 +5,7 @@ English | [简体中文](README.zh-CN.md)
 Copy `js/` and `rime.js` into your Rime user directory, the one holding
 `default.custom.yaml`, then enable the components in a schema patch.
 
-For distributed tables, caches and text-preserving YAML edits, see
+For schema-distributed tables, caches and text-preserving YAML edits, see
 [Files, static data and caches](../doc/files.md).
 
 The files under `js/` are licensed GPL-3.0-only; see `js/LICENSE`. The rest of
@@ -122,10 +122,10 @@ a fly-code segment cleans its comment first.
 Reads `random_tools/uuid`, `random_tools/uuid7`, `random_tools/ulid`,
 `random_tools/password`, `random_tools/password_special`,
 `random_tools/password_lengths` and
-`random_tools/chars/{upper,lower,digit,special}`. UUID/ULID are identifiers
-generated with `Math.random`. Passwords use `/dev/urandom`; when the system
-random device is unavailable (for example on Windows), password candidates
-are omitted rather than falling back to `Math.random`.
+`random_tools/chars/{upper,lower,digit,special}`. UUID and ULID are identifiers
+generated with `Math.random`; passwords use `/dev/urandom`. When the system
+random device is unavailable (for example on Windows), the component omits
+password candidates instead of falling back to `Math.random`.
 
 ### `number_conversion` and `unicode_translator`
 

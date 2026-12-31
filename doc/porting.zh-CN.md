@@ -62,7 +62,7 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
 ### 候选项和原生数据
 
 - **只改呈现。** 用 `candidate.with({ text, comment, preedit, start, end })`。改写文本或扩展候选项范围时，原词典候选项身份仍在，学习仍使用 `genuine`。
-- **重放视图，不要复制字段。** 过滤器缓存候选项并在同一次调用中稍后输出时，应保留上游视图，原样或通过 `with(...)` 重新输出。把字段复制进普通对象会创建没有 `genuine`、`queryRange`、`syllables`、`kind` 和 `phrase` 的新候选项，Rime 会静默停止学习和删除原来的词。来自过滤器输入的视图在它的输出流有效期内可用；不要把它们存进 `create()` 状态或带到下一轮。
+- **重放视图，不要复制字段。** 过滤器在同一轮调用中先缓存候选项、之后才输出时，要保留上游视图，原样输出或用 `with(...)` 包一层再输出。把字段复制进普通对象会得到没有 `genuine`、`queryRange`、`syllables`、`kind` 和 `phrase` 的新候选项，Rime 会静默停止学习和删除原来的词。过滤器输入的视图在其输出流有效期内可用，不要存进 `create()` 状态，也不要带到下一轮。
 
   ```js
   const held = [];
@@ -76,7 +76,7 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
   yield* translation;
   ```
 
-  只有在候选项本来就只用于显示、可以接受丢失原生身份时，才保存普通副本。
+  如果候选项本来就只用于显示，可以接受丢失原生身份，再保存普通副本。
 - **读取原生元数据。** 用 `candidate.kind` 读取具体原生类别，用 `candidate.phrase` 读取 genuine 原生短语的语言、词条权重和提交次数。两者只读；过滤器 shadow 的 `phrase` 为 `null`，`genuine.phrase` 保留数据。用 `dictionary().decode(candidate)` 以新数组取得 genuine 短语的音节，不要尝试读取原始 `DictEntry` 或 `Code`。
 - **构造原生短语。** `dictionary().candidate({ text, spellings, customCode, ... })` 构造绑定到词典语言（按 Rime `Memory` 规则解析）的 `Phrase`。`spellings` 编码进词典 code，`customCode` 原样保存。`weight` 是词条权重，与候选项 `quality` 独立；`commitCount` 对应 `DictEntry::commit_count`。需要方案用户词典学习自己生成的词时，改用 `userDictionary().candidate(spec)`。
 - **让 Rime 学习组件生成的词。** 用 `userDictionary(engine, { namespace }).candidate({ text, customCode, ... })` 构造，并从翻译器或过滤器输出。原生内存会在上屏时学习它，删除候选项时移除它。过滤器仍可用 `candidate.with()` 修改呈现，不会丢掉学习身份。
@@ -84,14 +84,14 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
 
 ### 按键、组合和事件
 
-- **包装已注册组件。** 用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`。`name` 按名称从 Rime 组件注册表查找，因此既可以是内置组件，也可以是外部原生模块，或未出现在方案链中的已注册组件。返回的句柄由脚本直接调用，不会自动注册进组件链。外部原生模块不是 JavaScript；插件不会加载它们，需要由 Rime 以兼容的 ABI 安装和加载（见 [Windows ABI](windows-abi.zh-CN.md)）。
+- **包装已注册组件。** 用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`，按名称从 Rime 的组件注册表查找组件。`name` 可以是内置组件、外部原生模块，也可以是已注册但不在当前方案组件链里的组件。返回的句柄由脚本直接调用，不会自动加入组件链。外部原生模块不是 JavaScript，插件不负责加载；需要由 Rime 以兼容的 ABI 安装和加载（见 [Windows ABI](windows-abi.zh-CN.md)）。
 - **处理按键和编辑组合。** 处理器可用输入编辑方法、`setInput()`、`setCaretPos()` 等仅处理器可用的操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。
 - **读取按键绑定。** `accept` 用 `parseKey()`，`send_sequence` 用 `parseSequence()`；比较 keycode 和 modifier，不要比较 `repr` 文本。
 - **读取已选候选项的身份。** `context.segment.selectedCandidate` 和 `getCandidateAt(index)` 返回带 `genuine`、`with()` 的实时候选视图；`context.getSelectedCandidate()` 只返回普通副本。需要学习身份或要改写原候选项时，应使用视图。在事件回调中，除非必须赶在 Rime 推进组合之前，否则重新读取实时视图；`select` 钩子默认在 Rime 的处理器之后运行，需要前置处理时使用 `{ order: "before" }`。
 - **改写后移动菜单选择。** 先调用 `refreshNonConfirmedComposition()`，再调用 `context.highlight(index)`。索引没变时 `highlight()` 返回 `false`，发出的是 `update` 而不是 `select`；它和直接给旧的 `selected_index` 赋值不同。
 - **为重新编辑保留句子。** 上屏前把分段状态改回 `selected`。`reopenPreviousSegment()` 只重新打开末尾的待处理分段，不是撤销确认。
 - **在分段内部截取部分上屏。** 使用 `composition.syllables` 和 `input.slice`；音节区间也是 JavaScript 字符串索引。
-- **保留拆分后的组件边界。** 当一个原始模块同时承担按键处理和选择改写、而两者入口权限不同，拆成两个组件是合理设计：`sample/js/partial_commit.js` 处理 Ctrl+数字，`sample/js/select_character.js` 处理 `[`/`]`。这种拆分是有意选择，不是功能缺失。
+- **拆分组件是有意设计。** 原模块同时负责按键处理和选择改写、而两者入口权限不同时，可以拆成两个组件：`sample/js/partial_commit.js` 处理 Ctrl+数字，`sample/js/select_character.js` 处理 `[`/`]`。这不是功能缺失。
 
 ### 词典、文件和文本转换
 
@@ -99,7 +99,7 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
 - **处理代理查询坐标。** 用变换后或更长的代理输入调用原生翻译器时，`candidate.start`、`candidate.end` 仍是 `context.input` 索引，供 Rime 安排位置。用 `candidate.queryRange` 配合查询字符串读取消耗的编码或填充字符，并在输出 `candidate.with({ quality })` 前自己计算质量补偿；原生质量统计的是代理输入，不会自动修正。`with()` 会保留 `queryRange`。
 - **用 OpenCC 转换文本。** 在 `create()` 中用 `opencc("t2s.json")`（或其他 OpenCC 1.0 JSON 配置）打开一次并复用句柄。相对名称先查用户目录，再查共享目录下的 `opencc/`；绝对路径按原样使用，`.ini` 或缺失文件会抛错。文本没有变化时 `convertText()` 返回原文，整词没有匹配时 `convertWord()` 返回 `null`。转换器是可选功能时捕获打开错误；Lua 移植里缺少配置时通常也这样做。
 - **读取另一个方案或保存 YAML 文件。** 用 `schema(id)` 获取已部署方案配置的独立快照，`schema(".default")` 读取 `default.yaml` 等顶层文件。方案不可用时返回 `null`，也不影响引擎。组件自己的 YAML 文件用 `configFile(file)` 打开，修改后显式调用 `save()`，以原子替换方式写回。相对路径只在 `<userDataDir>/` 下解析，绝对路径按原样使用；文件不存在时从空配置开始，已有文件是非法 YAML 时抛错。其他写入者改过文件后要重新打开。`installation.yaml` 仍用只读的 `getInstallationId()`。
-- **不用 `eval` 求值计算器输入。** 插件没有字符串求值 API；改用有界白名单解释器。`sample/js/calculator_translator.js` 使用 `sample/js/utils/expression.js` 提供的安全 JavaScript 表达式子集，语法、限制和安全规则见[安全的 JavaScript 表达式](expression.zh-CN.md)。其他语法可以引入自己的解析器。使用私有递归下降解析器或旧键名 `showPrefix` 的旧计算器移植，应迁移到这套求值器和 snake_case 的 `show_prefix` 配置。
+- **不用 `eval` 求值计算器输入。** 插件没有字符串求值 API；改用有界白名单解释器。`sample/js/calculator_translator.js` 使用 `sample/js/utils/expression.js` 提供的安全 JavaScript 表达式子集，语法、限制和安全规则见[安全的 JavaScript 表达式](expression.zh-CN.md)。其他语法可以引入自己的解析器。仍在使用自带解析器或旧配置键 `showPrefix` 的旧计算器移植，应改用这套求值器，并把配置键改为 snake_case 的 `show_prefix`。
 - **明确保留学习行为。** JavaScript 直接生成的普通候选项不会被 Rime 学习。需要 Rime 学习组件生成的词，并支持原生删除和撤销时，用 `userDictionary().candidate(spec)`；要禁止某个已有候选项被学习时，从菜单中隐藏它，不要尝试取消单个词条的学习。原生学习还要求方案中存在记忆组件，并且遵守 `private_mode`。
 
 ### 持久化组件数据
@@ -125,7 +125,7 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
 - 组件状态：`store()`，小型 JSON 值，全部放在内存中，每次修改重写文件。它既不是用户词典，也不是通用的 `LevelDb` 替代品。
 - 组件文件：`componentData()`，`js-data/` 下的方案级或用户级文件，支持按文件原子替换。它们不是 `.userdb` 数据库，不是学习数据，也不参与 Rime 的用户词典同步。
 
-要在本地文件和同步数据之间做选择：`store()` 和 `componentData()` 只留在当前设备。记录类似词条、需要跟随用户通过 Rime 同步时，应通过 `userDictionary()` 放进专门的用户词典（例如预测历史）；userdb 格式和合并规则由 Rime 管理，设计键、编码和计数时要考虑这种合并，不能把它当作任意 JSON 存储。
+本地文件和同步数据要分开考虑：`store()` 和 `componentData()` 只留在当前设备；记录如果类似词条、需要跟随用户通过 Rime 同步，应通过 `userDictionary()` 存入专门的用户词典（例如预测历史）。userdb 的格式和合并规则由 Rime 管理，设计键、编码和计数时要适合这种合并方式，不能把它当作任意 JSON 存储。
 
 不要把大型静态表放进 `store` 或用户词典。一个约 40,000 行的辅助码表就是典型例子：数据用紧凑 typed-array 索引即可；用代码数组组成的 `Map` 会占用更多内存。具体数字和边界见 [设计说明](design.zh-CN.md)。
 

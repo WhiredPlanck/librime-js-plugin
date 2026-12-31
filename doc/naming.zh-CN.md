@@ -77,7 +77,7 @@
 - `candidate.kind`、`candidate.phrase` 和 `dictionary().decode(candidate)` 是只读元数据视图或副本，不是 librime 对象或句柄。
 - `schema(id)` 是快照工厂，不是活的 `Schema` 句柄；`configFile()` 返回由句柄持有的配置文档，`save()` 必须显式调用。
 - `context.on()` 返回 `Subscription`，rime 返回的是 signals2 connection。
-- `context.showOnEmpty()` 是仅在提交回调中可用、为空输入的下一次更新请求零长度占位分段的接口；rime 中没有对应操作。
+- `context.showOnEmpty()` 只能在提交回调中调用，用来请求在下一次空输入更新时插入零长度占位分段；rime 中没有对应操作。
 
 ## 类型声明和覆盖检查
 

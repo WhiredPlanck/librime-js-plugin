@@ -11,9 +11,9 @@ for the previous contract breaks.
 - A [files, static data and caches guide](doc/files.md) covering distributed
   tables, atomic replacement with `std`/`os`, rebuildable binary caches,
   synced user-dictionary records and text-preserving YAML edits.
-- `context.showOnEmpty(tags?)` requests a zero-length placeholder segment from
-  a `commit` callback for the next empty-input composition update, accepting
-  optional tags for translators, filters and processors. Multiple calls merge
+- From a `commit` callback, `context.showOnEmpty(tags?)` requests a zero-length
+  placeholder segment for the next empty-input composition update. Optional
+  tags scope it to translators, filters and processors; multiple calls merge
   their tags, and the request is dropped if input arrives before the update.
 - A safe JavaScript expression evaluator sample in
   `sample/js/utils/expression.js` and `sample/js/utils/expression/`, with
