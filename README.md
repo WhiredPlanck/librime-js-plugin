@@ -193,6 +193,7 @@ where needed. Handlers are synchronous: `async` functions and returned
 | [Sample components](sample/README.md) | Runnable examples and their schema settings |
 | [Safe JavaScript expressions](doc/expression.md) | Parsing calculator-like input with a bounded whitelist evaluator |
 | [Porting existing components](doc/porting.md) | Capability checks and patterns before porting from Lua or qjs |
+| [Files, static data and caches](doc/files.md) | Distributed tables, atomic replacement, binary caches and text-preserving YAML edits |
 | [Design notes](doc/design.md) | Candidate identity, state, storage choices and ABI boundaries |
 | [Testing without librime](doc/testing.md) | Fast component tests in Node |
 | [Contract tests](doc/contract-tests.md) | Tests to add when changing behaviour or public API |

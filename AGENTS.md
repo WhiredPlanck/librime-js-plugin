@@ -80,6 +80,8 @@ have Simplified Chinese versions.
   host and its limits.
 - [`doc/porting.md`](doc/porting.md) ([中文](doc/porting.zh-CN.md)) — judging
   a Lua component before porting.
+- [`doc/files.md`](doc/files.md) ([中文](doc/files.zh-CN.md)) — distributed
+  tables, atomic replacement, caches and text-preserving YAML edits.
 - [`doc/design.md`](doc/design.md) ([中文](doc/design.zh-CN.md)) — why the
   surface is shaped this way.
 - [`doc/naming.md`](doc/naming.md) ([中文](doc/naming.zh-CN.md)) — naming

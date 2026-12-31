@@ -8,6 +8,9 @@ for the previous contract breaks.
 
 ### Added
 
+- A [files, static data and caches guide](doc/files.md) covering distributed
+  tables, atomic replacement with `std`/`os`, rebuildable binary caches,
+  synced user-dictionary records and text-preserving YAML edits.
 - `context.showOnEmpty(tags?)` requests a zero-length placeholder segment from
   a `commit` callback for the next empty-input composition update, accepting
   optional tags for translators, filters and processors. Multiple calls merge
@@ -80,6 +83,13 @@ for the previous contract breaks.
 
 ### Changed
 
+- The `random_tools` sample now reads `/dev/urandom` with rejection sampling
+  for passwords and omits password candidates when the system random device is
+  unavailable; UUID and ULID remain `Math.random` identifiers. Porting guidance
+  now covers replaying candidate views without losing identity.
+- Native wrapper documentation now describes `engine.processor()` and
+  `engine.translator()` as registry lookups for any registered Rime component,
+  including external native modules.
 - The calculator sample now evaluates JavaScript expression semantics rather
   than a Lua-like grammar, so `=1/0` yields `Infinity`, `1 + "2"` yields
   `"12"`, and `showPrefix` in its schema config is renamed to `show_prefix`.

@@ -1402,7 +1402,9 @@ component's own files. It is not Rime's user dictionary, is never stored in a
 for data that is too large or too file-shaped for `store()`, such as a compact
 table, a counter shard, or a fixed-word export file. Learned words still belong
 in `userDictionary()`, and static schema data still belongs in schema
-dictionaries or reverse files.
+dictionaries or reverse files. See
+[Files, static data and caches](files.md) for storage choices, atomic
+replacement with `std`/`os`, binary caches and text-preserving YAML edits.
 
 `scope` defaults to `"schema"` and selects one of two locations:
 

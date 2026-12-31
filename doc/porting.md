@@ -84,6 +84,28 @@ receives both, so the sample branches on `kind` and reads settings under
   `candidate.with({ text, comment, preedit, start, end })`. Rewriting text or
   extending a candidate's range keeps the original dictionary candidate identity;
   learning still uses `genuine`.
+- **Replay views, not field copies.** When a filter buffers candidates and yields
+  them later in the same call, keep the upstream views and re-yield them
+  unchanged or as `with(...)` views. Copying fields into plain objects creates
+  new candidates with no `genuine`, `queryRange`, `syllables`, `kind` or
+  `phrase`; Rime then silently stops learning or deleting the original word.
+  Views from the filter's input are valid for its output stream; do not store
+  them in `create()` state or carry them into another round.
+
+  ```js
+  const held = [];
+  for (const candidate of translation) {
+      held.push(candidate);
+      if (held.length === 4) break;
+  }
+  for (const candidate of held) {
+      yield candidate.with({ comment: `…${candidate.comment}` });
+  }
+  yield* translation;
+  ```
+
+  Store plain copies only when the candidates are intentionally display-only
+  and losing native identity is acceptable.
 - **Inspect native metadata.** Read `candidate.kind` for the concrete native
   class and `candidate.phrase` for a genuine native phrase's language, entry
   weight and commit count. Both are read-only; a filter shadow reports
@@ -140,6 +162,11 @@ receives both, so the sample branches on `kind` and reads settings under
   segment; it is not an undo-confirm operation.
 - **Cut a partial commit inside a segment.** Use `composition.syllables` and
   `input.slice`. Syllable ranges are also JavaScript string indices.
+- **Keep a split feature split.** One original module can become two components
+  when key handling and selection rewriting have different entry-point
+  permissions: `sample/js/partial_commit.js` handles Ctrl+digit while
+  `sample/js/select_character.js` handles `[`/`]`. Treat the split as a
+  deliberate design choice, not missing functionality.
 
 ### Dictionaries, files and text conversion
 
@@ -180,7 +207,9 @@ receives both, so the sample branches on `kind` and reads settings under
   `sample/js/calculator_translator.js` uses the safe JavaScript expression subset
   in `sample/js/utils/expression.js`. See
   [Safe JavaScript expressions](expression.md) for the grammar, limits and
-  security rules; for another grammar, bring your own parser.
+  security rules; for another grammar, bring your own parser. Older calculator
+  ports with a private recursive parser or the old `showPrefix` key should
+  migrate to this evaluator and its snake_case `show_prefix` setting.
 - **Keep learning deliberate.** Plain candidates created directly by JavaScript
   are not learned by Rime. Use `userDictionary().candidate(spec)` when Rime should
   learn a component-generated word and support native deletion and undo. To
@@ -211,6 +240,10 @@ Read the current installation name with `getInstallationId()` instead of parsing
 `installation.yaml` in JavaScript or using `userId`. It rereads the file on every
 call and returns `null` when no id is available.
 
+For concrete file patterns (distributed tables, binary caches, atomic
+replacement, text-preserving YAML edits and synced user-dictionary records), see
+[Files, static data and caches](files.md).
+
 ## Data and state
 
 Four data kinds have different owners:
@@ -227,6 +260,13 @@ Four data kinds have different owners:
 - Component files: `componentData()`. Schema-scoped or user-scoped files under
   `js-data/`, with atomic replacement per file. They are not `.userdb` databases,
   not learned data, and not part of Rime's user-dictionary sync.
+
+Choose between local files and synced data deliberately. `store()` and
+`componentData()` stay on the current device. When records are word-like and
+should follow the user through Rime sync, put them in a dedicated user
+dictionary through `userDictionary()` (for example prediction history); Rime
+owns the userdb format and merge rules, so design keys, codes and counts for
+that merge instead of treating it as an arbitrary JSON store.
 
 Do not put large static tables in `store` or the user dictionary. An auxiliary-code table with about 40,000 rows is typical: it fits comfortably
 in a compact typed-array index, while a `Map` of code arrays uses much more

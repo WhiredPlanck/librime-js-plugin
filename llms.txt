@@ -24,6 +24,7 @@ and `.opencode/skills/librime-js/SKILL.md` for the component checklist.
 ## Porting and design
 
 - [Porting existing components](doc/porting.md) ([中文](doc/porting.zh-CN.md)): workflow, Lua/qjs conversions, capability map, common patterns and limitations.
+- [Files, static data and caches](doc/files.md) ([中文](doc/files.zh-CN.md)): distributed tables, atomic replacement with `std`/`os`, rebuildable binary caches, synced user dictionaries and text-preserving YAML edits.
 - [Design notes](doc/design.md) ([中文](doc/design.zh-CN.md)): why the API has this shape, candidate identity, state and storage boundaries, the rules for exposing more, rejected requests and accepted limitations.
 - [Naming](doc/naming.md) ([中文](doc/naming.zh-CN.md)): how a name is chosen, the rime-to-API mapping, and the one-name-per-concept rule.
 - [Contract tests](doc/contract-tests.md) ([中文](doc/contract-tests.zh-CN.md)): test layout, adding behaviour and surface tests, smoke tests and current coverage.

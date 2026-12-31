@@ -332,4 +332,5 @@ own injected keys.
 - `doc/expression.md` — the safe JavaScript expression subset and whitelist
   interpreter used by the calculator sample.
 - `doc/porting.md` — how to judge an existing Lua component before porting it.
+- `doc/files.md` — files, static tables, caches and text-preserving YAML edits.
 - `doc/design.md` — why an API is missing and what to do instead.

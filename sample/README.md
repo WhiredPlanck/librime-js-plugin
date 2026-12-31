@@ -5,6 +5,9 @@ English | [简体中文](README.zh-CN.md)
 Copy `js/` and `rime.js` into your Rime user directory, the one holding
 `default.custom.yaml`, then enable the components in a schema patch.
 
+For distributed tables, caches and text-preserving YAML edits, see
+[Files, static data and caches](../doc/files.md).
+
 The files under `js/` are licensed GPL-3.0-only; see `js/LICENSE`. The rest of
 this directory and the plugin core are Apache-2.0. Most samples are ports from
 existing schemas, and each file starts by naming its source. `pairs` and
@@ -25,7 +28,7 @@ its table from `js/utils/lunar.js` and needs no separate `.db` file.
 | `js/english_case_translator.js` | both letter cases, gated on an option |
 | `js/lunar_translator.js` | a recognizer-tagged date and a template from config |
 | `js/uuid_translator.js` | generating a UUID |
-| `js/random_tools.js` | UUID, ULID and password candidates |
+| `js/random_tools.js` | UUID, ULID and password candidates; passwords use `/dev/urandom` |
 | `js/sbsrf_number_translator.js` | numeric readings and a character-by-character date |
 | `js/datetime_translator.js` | five date, time and lunar forms from short codes |
 | `js/number_conversion.js` | several forms of one number from a trigger |
@@ -113,6 +116,16 @@ input.
 Reads `<user data>/lua/sbxlm/radicals.txt` and the tags in
 `reverse_lookup/tags`. Under the `sbxm` schema it reads `sbxmcf.txt` instead;
 a fly-code segment cleans its comment first.
+
+### `random_tools`
+
+Reads `random_tools/uuid`, `random_tools/uuid7`, `random_tools/ulid`,
+`random_tools/password`, `random_tools/password_special`,
+`random_tools/password_lengths` and
+`random_tools/chars/{upper,lower,digit,special}`. UUID/ULID are identifiers
+generated with `Math.random`. Passwords use `/dev/urandom`; when the system
+random device is unavailable (for example on Windows), password candidates
+are omitted rather than falling back to `Math.random`.
 
 ### `number_conversion` and `unicode_translator`
 

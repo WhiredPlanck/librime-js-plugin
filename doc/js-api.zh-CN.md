@@ -1069,7 +1069,7 @@ converter.convertWord("裡");         // ["里"]
 
 ### `ComponentData`
 
-`componentData(engine, { name, scope })` 打开组件自己的私有目录，用于保存组件文件。它不是 Rime 的用户词典，不会写入 `.userdb` 数据库，也不参与 Rime 的用户词典同步。适合保存 `store()` 不适合承载的较大或按文件组织的数据，例如紧凑表、计数分片或固定词导出文件。学习词条仍属于 `userDictionary()`，静态方案数据仍应放在方案词典或反查文件中。
+`componentData(engine, { name, scope })` 打开组件自己的私有目录，用于保存组件文件。它不是 Rime 的用户词典，不会写入 `.userdb` 数据库，也不参与 Rime 的用户词典同步。适合保存 `store()` 不适合承载的较大或按文件组织的数据，例如紧凑表、计数分片或固定词导出文件。学习词条仍属于 `userDictionary()`，静态方案数据仍应放在方案词典或反查文件中。存储方式的选择、用 `std`/`os` 原子替换、二进制缓存和保留格式的 YAML 修改见[文件、静态数据与缓存](files.zh-CN.md)。
 
 `scope` 默认为 `"schema"`，对应两种位置：
 

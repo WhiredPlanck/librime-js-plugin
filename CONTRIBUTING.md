@@ -133,6 +133,7 @@ check when `src/compat/` changed.
 | Why the surface is shaped this way | `doc/design.md` |
 | What each sample shows | `sample/README.md` |
 | How the API was judged against real schemas | `doc/porting.md` |
+| How files, caches and text YAML edits work | `doc/files.md` |
 | How the Node host works | `doc/testing.md` |
 | What the tests pin down | `doc/contract-tests.md` |
 | Windows exports | `doc/windows-abi.md` |
