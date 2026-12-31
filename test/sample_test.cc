@@ -47,18 +47,6 @@ protected:
         host_->runtime()->SetSearchPaths({kSampleDir / "js"});
     }
 
-    // Walks a translation and returns the text of every candidate.
-    std::vector<std::string> Texts(an<Translation> translation) {
-        std::vector<std::string> texts;
-        while (translation && !translation->exhausted()) {
-            if (const an<Candidate> candidate = translation->Peek()) {
-                texts.push_back(candidate->text());
-            }
-            translation->Next();
-        }
-        return texts;
-    }
-
     bool WriteSampleText(const std::string& relative, const std::string& text) {
         const auto file = std::filesystem::path(
                               Service::instance().deployer().shared_data_dir) /
@@ -329,7 +317,6 @@ TEST_F(SampleTest, RandomTools) {
         uuid->Peek()->text(), std::regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-"
                                          "[89ab][0-9a-f]{3}-[0-9a-f]{12}")));
     ASSERT_TRUE(uuid->Next());
-    EXPECT_EQ(uuid->Peek()->text(), std::string(uuid->Peek()->text()));
     EXPECT_TRUE(
         std::regex_match(uuid->Peek()->text(), std::regex("[0-9A-F-]{36}")));
     ASSERT_TRUE(uuid->Next());

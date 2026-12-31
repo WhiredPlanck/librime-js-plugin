@@ -37,34 +37,6 @@ namespace {
 
 const std::filesystem::path kSampleDir = RIME_JS_SAMPLE_DIR;
 
-// A syllabifier with fixed vertices, so a Phrase can be tested without a
-// dictionary.
-class FixedSyllabifier : public PhraseSyllabifier {
-public:
-    explicit FixedSyllabifier(std::vector<size_t> vertices)
-        : vertices_(std::move(vertices)) {}
-
-    Spans Syllabify(const Phrase* /*phrase*/) override {
-        Spans spans;
-        spans.set_vertices(std::vector<size_t>(vertices_));
-        return spans;
-    }
-
-private:
-    std::vector<size_t> vertices_;
-};
-
-an<Phrase> PhraseWithVertices(const std::string& text,
-                              size_t start,
-                              size_t end,
-                              std::vector<size_t> vertices) {
-    auto entry = New<DictEntry>();
-    entry->text = text;
-    auto phrase = New<Phrase>(nullptr, "phrase", start, end, entry);
-    phrase->set_syllabifier(New<FixedSyllabifier>(std::move(vertices)));
-    return phrase;
-}
-
 // A reverse dictionary for the auxiliary-code lookup: 你 -> ni, 好 -> hao.
 void WriteAuxReverse(const std::string& name) {
     const path file =

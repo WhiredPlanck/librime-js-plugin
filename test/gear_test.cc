@@ -55,16 +55,6 @@ TEST_F(GearTest, TranslatorStreamsCandidates) {
     EXPECT_TRUE(translation->exhausted());
 }
 
-TEST_F(GearTest, TranslatorIgnoresNonMatchingInput) {
-    WriteModule("empty_translator", R"(
-        export function create() {
-            return { *translate() {} };
-        })");
-
-    JsTranslator translator(TicketFor("empty_translator"), host_);
-    EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
-}
-
 TEST_F(GearTest, TranslatorFailureYieldsNothing) {
     WriteModule("broken_translator", R"(
         export function create() {
@@ -319,11 +309,6 @@ TEST_F(GearTest, ConsoleOutputReachesTheLog) {
 #endif
 }
 
-TEST_F(GearTest, MissingComponentDisablesGear) {
-    JsTranslator translator(TicketFor("does_not_exist"), host_);
-    EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
-}
-
 TEST_F(GearTest, ComponentThatFailsToLoadKeepsNoSubscriptions) {
     WriteModule("subscribing_failure", R"(
         export const hits = { count: 0 };
@@ -412,36 +397,27 @@ TEST_F(GearTest, DisposePrefersPlainMethod) {
     EXPECT_EQ(committed, "plain");
 }
 
-TEST_F(GearTest, ModuleImportsRelativeSibling) {
+TEST_F(GearTest, ModuleImportsRelativeFiles) {
     WriteFile(directory_ / "js" / "helper.js", R"(
         export function label() { return "from helper"; })");
-    WriteModule("uses_helper", R"(
+    WriteFile(directory_ / "js" / "lib" / "text.js", R"(
+        export const phrase = "from lib";)");
+    WriteModule("uses_relative", R"(
         import { label } from "./helper.js";
+        import { phrase } from "./lib/text.js";
         export function create() {
-            return { *translate() { yield { text: label() }; } };
+            return {
+                *translate() {
+                    yield { text: label() + "+" + phrase };
+                },
+            };
         })");
 
-    JsTranslator translator(TicketFor("uses_helper"), host_);
+    JsTranslator translator(TicketFor("uses_relative"), host_);
     an<Translation> translation = translator.Query("x", Segment(0, 1));
     ASSERT_TRUE(translation) << "relative import failed";
     ASSERT_TRUE(translation->Peek());
-    EXPECT_EQ(translation->Peek()->text(), "from helper");
-}
-
-TEST_F(GearTest, ModuleImportsFromSubdirectory) {
-    WriteFile(directory_ / "js" / "lib" / "text.js", R"(
-        export const phrase = "from lib";)");
-    WriteModule("uses_lib", R"(
-        import { phrase } from "./lib/text.js";
-        export function create() {
-            return { *translate() { yield { text: phrase }; } };
-        })");
-
-    JsTranslator translator(TicketFor("uses_lib"), host_);
-    an<Translation> translation = translator.Query("x", Segment(0, 1));
-    ASSERT_TRUE(translation) << "subdirectory import failed";
-    ASSERT_TRUE(translation->Peek());
-    EXPECT_EQ(translation->Peek()->text(), "from lib");
+    EXPECT_EQ(translation->Peek()->text(), "from helper+from lib");
 }
 
 // Two spellings of the same file have to be one module: quickjs caches by

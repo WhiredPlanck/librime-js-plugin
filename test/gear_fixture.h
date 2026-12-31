@@ -1,14 +1,20 @@
 #pragma once
 
 #include <gtest/gtest.h>
+#include <rime/candidate.h>
 #include <rime/common.h>
+#include <rime/dict/vocabulary.h>
 #include <rime/engine.h>
+#include <rime/gear/translator_commons.h>
 #include <rime/ticket.h>
+#include <rime/translation.h>
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "host.h"
 #include "process_id.h"
@@ -72,6 +78,56 @@ private:
 };
 
 inline int GearTest::counter_ = 0;
+
+inline std::vector<std::string> Texts(an<Translation> translation) {
+    std::vector<std::string> texts;
+    while (translation && !translation->exhausted()) {
+        if (const an<Candidate> candidate = translation->Peek()) {
+            texts.push_back(candidate->text());
+        }
+        translation->Next();
+    }
+    return texts;
+}
+
+inline std::vector<std::string> Comments(an<Translation> translation) {
+    std::vector<std::string> comments;
+    while (translation && !translation->exhausted()) {
+        if (const an<Candidate> candidate = translation->Peek()) {
+            comments.push_back(candidate->comment());
+        }
+        translation->Next();
+    }
+    return comments;
+}
+
+// A syllabifier with fixed vertices, so a Phrase can be tested without a
+// dictionary.
+class FixedSyllabifier : public PhraseSyllabifier {
+public:
+    explicit FixedSyllabifier(std::vector<size_t> vertices)
+        : vertices_(std::move(vertices)) {}
+
+    Spans Syllabify(const Phrase* /*phrase*/) override {
+        Spans spans;
+        spans.set_vertices(std::vector<size_t>(vertices_));
+        return spans;
+    }
+
+private:
+    std::vector<size_t> vertices_;
+};
+
+inline an<Phrase> PhraseWithVertices(const std::string& text,
+                                     size_t start,
+                                     size_t end,
+                                     std::vector<size_t> vertices) {
+    auto entry = New<DictEntry>();
+    entry->text = text;
+    auto phrase = New<Phrase>(nullptr, "phrase", start, end, entry);
+    phrase->set_syllabifier(New<FixedSyllabifier>(std::move(vertices)));
+    return phrase;
+}
 
 }  // namespace test
 }  // namespace js

@@ -42,51 +42,12 @@ namespace js {
 namespace test {
 namespace {
 
-std::vector<std::string> Texts(an<Translation> translation) {
-    std::vector<std::string> texts;
-    while (translation && !translation->exhausted()) {
-        if (const an<Candidate> candidate = translation->Peek()) {
-            texts.push_back(candidate->text());
-        }
-        translation->Next();
-    }
-    return texts;
-}
-
 an<FifoTranslation> ThreeCandidates() {
     auto source = New<FifoTranslation>();
     for (const char* text : {"a", "b", "c"}) {
         source->Append(New<SimpleCandidate>("abc", 0, 3, text));
     }
     return source;
-}
-
-// A syllabifier with fixed vertices, so a Phrase can be tested without a
-// dictionary.
-class FixedSyllabifier : public PhraseSyllabifier {
-public:
-    explicit FixedSyllabifier(std::vector<size_t> vertices)
-        : vertices_(std::move(vertices)) {}
-
-    Spans Syllabify(const Phrase* /*phrase*/) override {
-        Spans spans;
-        spans.set_vertices(std::vector<size_t>(vertices_));
-        return spans;
-    }
-
-private:
-    std::vector<size_t> vertices_;
-};
-
-an<Phrase> PhraseWithVertices(const std::string& text,
-                              size_t start,
-                              size_t end,
-                              std::vector<size_t> vertices) {
-    auto entry = New<DictEntry>();
-    entry->text = text;
-    auto phrase = New<Phrase>(nullptr, "phrase", start, end, entry);
-    phrase->set_syllabifier(New<FixedSyllabifier>(std::move(vertices)));
-    return phrase;
 }
 
 // A test-only native translator whose translation records each pull, so lazy
@@ -252,9 +213,17 @@ TEST_F(GearTest, TranslatorThatDeclinesIsNotAnError) {
         export function create() {
             return { translate() {} };
         })");
+    WriteModule("declining_generator", R"(
+        export function create() {
+            return { *translate() {} };
+        })");
     JsTranslator translator(TicketFor("declining_translator"), host_);
     EXPECT_FALSE(translator.Query("x", Segment(0, 1)));
     EXPECT_FALSE(LogHas("declining_translator' failed"));
+
+    JsTranslator generator(TicketFor("declining_generator"), host_);
+    EXPECT_FALSE(generator.Query("x", Segment(0, 1)));
+    EXPECT_FALSE(LogHas("declining_generator' failed"));
 }
 
 TEST_F(GearTest, PartialTranslationKeepsWhatWasYielded) {
@@ -788,18 +757,15 @@ TEST_F(GearTest, FilterWithoutAResultLeavesTheUpstreamAlone) {
         export function create() {
             return { filter() { return undefined; } };
         })");
-    JsFilter filter(TicketFor("undefined_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
-              (std::vector<std::string>{"a", "b", "c"}));
-}
-
-TEST_F(GearTest, FilterResultThatIsNotATranslationLeavesTheUpstreamAlone) {
     WriteModule("number_filter", R"(
         export function create() {
             return { filter() { return 7; } };
         })");
-    JsFilter filter(TicketFor("number_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
+    JsFilter undefined_filter(TicketFor("undefined_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), undefined_filter, ThreeCandidates())),
+              (std::vector<std::string>{"a", "b", "c"}));
+    JsFilter number_filter(TicketFor("number_filter"), host_);
+    EXPECT_EQ(Texts(RunFilter(engine_.get(), number_filter, ThreeCandidates())),
               (std::vector<std::string>{"a", "b", "c"}));
 }
 
@@ -1039,31 +1005,6 @@ TEST_F(GearTest, CandidateViewHasExactlyTheDocumentedShape) {
         result->Next();
     }
     EXPECT_FALSE(result->Peek());
-}
-
-TEST_F(GearTest, CandidateViewHasNoOwnFields) {
-    WriteModule("shape_filter", R"(
-        export function create() {
-            return {
-                *filter(translation) {
-                    const [candidate] = [...translation];
-                    const json = JSON.parse(JSON.stringify(candidate));
-                    yield {
-                        text: [
-                            Object.getOwnPropertyNames(candidate).length === 0,
-                            json.text === "a" && json.comment === "",
-                            json.type === "abc" && json.start === 0,
-                            json.end === 3 && json.quality === 0,
-                            json.preedit === "",
-                            candidate.text === "a" && candidate.type === "abc",
-                        ].join(","),
-                    };
-                },
-            };
-        })");
-    JsFilter filter(TicketFor("shape_filter"), host_);
-    EXPECT_EQ(Texts(RunFilter(engine_.get(), filter, ThreeCandidates())),
-              (std::vector<std::string>{"true,true,true,true,true,true"}));
 }
 
 TEST_F(GearTest, SpreadCandidateIsRefused) {

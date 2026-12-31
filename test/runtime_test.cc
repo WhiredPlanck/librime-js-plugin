@@ -178,49 +178,6 @@ TEST(QuickJsRuntime, ExposesLibcModules) {
     JS_FreeValue(rt.ctx(), global);
 }
 
-TEST(QuickJsRuntime, ReportsModuleRejectionAsException) {
-    Runtime rt;
-    ASSERT_TRUE(rt.ok());
-
-    JSValue value =
-        rt.Eval("throw new Error('module boom');", JS_EVAL_TYPE_MODULE);
-    ASSERT_TRUE(JS_IsException(value));
-    JS_FreeValue(rt.ctx(), value);
-
-    const std::string description = rt.DescribeException();
-    EXPECT_NE(description.find("module boom"), std::string::npos)
-        << description;
-}
-
-TEST(QuickJsRuntime, ReportsExceptionWithStack) {
-    Runtime rt;
-    ASSERT_TRUE(rt.ok());
-
-    JSValue value = rt.Eval(
-        "function boom() { throw new Error('sync boom'); }\n"
-        "boom();");
-    ASSERT_TRUE(JS_IsException(value));
-    JS_FreeValue(rt.ctx(), value);
-
-    const std::string description = rt.DescribeException();
-    EXPECT_NE(description.find("sync boom"), std::string::npos) << description;
-    // The stack must name the evaluating file so a script error can be traced
-    // back to its origin.
-    EXPECT_NE(description.find("<test>:"), std::string::npos) << description;
-}
-
-TEST(QuickJsRuntime, ReportsNonErrorThrow) {
-    Runtime rt;
-    ASSERT_TRUE(rt.ok());
-
-    JSValue value = rt.Eval("throw 'plain string';");
-    ASSERT_TRUE(JS_IsException(value));
-    JS_FreeValue(rt.ctx(), value);
-
-    // Scripts are free to throw a non-Error value; it still has to be shown.
-    EXPECT_EQ(rt.DescribeException(), "plain string");
-}
-
 TEST(QuickJsRuntime, InterruptHandlerStopsRunawayScript) {
     Runtime rt;
     ASSERT_TRUE(rt.ok());

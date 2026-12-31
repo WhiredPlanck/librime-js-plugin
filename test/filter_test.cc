@@ -29,26 +29,6 @@ namespace {
 
 const std::filesystem::path kSampleDir = RIME_JS_SAMPLE_DIR;
 
-std::vector<std::string> Texts(an<Translation> translation) {
-    std::vector<std::string> texts;
-    for (; translation && !translation->exhausted(); translation->Next()) {
-        if (const an<Candidate> candidate = translation->Peek()) {
-            texts.push_back(candidate->text());
-        }
-    }
-    return texts;
-}
-
-std::vector<std::string> Comments(an<Translation> translation) {
-    std::vector<std::string> comments;
-    for (; translation && !translation->exhausted(); translation->Next()) {
-        if (const an<Candidate> candidate = translation->Peek()) {
-            comments.push_back(candidate->comment());
-        }
-    }
-    return comments;
-}
-
 class FilterTest : public GearTest {
 protected:
     void SetUp() override {

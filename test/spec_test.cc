@@ -30,26 +30,6 @@ namespace js {
 namespace test {
 namespace {
 
-std::vector<std::string> Comments(an<Translation> translation) {
-    std::vector<std::string> comments;
-    for (; translation && !translation->exhausted(); translation->Next()) {
-        if (const an<Candidate> candidate = translation->Peek()) {
-            comments.push_back(candidate->comment());
-        }
-    }
-    return comments;
-}
-
-std::vector<std::string> Texts(an<Translation> translation) {
-    std::vector<std::string> texts;
-    for (; translation && !translation->exhausted(); translation->Next()) {
-        if (const an<Candidate> candidate = translation->Peek()) {
-            texts.push_back(candidate->text());
-        }
-    }
-    return texts;
-}
-
 std::filesystem::path UserData(const char* file) {
     return std::filesystem::path(Service::instance().deployer().user_data_dir) /
            file;

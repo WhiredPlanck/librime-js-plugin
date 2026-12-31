@@ -14,7 +14,6 @@
 #include <rime/translation.h>
 
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -53,13 +52,6 @@ void InstallOpenccConfig(const std::string& config,
     }
 }
 #endif
-
-void WriteRawFile(const std::filesystem::path& file, const std::string& text) {
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    std::ofstream stream(file, std::ios::binary);
-    stream << text;
-}
 
 struct RemoveFileOnExit {
     std::filesystem::path file;
@@ -326,7 +318,7 @@ TEST_F(GearTest, DefaultSchemaSnapshotReadsDeployedDefault) {
     const std::filesystem::path file =
         std::filesystem::path(deployer.staging_dir) / "default.yaml";
     RemoveFileOnExit cleanup{file};
-    WriteRawFile(file, R"(
+    WriteFile(file, R"(
 schema:
   name: Default Probe
 menu:
@@ -1296,11 +1288,11 @@ TEST_F(GearTest, ProjectionAppliesRules) {
 TEST_F(GearTest, OpenccResolvesConfigsInUserAndSharedData) {
     const path user = directory_ / "user";
     const path shared = directory_ / "shared";
-    WriteRawFile(user / "opencc" / "both.json", "{}");
-    WriteRawFile(shared / "opencc" / "both.json", "{}");
-    WriteRawFile(shared / "opencc" / "shared.json", "{}");
+    WriteFile(user / "opencc" / "both.json", "{}");
+    WriteFile(shared / "opencc" / "both.json", "{}");
+    WriteFile(shared / "opencc" / "shared.json", "{}");
     const path absolute = directory_ / "absolute.json";
-    WriteRawFile(absolute, "{}");
+    WriteFile(absolute, "{}");
 
     EXPECT_EQ(compat::ResolveOpenccConfig("both.json", user, shared),
               user / "opencc" / "both.json");
@@ -1390,7 +1382,7 @@ TEST_F(GearTest, OpenccBrokenConfigSoftDegrades) {
     const std::filesystem::path file =
         std::filesystem::path(Service::instance().deployer().user_data_dir) /
         "opencc" / "broken.json";
-    WriteRawFile(file, "{ not json");
+    WriteFile(file, "{ not json");
     WriteModule("opencc_broken_probe", R"(
         import { opencc } from "rime";
         export function create() {
