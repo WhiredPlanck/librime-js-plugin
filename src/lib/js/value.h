@@ -69,17 +69,32 @@ private:
     JSValue value_ = JS_UNDEFINED;
 };
 
+// The JavaScript error class an exception becomes when it crosses back into
+// the script. A C++ failure with no more specific kind is a plain Error.
+enum class ErrorKind {
+    error,
+    type,
+    range,
+    internal,
+};
+
 // Carries a script error across the C++ boundary: the message the script threw
 // plus the call frames quickjs recorded for it.
 class Exception : public std::runtime_error {
 public:
-    Exception(std::string message, std::string stack)
-        : std::runtime_error(std::move(message)), stack_(std::move(stack)) {}
+    Exception(std::string message,
+              std::string stack,
+              ErrorKind kind = ErrorKind::error)
+        : std::runtime_error(std::move(message)),
+          stack_(std::move(stack)),
+          kind_(kind) {}
 
     const std::string& stack() const { return stack_; }
+    ErrorKind kind() const { return kind_; }
 
 private:
     std::string stack_;
+    ErrorKind kind_;
 };
 
 // The script stack an Exception carries, or nothing for any other error. The
@@ -153,9 +168,9 @@ JSValue Guard(JSContext* ctx, Body&& body) noexcept {
     } catch (const Exception& error) {
         return Raise(ctx, error);
     } catch (const std::exception& error) {
-        return JS_ThrowInternalError(ctx, "%s", error.what());
+        return Raise(ctx, Exception(error.what(), "", ErrorKind::internal));
     } catch (...) {
-        return JS_ThrowInternalError(ctx, "unknown error");
+        return Raise(ctx, Exception("unknown error", "", ErrorKind::internal));
     }
 }
 

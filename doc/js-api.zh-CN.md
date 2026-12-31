@@ -746,8 +746,8 @@ for (const segment of context.segments) {
 | --- | --- |
 | `setCaretPos(pos)` | 无返回值 |
 | `clearPreviousSegment()` | 无返回值 |
-| `reopenPreviousSegment()` | 无返回值 |
-| `reopenPreviousSelection()` | 无返回值 |
+| `reopenPreviousSegment()` | boolean |
+| `reopenPreviousSelection()` | boolean |
 | `abortComposition()` | 无返回值 |
 
 从其他入口调用会抛错：

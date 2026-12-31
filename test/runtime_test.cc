@@ -8,8 +8,10 @@
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <stdexcept>
 #include <string>
 
+#include "lib/js/value.h"
 #include "quickjs-libc.h"
 #include "quickjs.h"
 
@@ -128,6 +130,13 @@ public:
         return description;
     }
 
+    std::string Property(JSValueConst object, const char* name) {
+        JSValue value = JS_GetPropertyStr(ctx_, object, name);
+        std::string text = String(value);
+        JS_FreeValue(ctx_, value);
+        return text;
+    }
+
 private:
     JSRuntime* rt_ = nullptr;
     JSContext* ctx_ = nullptr;
@@ -235,6 +244,102 @@ TEST(QuickJsRuntime, InterruptHandlerStopsRunawayScript) {
     JS_SetInterruptHandler(rt.rt(), nullptr, nullptr);
     // The handler ran, so the loop was actually interrupted instead of hanging.
     EXPECT_GT(budget.ticks, 0);
+}
+
+TEST(QuickJsRuntime, ScriptErrorKeepsClassAndStackAcrossCpp) {
+    Runtime rt;
+    ASSERT_TRUE(rt.ok());
+    JSContext* ctx = rt.ctx();
+    const struct {
+        const char* name;
+        rime::js::ErrorKind kind;
+    } cases[] = {
+        {"TypeError", rime::js::ErrorKind::type},
+        {"RangeError", rime::js::ErrorKind::range},
+        {"InternalError", rime::js::ErrorKind::internal},
+    };
+    for (const auto& item : cases) {
+        const std::string source = std::string("function boom() { throw new ") +
+                                   item.name + "('from script'); }\nboom();";
+        JSValue value = rt.Eval(source);
+        ASSERT_TRUE(JS_IsException(value));
+        JS_FreeValue(ctx, value);
+
+        try {
+            rime::js::ThrowPending(ctx);
+            FAIL() << "the script error must cross into C++";
+        } catch (const rime::js::Exception& error) {
+            EXPECT_EQ(error.kind(), item.kind);
+            EXPECT_EQ(std::string(error.what()), "from script");
+            EXPECT_NE(error.stack().find("<test>:"), std::string::npos);
+            JSValue again = rime::js::Raise(ctx, error);
+            ASSERT_TRUE(JS_IsException(again));
+        }
+
+        JSValue error = JS_GetException(ctx);
+        EXPECT_EQ(rt.Property(error, "name"), item.name);
+        EXPECT_EQ(rt.Property(error, "message"), "from script");
+        EXPECT_NE(rt.Property(error, "stack").find("<test>:"),
+                  std::string::npos);
+        JS_FreeValue(ctx, error);
+    }
+}
+
+TEST(QuickJsRuntime, HostileErrorAccessorsDoNotLoseTheOriginalError) {
+    Runtime rt;
+    ASSERT_TRUE(rt.ok());
+    JSContext* ctx = rt.ctx();
+
+    JSValue value = rt.Eval(
+        "const error = new TypeError('original');\n"
+        "Object.defineProperty(error, 'name', {\n"
+        "  get() { throw new Error('hostile'); }\n"
+        "});\n"
+        "throw error;");
+    ASSERT_TRUE(JS_IsException(value));
+    JS_FreeValue(ctx, value);
+
+    try {
+        rime::js::ThrowPending(ctx);
+        FAIL() << "the script error must cross into C++";
+    } catch (const rime::js::Exception& error) {
+        EXPECT_EQ(error.kind(), rime::js::ErrorKind::error);
+        EXPECT_EQ(std::string(error.what()), "original");
+    }
+}
+
+TEST(QuickJsRuntime, GuardMapsCppErrorsToJavaScriptClasses) {
+    Runtime rt;
+    ASSERT_TRUE(rt.ok());
+    JSContext* ctx = rt.ctx();
+
+    JSValue value = rime::js::Guard(ctx, []() -> JSValue {
+        throw rime::js::Exception("no longer live", "at callback");
+    });
+    ASSERT_TRUE(JS_IsException(value));
+    JSValue error = JS_GetException(ctx);
+    EXPECT_EQ(rt.Property(error, "name"), "Error");
+    EXPECT_EQ(rt.Property(error, "message"), "no longer live");
+    EXPECT_EQ(rt.Property(error, "stack"), "at callback");
+    JS_FreeValue(ctx, error);
+
+    value = rime::js::Guard(ctx, []() -> JSValue {
+        throw rime::js::Exception("bad argument", "",
+                                  rime::js::ErrorKind::type);
+    });
+    ASSERT_TRUE(JS_IsException(value));
+    error = JS_GetException(ctx);
+    EXPECT_EQ(rt.Property(error, "name"), "TypeError");
+    EXPECT_EQ(rt.Property(error, "message"), "bad argument");
+    JS_FreeValue(ctx, error);
+
+    value = rime::js::Guard(
+        ctx, []() -> JSValue { throw std::runtime_error("bad state"); });
+    ASSERT_TRUE(JS_IsException(value));
+    error = JS_GetException(ctx);
+    EXPECT_EQ(rt.Property(error, "name"), "InternalError");
+    EXPECT_EQ(rt.Property(error, "message"), "bad state");
+    JS_FreeValue(ctx, error);
 }
 
 }  // namespace

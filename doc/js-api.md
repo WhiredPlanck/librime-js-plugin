@@ -975,8 +975,8 @@ candidate relies on this boundary.
 | --- | --- |
 | `setCaretPos(pos)` | nothing |
 | `clearPreviousSegment()` | nothing |
-| `reopenPreviousSegment()` | nothing |
-| `reopenPreviousSelection()` | nothing |
+| `reopenPreviousSegment()` | boolean |
+| `reopenPreviousSelection()` | boolean |
 | `abortComposition()` | nothing |
 
 Calling one from another entry point throws:

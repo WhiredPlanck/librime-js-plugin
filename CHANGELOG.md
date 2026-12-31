@@ -96,6 +96,14 @@ for the previous contract breaks.
 
 ### Fixed
 
+- Script errors that begin as a `TypeError`, `RangeError` or `InternalError`
+  keep that class and their stack when they pass through C++; messages no
+  longer repeat the error class as a prefix. Reading an error whose `name`,
+  `message` or `stack` was replaced by a throwing accessor no longer loses the
+  original failure.
+- `context.reopenPreviousSegment()` and
+  `context.reopenPreviousSelection()` are declared as returning `boolean` in
+  `rime.d.ts` and the API guides, matching what they have always returned.
 - Native candidate views snapshot phrase language metadata instead of keeping a
   pointer owned by the translator; `query()` and `iterate()` validate limits;
   event callbacks keep their component scope for nested subscriptions; and

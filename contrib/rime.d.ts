@@ -511,8 +511,8 @@ declare module "rime" {
     // Processor only.
     setCaretPos(pos: number): void;
     clearPreviousSegment(): void;
-    reopenPreviousSegment(): void;
-    reopenPreviousSelection(): void;
+    reopenPreviousSegment(): boolean;
+    reopenPreviousSelection(): boolean;
     abortComposition(): void;
 
     // rime's notifiers, as named subscriptions. The subscription dies with

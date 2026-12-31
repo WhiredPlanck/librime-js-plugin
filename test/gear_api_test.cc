@@ -2033,17 +2033,20 @@ TEST_F(GearTest, ProcessorReachesEveryGatedMember) {
                         ["setCaretPos", () => context.setCaretPos(1)],
                         ["setInput", () => context.setInput("ab")],
                         ["clearPreviousSegment", () => context.clearPreviousSegment()],
-                        ["reopenPreviousSegment", () => context.reopenPreviousSegment()],
-                        ["reopenPreviousSelection", () => context.reopenPreviousSelection()],
+                        ["reopenPreviousSegment", () => context.reopenPreviousSegment(), "boolean"],
+                        ["reopenPreviousSelection", () => context.reopenPreviousSelection(), "boolean"],
                         ["abortComposition", () => context.abortComposition()],
                         ["refreshNonConfirmedComposition",
                          () => context.refreshNonConfirmedComposition()],
                         ["clearNonConfirmedComposition",
                          () => context.clearNonConfirmedComposition()],
                     ];
-                    for (const [name, call] of cases) {
+                    for (const [name, call, expected] of cases) {
                         try {
-                            call();
+                            const result = call();
+                            if (expected && typeof result !== expected) {
+                                failures.push(`${name}: returned ${typeof result}, expected ${expected}`);
+                            }
                         } catch (error) {
                             failures.push(`${name}: ${error.message}`);
                         }

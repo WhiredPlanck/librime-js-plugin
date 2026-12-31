@@ -1,7 +1,10 @@
 # Tests for the quickjs runtime. They only need quickjs-ng's C API, so they do
 # not depend on how the binding layer is built on top of it.
 
-add_executable(rime-js-test runtime_test.cc)
+add_executable(rime-js-test
+  runtime_test.cc
+  ../src/lib/js/value.cc)
+target_include_directories(rime-js-test PRIVATE ../src)
 target_link_libraries(rime-js-test
   PRIVATE
   QuickJS::QuickJS
