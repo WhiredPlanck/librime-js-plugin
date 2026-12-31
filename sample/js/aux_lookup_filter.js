@@ -23,14 +23,31 @@ import * as std from "std";
 import { sharedDataDir, userDataDir } from "rime";
 
 const SEPARATOR = "\u0000";
+const MAX_AUX_LENGTH = 2;
+const AUX_DELIMITERS = [",", "'"];
 const EMPTY_TABLE = {
     keys: new Int32Array(0),
     offsets: new Uint32Array(1),
     values: "",
 };
 
-function splitChars(text) {
-    return Array.from(text);
+function codePoints(text) {
+    const points = [];
+    for (let i = 0; i < text.length; ) {
+        const cp = text.codePointAt(i);
+        points.push(cp);
+        i += cp > 0xffff ? 2 : 1;
+    }
+    return points;
+}
+
+function auxFromTail(tail) {
+    let end = Math.min(tail.length, MAX_AUX_LENGTH);
+    for (const delimiter of AUX_DELIMITERS) {
+        const index = tail.indexOf(delimiter);
+        if (index >= 0 && index < end) end = index;
+    }
+    return tail.slice(0, end);
 }
 
 function readCodes(file) {
@@ -85,8 +102,7 @@ function lowerBound(keys, key) {
     return lo;
 }
 
-function codesOf(table, char) {
-    const key = char.codePointAt(0);
+function codesOf(table, key) {
     let index = lowerBound(table.keys, key);
     if (index === table.keys.length || table.keys[index] !== key) return "";
     let codes = table.values.slice(
@@ -125,22 +141,24 @@ function matchesSubsequence(sequences, aux) {
 }
 
 function candidateMatches(codes, aux) {
-    if (codes.some((items) => charMatches(items, aux))) return true;
+    for (let i = 0; i < codes.length; ++i) {
+        if (charMatches(codes[i], aux)) return true;
+    }
     return aux.length > 1 && matchesSubsequence(codes, aux);
 }
 
 function variantPositions(group) {
     let width = 0;
-    for (const item of group) width = Math.max(width, item.chars.length);
+    for (const item of group) width = Math.max(width, item.points.length);
     const positions = [];
     for (let pos = 0; pos < width; pos += 1) {
         let first;
         let differs = false;
         for (const item of group) {
-            const char = item.chars[pos];
-            if (char === undefined) continue;
-            if (first === undefined) first = char;
-            else if (char !== first) {
+            const point = item.points[pos];
+            if (point === undefined) continue;
+            if (first === undefined) first = point;
+            else if (point !== first) {
                 differs = true;
                 break;
             }
@@ -151,9 +169,10 @@ function variantPositions(group) {
 }
 
 function variantGroup(items) {
+    if (items.length < 2) return null;
     const groups = new Map();
     for (const item of items) {
-        const width = item.chars.length;
+        const width = item.points.length;
         if (!groups.has(width)) groups.set(width, []);
         groups.get(width).push(item);
     }
@@ -166,13 +185,23 @@ function variantGroup(items) {
 }
 
 function matchesPositions(item, aux, positions) {
-    const selected = positions
-        .map((pos) => item.codes[pos])
-        .filter((characterCodes) => characterCodes !== undefined);
-    if (selected.some((characterCodes) => charMatches(characterCodes, aux))) {
-        return true;
+    for (const position of positions) {
+        const characterCodes = item.codes[position];
+        if (characterCodes !== undefined && charMatches(characterCodes, aux)) {
+            return true;
+        }
     }
-    return aux.length > 1 && matchesSubsequence(selected, aux);
+    if (aux.length <= 1) return false;
+    let at = 0;
+    for (const position of positions) {
+        if (at >= aux.length) return true;
+        const characterCodes = item.codes[position];
+        if (characterCodes !== undefined &&
+            charMatches(characterCodes, aux[at])) {
+            at += 1;
+        }
+    }
+    return at >= aux.length;
 }
 
 export function create({ engine, namespace }) {
@@ -189,14 +218,14 @@ export function create({ engine, namespace }) {
     return {
         *filter(translation) {
             const input = context.input;
-            const at = input.indexOf(trigger);
-            if (at < 0) {
+            const triggerAt = input.indexOf(trigger);
+            if (triggerAt < 0) {
                 yield* translation;
                 return;
             }
 
-            const tail = input.slice(at + trigger.length);
-            const aux = (tail.split(/[,']/, 1)[0] ?? "").slice(0, 2);
+            const tail = input.slice(triggerAt + trigger.length);
+            const aux = auxFromTail(tail);
             if (!aux) {
                 yield* translation;
                 return;
@@ -205,12 +234,12 @@ export function create({ engine, namespace }) {
             const table = tableCodes();
             const items = [];
             for (const candidate of translation) {
-                const chars = splitChars(candidate.text);
-                items.push({
-                    candidate,
-                    chars,
-                    codes: chars.map((char) => codesOf(table, char)),
-                });
+                const points = codePoints(candidate.text);
+                const candidateCodes = [];
+                for (let i = 0; i < points.length; ++i) {
+                    candidateCodes.push(codesOf(table, points[i]));
+                }
+                items.push({ candidate, points, codes: candidateCodes });
             }
 
             const variant = variantGroup(items);
