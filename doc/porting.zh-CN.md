@@ -50,7 +50,7 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
 | 用词典音节构造原生短语 | `dictionary().candidate({ spellings, ... })` |
 | 解析按键绑定 | `parseKey()`、`parseSequence()` |
 | 订阅事件、切换方案或注入按键 | `context.on()`、`engine.applySchema()`、`engine.processKey()` |
-| 包装内置组件 | `engine.processor(name, { namespace })`、`engine.translator(name, { namespace })` |
+| 包装已注册的原生组件 | `engine.processor(name, { namespace })`、`engine.translator(name, { namespace })` |
 | 读取音节边界 | `candidate.syllables`、`composition.syllables` |
 | 读取原生候选项的查询区间 | `candidate.queryRange` |
 | 读取候选项原生类别或短语元数据 | `candidate.kind`、`candidate.phrase` |
@@ -69,7 +69,7 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
 
 ### 按键、组合和事件
 
-- **包装内置组件。** 用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`。返回的句柄由脚本直接调用，不会自动注册进组件链。
+- **包装已注册组件。** 用 `engine.processor(name, { namespace })` 或 `engine.translator(name, { namespace })`。`name` 按名称从 Rime 组件注册表查找，因此既可以是内置组件，也可以是外部原生模块，或未出现在方案链中的已注册组件。返回的句柄由脚本直接调用，不会自动注册进组件链。外部原生模块不是 JavaScript；插件不会加载它们，需要由 Rime 以兼容的 ABI 安装和加载（见 [Windows ABI](windows-abi.zh-CN.md)）。
 - **处理按键和编辑组合。** 处理器可用输入编辑方法、`setInput()`、`setCaretPos()` 等仅处理器可用的操作。回注的按键会再次经过处理器链，组件要忽略自己注入的按键。
 - **读取按键绑定。** `accept` 用 `parseKey()`，`send_sequence` 用 `parseSequence()`；比较 keycode 和 modifier，不要比较 `repr` 文本。
 - **读取已选候选项的身份。** `context.segment.selectedCandidate` 和 `getCandidateAt(index)` 返回带 `genuine`、`with()` 的实时候选视图；`context.getSelectedCandidate()` 只返回普通副本。需要学习身份或要改写原候选项时，应使用视图。在事件回调中，除非必须赶在 Rime 推进组合之前，否则重新读取实时视图；`select` 钩子默认在 Rime 的处理器之后运行，需要前置处理时使用 `{ order: "before" }`。

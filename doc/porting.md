@@ -69,7 +69,7 @@ receives both, so the sample branches on `kind` and reads settings under
 | Build a native phrase with dictionary spellings | `dictionary().candidate({ spellings, ... })` |
 | Parse key bindings | `parseKey()`, `parseSequence()` |
 | Subscribe to events, switch schema or inject keys | `context.on()`, `engine.applySchema()`, `engine.processKey()` |
-| Wrap a built-in component | `engine.processor(name, { namespace })`, `engine.translator(name, { namespace })` |
+| Wrap a registered native component | `engine.processor(name, { namespace })`, `engine.translator(name, { namespace })` |
 | Read syllable boundaries | `candidate.syllables`, `composition.syllables` |
 | Read the query span of a native candidate | `candidate.queryRange` |
 | Read the concrete candidate class or phrase metadata | `candidate.kind`, `candidate.phrase` |
@@ -108,10 +108,15 @@ receives both, so the sample branches on `kind` and reads settings under
 
 ### Keys, composition and events
 
-- **Wrap a built-in component.** Use
+- **Wrap a registered component.** Use
   `engine.processor(name, { namespace })` or
-  `engine.translator(name, { namespace })`. The returned handle is called
-  directly and is not registered in the component chain.
+  `engine.translator(name, { namespace })`. `name` is looked up in Rime's
+  component registry, so it may be a built-in component, an external native
+  module, or a registered component not in the schema's chain. The returned
+  handle is called directly and is not registered in the component chain.
+  External native modules are not JavaScript; the plugin does not load them,
+  and they must be installed and loaded by Rime with a compatible ABI (see
+  [Windows ABI](windows-abi.md)).
 - **Handle keys and edit the composition.** A processor can use the input
   editing methods and processor-only operations such as `setInput()` and
   `setCaretPos()`. Re-injected keys pass through the processor chain again, so

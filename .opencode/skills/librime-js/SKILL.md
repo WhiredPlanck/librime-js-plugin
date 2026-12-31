@@ -289,8 +289,10 @@ own injected keys.
   relabel.
 - A filter sees the previous filter's output, not the dictionary's. Order
   filters in the schema accordingly.
-- Do not construct built-in components, open `Memory`/`UserDb`, or reach
-  librime symbols the plugin does not export; those are outside the contract.
+- Do not construct native components directly, open `Memory`/`UserDb`, or
+  reach librime symbols the plugin does not export; those are outside the
+  contract. `engine.processor()` and `engine.translator()` only wrap components
+  already registered with Rime; the plugin does not load native modules.
 - Use `console.warn`/`console.error` for diagnostics; `console` writes to
   rime's log, not stdout.
 - `rime.apiVersion` is the contract revision (currently 2); check it if a

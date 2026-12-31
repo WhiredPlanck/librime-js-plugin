@@ -597,9 +597,7 @@ process(key) {
 
 ### 原生 `Processor`
 
-`engine.processor(name)` 按 `engine/processors` 中的名称创建内置处理器，例如 `selector`、`ascii_composer`、`speller`。
-
-处理器绑定当前方案和可选的 `namespace`（默认 `""`）。返回对象不会注册进引擎处理器链，需要由脚本持有并调用：
+`engine.processor(name)` 按名称从 Rime 组件注册表查找并创建处理器，绑定当前方案和可选的 `namespace`（默认 `""`）。它可用于 Rime 内置处理器（例如 `selector`、`ascii_composer`、`speller`），也可用于其他已加载的 Rime 模块注册的任何 Processor，包括外部原生插件；组件不必出现在 `engine/processors` 中。返回对象不会注册进引擎处理器链，需要由脚本持有并调用：
 
 ```js
 const selector = engine.processor("selector");
@@ -615,9 +613,11 @@ const result = selector.process(parseKey("2"));  // "accepted"
 
 这个接口适合在 Rime 原生按键处理之外增加少量规则，不要用它重建 `Context` 已有的能力。
 
+插件只解析已经向 Rime 注册的组件，不会加载或附带原生模块；外部模块是否可用、如何加载以及 ABI 兼容性由 Rime 和平台决定（见 [Windows ABI](windows-abi.zh-CN.md)）。
+
 ### 原生 `Translator`
 
-`engine.translator(name)` 按 `engine/translators` 中的名称创建内置翻译器，例如 `script_translator`、`table_translator`，并绑定当前方案和可选的 `namespace`（默认 `""`）。它读取 `<namespace>/dictionary`、prism、packs、用户词典和选项，与位于引擎链中时一致。
+`engine.translator(name)` 按名称从 Rime 组件注册表查找并创建翻译器，绑定当前方案和可选的 `namespace`（默认 `""`）。它可用于 Rime 内置翻译器（例如 `script_translator`、`table_translator`），也可用于其他已加载的 Rime 模块注册的任何 Translator；组件不必出现在 `engine/translators` 中。它读取 `<namespace>/dictionary`、prism、packs、用户词典和选项，与位于引擎链中时一致。
 
 | 方法 | 结果 |
 | --- | --- |

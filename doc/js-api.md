@@ -773,10 +773,13 @@ process(key) {
 
 ### Native `Processor`
 
-`engine.processor(name)` creates a built-in processor such as `selector`,
-`ascii_composer` or `speller`, bound to the current schema and optional
-`namespace` (default `""`). The returned handle is not registered in the
-engine's processor chain; hold it and call `process(key)`:
+`engine.processor(name)` looks up `name` in Rime's component registry and
+creates a processor bound to the current schema and optional `namespace`
+(default `""`). It works for Rime's built-in processors such as `selector`,
+`ascii_composer` or `speller`, and for any Processor registered by another
+loaded Rime module, including an external native plugin. The component does not
+have to appear in `engine/processors`. The returned handle is not registered in
+the engine's processor chain; hold it and call `process(key)`:
 
 | Method | Result |
 | --- | --- |
@@ -796,12 +799,20 @@ const result = selector.process(parseKey("2"));  // "accepted"
 Use this for small rules around Rime's own key handling; do not wrap a
 processor to rebuild what `Context` already exposes.
 
+The plugin only resolves components that are already registered with Rime. It
+does not load native modules or ship them; availability, loading and ABI
+compatibility of external modules are Rime and platform responsibilities (see
+[Windows ABI](windows-abi.md)).
+
 ### Native `Translator`
 
-`engine.translator(name)` creates a built-in translator such as
-`script_translator` or `table_translator`, bound to the current schema and
-optional `namespace` (default `""`). It reads `<namespace>/dictionary`, prism,
-packs, user dictionary and options as it would in the chain.
+`engine.translator(name)` looks up `name` in Rime's component registry and
+creates a translator bound to the current schema and optional `namespace`
+(default `""`). It works for Rime's built-in translators such as
+`script_translator` or `table_translator`, and for any Translator registered by
+another loaded Rime module. The component does not have to appear in
+`engine/translators`. It reads `<namespace>/dictionary`, prism, packs, user
+dictionary and options as it would in the chain.
 
 | Method | Result |
 | --- | --- |
