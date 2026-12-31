@@ -15,6 +15,7 @@ import * as inputStats from "../../sample/js/input_stats.js";
 import * as numpadSelect from "../../sample/js/numpad_select.js";
 import * as partialCommit from "../../sample/js/partial_commit.js";
 import * as shardedPins from "../../sample/js/sharded_pins.js";
+import * as sortByPinyin from "../../sample/js/sort_by_pinyin.js";
 import * as userPin from "../../sample/js/user_pin.js";
 
 test("date_translator answers its own input", () => {
@@ -263,6 +264,38 @@ test("force_upper_aux starts the shorter lock from the earlier word", () => {
     assert.equal(host.context.input, "niNUhcHA");
     assert.equal(processor.process("Tab"), "accepted");
     assert.equal(host.context.input, "niNIhc");
+});
+
+test("sort_by_pinyin reorders readings and keeps the rest in place", () => {
+    const host = createHost();
+    host.compose({
+        input: "nihao",
+        segments: [{ start: 0, end: 5, candidates: [] }],
+    });
+    const filter = host.filter(sortByPinyin, { name: "sort_by_pinyin" });
+
+    const reordered = filter.apply([
+        { text: "你", comment: "［ni］", type: "table" },
+        { text: "无读音", type: "table" },
+        { text: "你好", comment: "〖nǐ hǎo〗", type: "table" },
+        { text: "尼", comment: "［ni］", type: "table" },
+        { text: "拟好", comment: "［ni hao］", type: "user_phrase" },
+    ]);
+    assert.deepEqual(
+        reordered.map((candidate) => candidate.text),
+        ["你好", "无读音", "你", "尼", "拟好"],
+    );
+
+    // A one-letter code says too little to reorder.
+    host.compose({
+        input: "n",
+        segments: [{ start: 0, end: 1, candidates: [] }],
+    });
+    const short = filter.apply([
+        { text: "你", comment: "［ni］" },
+        { text: "尼", comment: "［ni］" },
+    ]);
+    assert.deepEqual(short.map((candidate) => candidate.text), ["你", "尼"]);
 });
 
 test("user_pin learns a pin from code//word and shows it first", () => {
