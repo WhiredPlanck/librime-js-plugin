@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 
 namespace rime {
 namespace js {
@@ -19,23 +20,24 @@ private:
 using SharedLease = std::shared_ptr<Lease>;
 
 // What a view keeps. A default-constructed reference is unbounded, which is
-// how the host's own wrappers outlive any single call.
+// how the host's own wrappers outlive any single call. A bounded reference
+// keeps the small lease object alive so checking it does not lock a weak_ptr
+// on every property read; the owner still revokes the lease when the call ends.
 class LeaseRef {
 public:
     LeaseRef() = default;
-    explicit LeaseRef(const SharedLease& lease)
-        : lease_(lease), bounded_(true) {}
+    explicit LeaseRef(SharedLease lease)
+        : lease_(std::move(lease)), bounded_(true) {}
 
     bool alive() const {
         if (!bounded_) {
             return true;
         }
-        const SharedLease lease = lease_.lock();
-        return lease && lease->alive();
+        return lease_ && lease_->alive();
     }
 
 private:
-    std::weak_ptr<Lease> lease_;
+    SharedLease lease_;
     bool bounded_ = false;
 };
 
