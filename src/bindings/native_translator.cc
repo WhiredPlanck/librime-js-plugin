@@ -122,7 +122,7 @@ struct QueryIterator {
     Native native;
     an<Translation> translation;
     QueryOrigin origin;
-    std::string composition_input;
+    SharedInput composition_input;
     uint32_t emitted = 0;
     uint32_t limit = 0;
     bool has_limit = false;
@@ -158,17 +158,17 @@ JSValue Done(JSContext* ctx) {
 an<Translation> StartTranslation(const Native& native,
                                  const std::string& input,
                                  const Segment* segment,
-                                 std::string* composition_input) {
+                                 SharedInput* composition_input) {
     if (!native.engine || !native.engine->context()) {
         throw Exception("the translator has no engine context", "");
     }
-    *composition_input = native.engine->context()->input();
+    *composition_input = MakeSharedInput(native.engine->context()->input());
     return native.translator->Query(input, *segment);
 }
 
 Value CandidateViewFromQuery(JSContext* ctx,
                              const QueryOrigin& origin,
-                             const std::string& composition_input,
+                             const SharedInput& composition_input,
                              const an<Candidate>& candidate) {
     return CandidateToView(ctx, Bindings(ctx).candidate_view, candidate,
                            LeaseRef(), composition_input,
@@ -197,7 +197,7 @@ JSValue Query(JSContext* ctx,
         if (has_limit && limit == 0) {
             return JS_NewArray(ctx);
         }
-        std::string composition_input;
+        SharedInput composition_input;
         std::vector<JSValue> candidate_views;
         candidate_views.reserve(std::min(limit, kDefaultQueryLimit));
         an<Translation> translation = StartTranslation(

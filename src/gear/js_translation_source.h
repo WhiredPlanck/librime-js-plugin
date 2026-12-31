@@ -11,6 +11,7 @@
 #include <rime/translation.h>
 
 #include "bindings/rime_module.h"
+#include "lib/js/input.h"
 #include "lib/js/lease.h"
 #include "lib/js/value.h"
 
@@ -26,7 +27,7 @@ struct Tee {
     std::vector<an<Candidate>> seen;
     size_t position = 0;
     // The composition input the candidates' byte offsets refer to.
-    std::string input;
+    SharedInput input;
 };
 
 // Returns the candidate at `position`, pulling from the upstream when the

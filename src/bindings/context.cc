@@ -168,7 +168,7 @@ JSValue ReadSegment(JSContext* ctx,
         if (const SegmentAnchor anchor = runtime->calls().CurrentSegment()) {
             return SegmentToView(ctx, Bindings(ctx).segment_view, anchor,
                                  runtime->calls().FrameLease(),
-                                 Self(ctx, self)->input())
+                                 MakeSharedInput(Self(ctx, self)->input()))
                 .release();
         }
         Segmentation& composition = Self(ctx, self)->composition();
@@ -178,7 +178,7 @@ JSValue ReadSegment(JSContext* ctx,
         const SegmentAnchor anchor{&composition, composition.size() - 1,
                                    nullptr};
         return SegmentToView(ctx, Bindings(ctx).segment_view, anchor,
-                             LeaseRef(), composition.input())
+                             LeaseRef(), MakeSharedInput(composition.input()))
             .release();
     });
 }
@@ -189,9 +189,10 @@ JSValue ReadSegments(JSContext* ctx,
                      JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
         Runtime* runtime = SelfState(ctx, self).runtime;
-        return SegmentsToArray(
-                   ctx, Bindings(ctx), Self(ctx, self)->composition(),
-                   runtime->calls().FrameLease(), Self(ctx, self)->input())
+        return SegmentsToArray(ctx, Bindings(ctx),
+                               Self(ctx, self)->composition(),
+                               runtime->calls().FrameLease(),
+                               MakeSharedInput(Self(ctx, self)->input()))
             .release();
     });
 }

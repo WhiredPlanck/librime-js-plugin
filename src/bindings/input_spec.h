@@ -5,6 +5,7 @@
 #include <rime/key_event.h>
 #include <rime/segmentation.h>
 
+#include "lib/js/input.h"
 #include "lib/js/lease.h"
 #include "lib/js/value.h"
 
@@ -19,12 +20,12 @@ Value SegmentsToArray(JSContext* ctx,
                       const Classes& classes,
                       Segmentation& segmentation,
                       LeaseRef lease,
-                      const std::string& input);
+                      SharedInput input);
 Value SegmentationToValue(JSContext* ctx,
                           const Classes& classes,
                           Segmentation& segmentation,
                           LeaseRef lease,
-                          const std::string& input);
+                          SharedInput input);
 Value KeyEventToValue(JSContext* ctx, const KeyEvent& key_event);
 
 // Parses a key name ("grave", "`", "Control+j") the way rime does, so a script

@@ -29,11 +29,13 @@ an<Translation> JsTranslator::Query(const string& input,
         // The segment argument is read on every candidate the script yields,
         // so the round owns it, not the single handler call.
         const SharedLease round = std::make_shared<Lease>();
+        const SharedInput composition_input =
+            MakeSharedInput(engine_->context()->input());
         Frame frame(*this, EntryKind::translator, anchor);
         Value input_value = NewString(ctx, input);
         Value segment_value =
             SegmentToView(ctx, host_->classes().segment_view, anchor,
-                          LeaseRef(round), engine_->context()->input());
+                          LeaseRef(round), composition_input);
         JSValueConst argv[] = {input_value.get(), segment_value.get()};
         Value iterable = CallHandler(runtime()->atoms().translate, 2, argv);
         // An absent handler and a handler that declines both mean the same
@@ -44,10 +46,9 @@ an<Translation> JsTranslator::Query(const string& input,
         }
         const CandidateDefaults defaults{segment.start, segment.end,
                                          identity()};
-        an<Translation> translation =
-            New<JsTranslation>(host_, std::move(iterable), defaults, identity(),
-                               round, EntryKind::translator, anchor, Keeper(),
-                               engine_->context()->input());
+        an<Translation> translation = New<JsTranslation>(
+            host_, std::move(iterable), defaults, identity(), round,
+            EntryKind::translator, anchor, Keeper(), composition_input);
         if (translation->exhausted()) {
             return nullptr;
         }

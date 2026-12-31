@@ -25,7 +25,7 @@ struct View {
     an<Candidate> candidate;
     LeaseRef lease;
     // The composition input the candidate's byte offsets refer to.
-    std::string input;
+    SharedInput input;
     // The span in the native query that produced this candidate, preserved
     // across derivations such as with() and genuine.
     std::optional<QueryRange> query_range;
@@ -105,16 +105,13 @@ Value MakeView(JSContext* ctx,
                JSClassID class_id,
                const an<Candidate>& candidate,
                LeaseRef lease,
-               const std::string& input,
+               SharedInput input,
                std::optional<QueryRange> query_range,
                std::optional<compat::CandidatePhraseInfo> phrase,
                std::optional<compat::CandidatePhraseInfo> genuine_phrase) {
-    auto* view = new View{candidate,
-                          std::move(lease),
-                          input,
-                          std::move(query_range),
-                          std::move(phrase),
-                          std::move(genuine_phrase)};
+    auto* view = new View{candidate,         std::move(lease),
+                          std::move(input),  std::move(query_range),
+                          std::move(phrase), std::move(genuine_phrase)};
     JSValue object = WrapNative(ctx, class_id, view);
     if (JS_IsException(object)) {
         delete view;
@@ -269,7 +266,7 @@ JSValue Start(JSContext* ctx,
     return Guard(ctx, [&] {
         const View* view = Live(ctx, this_value);
         return NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
-                                  view->input, view->candidate->start())))
+                                  *view->input, view->candidate->start())))
             .release();
     });
 }
@@ -281,7 +278,7 @@ JSValue End(JSContext* ctx,
     return Guard(ctx, [&] {
         const View* view = Live(ctx, this_value);
         return NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
-                                  view->input, view->candidate->end())))
+                                  *view->input, view->candidate->end())))
             .release();
     });
 }
@@ -325,7 +322,7 @@ JSValue Syllables(JSContext* ctx,
         if (vertices.size() < 2) {
             return JS_NULL;
         }
-        return SyllablesToValue(ctx, vertices, view->input).release();
+        return SyllablesToValue(ctx, vertices, *view->input).release();
     });
 }
 
@@ -335,7 +332,7 @@ JSValue ToJSON(JSContext* ctx,
                JSValueConst* /*argv*/) {
     return Guard(ctx, [&] {
         const View* view = Live(ctx, this_value);
-        return CandidateToValue(ctx, view->candidate, view->input).release();
+        return CandidateToValue(ctx, view->candidate, *view->input).release();
     });
 }
 
@@ -483,7 +480,7 @@ JSValue With(JSContext* ctx,
         }
 
         DerivedFields fields =
-            ReadDerivedFields(ctx, overrides, view->candidate, view->input);
+            ReadDerivedFields(ctx, overrides, view->candidate, *view->input);
         auto derived =
             New<DerivedCandidate>(view->candidate, std::move(fields));
         return MakeView(ctx, Bindings(ctx).candidate_view, derived, view->lease,
@@ -537,7 +534,7 @@ Value CandidateToView(JSContext* ctx,
                       JSClassID class_id,
                       const an<Candidate>& candidate,
                       LeaseRef lease,
-                      const std::string& input,
+                      SharedInput input,
                       std::optional<QueryRange> query_range) {
     const an<Candidate> genuine = Candidate::GetGenuineCandidate(candidate);
     std::optional<compat::CandidatePhraseInfo> phrase =
@@ -545,8 +542,8 @@ Value CandidateToView(JSContext* ctx,
     std::optional<compat::CandidatePhraseInfo> genuine_phrase =
         genuine.get() == candidate.get() ? phrase
                                          : compat::CandidatePhrase(genuine);
-    return MakeView(ctx, class_id, candidate, std::move(lease), input,
-                    std::move(query_range), std::move(phrase),
+    return MakeView(ctx, class_id, candidate, std::move(lease),
+                    std::move(input), std::move(query_range), std::move(phrase),
                     std::move(genuine_phrase));
 }
 

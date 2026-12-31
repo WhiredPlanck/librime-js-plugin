@@ -87,7 +87,7 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
     const SharedLease round = std::make_shared<Lease>();
     auto tee = std::make_shared<Tee>();
     tee->upstream = translation;
-    tee->input = engine_->context()->input();
+    tee->input = MakeSharedInput(engine_->context()->input());
     try {
         // Read the segment the candidates belong to before the script may have
         // consumed the translation.
@@ -127,9 +127,10 @@ bool JsFilter::AppliesToSegment(Segment* segment) {
     JSContext* ctx = access.context();
     try {
         Frame frame(*this, EntryKind::filter, anchor_);
-        Value segment_value = SegmentToView(
-            ctx, host_->classes().segment_view, anchor_,
-            runtime()->calls().FrameLease(), engine_->context()->input());
+        Value segment_value =
+            SegmentToView(ctx, host_->classes().segment_view, anchor_,
+                          runtime()->calls().FrameLease(),
+                          MakeSharedInput(engine_->context()->input()));
         JSValueConst argv[] = {segment_value.get()};
         Value result = CallHandler(atoms.tags_match, 1, argv);
         return ToBool(ctx, result.get());

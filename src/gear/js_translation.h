@@ -7,6 +7,7 @@
 
 #include "bindings/candidate_spec.h"
 #include "gear/js_translation_source.h"
+#include "lib/js/input.h"
 #include "lib/js/iterable.h"
 #include "lib/js/lease.h"
 #include "lib/js/value.h"
@@ -34,7 +35,7 @@ public:
                   EntryKind kind,
                   SegmentAnchor anchor,
                   CallStack::KeepFunction keep,
-                  std::string input,
+                  SharedInput input,
                   std::shared_ptr<Tee> fallback = nullptr);
 
     ~JsTranslation() override;
@@ -50,7 +51,7 @@ private:
     std::unique_ptr<Iterator> iterator_;
     CandidateDefaults defaults_;
     std::string identity_;
-    std::string input_;
+    SharedInput input_;
     SharedLease lease_;
     EntryKind kind_;
     SegmentAnchor anchor_;

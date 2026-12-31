@@ -15,7 +15,7 @@ JsTranslation::JsTranslation(an<Host> host,
                              EntryKind kind,
                              SegmentAnchor anchor,
                              CallStack::KeepFunction keep,
-                             std::string input,
+                             SharedInput input,
                              std::shared_ptr<Tee> fallback)
     : host_(std::move(host)),
       defaults_(defaults),
@@ -51,7 +51,7 @@ bool JsTranslation::NextFromScript() {
         }
         candidate_ =
             CandidateFromValue(access.context(), item.get(), defaults_,
-                               host_->classes().candidate_view, input_);
+                               host_->classes().candidate_view, *input_);
         return true;
     } catch (const std::exception& error) {
         LOG(ERROR) << "js: translation error: " << error.what()

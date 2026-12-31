@@ -13,7 +13,7 @@ Value SegmentsToArray(JSContext* ctx,
                       const Classes& classes,
                       Segmentation& segmentation,
                       LeaseRef lease,
-                      const std::string& input) {
+                      SharedInput input) {
     Value segments = NewArray(ctx);
     for (size_t index = 0; index < segmentation.size(); ++index) {
         const SegmentAnchor anchor{&segmentation, index, nullptr};
@@ -29,7 +29,7 @@ Value SegmentationToValue(JSContext* ctx,
                           const Classes& classes,
                           Segmentation& segmentation,
                           LeaseRef lease,
-                          const std::string& input) {
+                          SharedInput input) {
     Value object = NewObject(ctx);
     SetProperty(ctx, object.get(), "input",
                 NewString(ctx, segmentation.input()).get());
@@ -48,12 +48,12 @@ Value SegmentationToValue(JSContext* ctx,
     SetProperty(
         ctx, object.get(), "currentStart",
         NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
-                           input, segmentation.GetCurrentStartPosition())))
+                           *input, segmentation.GetCurrentStartPosition())))
             .get());
     SetProperty(
         ctx, object.get(), "currentEnd",
         NewNumber(ctx, static_cast<double>(Utf8ToJsIndex(
-                           input, segmentation.GetCurrentEndPosition())))
+                           *input, segmentation.GetCurrentEndPosition())))
             .get());
     return object;
 }

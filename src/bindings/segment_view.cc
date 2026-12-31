@@ -20,7 +20,7 @@ struct View {
     SegmentAnchor anchor;
     LeaseRef lease;
     // The composition input the segment's byte offsets refer to.
-    std::string input;
+    SharedInput input;
 };
 
 void DestroyView(JSRuntime* runtime, JSValue object) {
@@ -90,7 +90,7 @@ JSValue ReadStart(JSContext* ctx,
             ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
         const Segment* segment = Live(ctx, this_value);
         return NewNumber(ctx, static_cast<double>(
-                                  Utf8ToJsIndex(view->input, segment->start)))
+                                  Utf8ToJsIndex(*view->input, segment->start)))
             .release();
     });
 }
@@ -104,7 +104,7 @@ JSValue ReadEnd(JSContext* ctx,
             ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
         const Segment* segment = Live(ctx, this_value);
         return NewNumber(ctx, static_cast<double>(
-                                  Utf8ToJsIndex(view->input, segment->end)))
+                                  Utf8ToJsIndex(*view->input, segment->end)))
             .release();
     });
 }
@@ -118,8 +118,8 @@ JSValue ReadLength(JSContext* ctx,
             ThisPointer(ctx, this_value, Bindings(ctx).segment_view));
         const Segment* segment = Live(ctx, this_value);
         return NewNumber(ctx, static_cast<double>(
-                                  Utf8ToJsIndex(view->input, segment->end) -
-                                  Utf8ToJsIndex(view->input, segment->start)))
+                                  Utf8ToJsIndex(*view->input, segment->end) -
+                                  Utf8ToJsIndex(*view->input, segment->start)))
             .release();
     });
 }
@@ -326,11 +326,11 @@ Value SegmentToView(JSContext* ctx,
                     JSClassID class_id,
                     const SegmentAnchor& anchor,
                     LeaseRef lease,
-                    const std::string& input) {
+                    SharedInput input) {
     if (!anchor) {
         throw Exception("there is no segment in this call", "");
     }
-    auto* view = new View{anchor, std::move(lease), input};
+    auto* view = new View{anchor, std::move(lease), std::move(input)};
     JSValue object = WrapNative(ctx, class_id, view);
     if (JS_IsException(object)) {
         delete view;

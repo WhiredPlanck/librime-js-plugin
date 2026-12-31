@@ -8,6 +8,7 @@
 
 #include <rime/candidate.h>
 
+#include "lib/js/input.h"
 #include "lib/js/lease.h"
 #include "lib/js/value.h"
 
@@ -43,7 +44,7 @@ Value CandidateToView(JSContext* ctx,
                       JSClassID class_id,
                       const an<Candidate>& candidate,
                       LeaseRef lease,
-                      const std::string& input,
+                      SharedInput input,
                       std::optional<QueryRange> query_range = std::nullopt);
 
 // Returns the candidate behind a view, or nullptr when the value is not one.

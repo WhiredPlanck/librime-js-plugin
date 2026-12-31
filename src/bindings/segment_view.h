@@ -8,6 +8,7 @@
 #include <rime/candidate.h>
 
 #include "lib/js/call.h"
+#include "lib/js/input.h"
 #include "lib/js/value.h"
 
 namespace rime {
@@ -30,7 +31,7 @@ Value SegmentToView(JSContext* ctx,
                     JSClassID class_id,
                     const SegmentAnchor& anchor,
                     LeaseRef lease,
-                    const std::string& input);
+                    SharedInput input);
 
 }  // namespace js
 }  // namespace rime

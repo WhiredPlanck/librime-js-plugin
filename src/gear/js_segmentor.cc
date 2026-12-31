@@ -81,9 +81,10 @@ bool JsSegmentor::Proceed(Segmentation* segmentation) {
             segmentation, segmentation->empty() ? 0 : segmentation->size() - 1,
             nullptr};
         Frame frame(*this, EntryKind::segmentor, anchor);
-        Value info = SegmentationToValue(ctx, host_->classes(), *segmentation,
-                                         runtime()->calls().FrameLease(),
-                                         segmentation->input());
+        Value info =
+            SegmentationToValue(ctx, host_->classes(), *segmentation,
+                                runtime()->calls().FrameLease(),
+                                MakeSharedInput(segmentation->input()));
         JSValueConst argv[] = {info.get()};
         Value result = CallHandler(runtime()->atoms().segment, 1, argv);
         if (result.empty() || JS_IsUndefined(result.get())) {

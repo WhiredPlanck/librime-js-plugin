@@ -50,7 +50,7 @@ JSValue ReadSegments(JSContext* ctx,
             ThisPointer(ctx, this_value, Bindings(ctx).composition_view));
         Segmentation* segmentation = Live(ctx, this_value);
         return SegmentsToArray(ctx, Bindings(ctx), *segmentation, view->lease,
-                               segmentation->input())
+                               MakeSharedInput(segmentation->input()))
             .release();
     });
 }
@@ -69,7 +69,8 @@ JSValue ReadBack(JSContext* ctx,
         const SegmentAnchor anchor{segmentation, segmentation->size() - 1,
                                    nullptr};
         return SegmentToView(ctx, Bindings(ctx).segment_view, anchor,
-                             view->lease, segmentation->input())
+                             view->lease,
+                             MakeSharedInput(segmentation->input()))
             .release();
     });
 }
