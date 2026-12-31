@@ -250,7 +250,7 @@ TEST_F(GearTest, NativeTranslatorRangesUseCompositionInput) {
     Config* config = engine_->schema()->config();
     ASSERT_TRUE(config->SetString("native_query/dictionary", "native_query"));
     ASSERT_TRUE(config->SetString("native_query/prism", "native_query"));
-    ASSERT_TRUE(config->SetBool("native_query/enable_completion", true));
+    ASSERT_TRUE(SetConfigBool(config, "native_query/enable_completion", true));
 
     WriteModule("native_query_ranges", R"(
         export function create({ engine }) {
@@ -296,7 +296,8 @@ TEST_F(GearTest, NativeTranslatorQueryRangeKeepsQueryBeyondComposition) {
         config->SetString("native_long_query/dictionary", "native_long_query"));
     ASSERT_TRUE(
         config->SetString("native_long_query/prism", "native_long_query"));
-    ASSERT_TRUE(config->SetBool("native_long_query/enable_completion", true));
+    ASSERT_TRUE(
+        SetConfigBool(config, "native_long_query/enable_completion", true));
 
     WriteModule("native_long_query", R"(
         export function create({ engine }) {
@@ -389,7 +390,7 @@ TEST_F(GearTest, NativeTranslatorQueryRangeSurvivesWith) {
     ASSERT_TRUE(config->SetString("native_origin_rewrite/prism",
                                   "native_origin_rewrite"));
     ASSERT_TRUE(
-        config->SetBool("native_origin_rewrite/enable_completion", true));
+        SetConfigBool(config, "native_origin_rewrite/enable_completion", true));
 
     WriteModule("native_origin_rewrite", R"(
         export function create({ engine }) {
@@ -437,7 +438,7 @@ TEST_F(GearTest, NativeTranslatorCandidateRangeCanBeRewritten) {
     Config* config = engine_->schema()->config();
     ASSERT_TRUE(config->SetString("native_range/dictionary", "native_range"));
     ASSERT_TRUE(config->SetString("native_range/prism", "native_range"));
-    ASSERT_TRUE(config->SetBool("native_range/enable_completion", true));
+    ASSERT_TRUE(SetConfigBool(config, "native_range/enable_completion", true));
 
     WriteModule("native_range_rewrite", R"(
         export function create({ engine }) {
@@ -578,7 +579,7 @@ TEST_F(GearTest, NativeTranslatorIterateLimitsAndKeepsRanges) {
     Config* config = engine_->schema()->config();
     ASSERT_TRUE(config->SetString("native_lazy/dictionary", "native_lazy"));
     ASSERT_TRUE(config->SetString("native_lazy/prism", "native_lazy"));
-    ASSERT_TRUE(config->SetBool("native_lazy/enable_completion", true));
+    ASSERT_TRUE(SetConfigBool(config, "native_lazy/enable_completion", true));
 
     WriteModule("lazy_iter_limits", R"(
         export function create({ engine }) {
@@ -1360,10 +1361,16 @@ TEST_F(GearTest, WithRangeExtendsSelectionToSegmentEnd) {
     EXPECT_EQ(confirmed.status, Segment::kConfirmed);
     EXPECT_EQ(confirmed.start, 0u);
     EXPECT_EQ(confirmed.end, 4u);
-    ASSERT_TRUE(confirmed.GetSelectedCandidate());
-    EXPECT_EQ(
-        Candidate::GetGenuineCandidate(confirmed.GetSelectedCandidate()).get(),
-        static_cast<Candidate*>(phrase.get()));
+    ASSERT_TRUE(confirmed.menu);
+    const size_t selected_index = confirmed.selected_index;
+    std::unique_ptr<Page> page(
+        confirmed.menu->CreatePage(selected_index + 1, 0));
+    ASSERT_TRUE(page);
+    ASSERT_GT(page->candidates.size(), selected_index);
+    const an<Candidate>& selected = page->candidates[selected_index];
+    ASSERT_TRUE(selected);
+    EXPECT_EQ(Candidate::GetGenuineCandidate(selected).get(),
+              static_cast<Candidate*>(phrase.get()));
     EXPECT_EQ(context->GetCommitText(), "你好吗");
 }
 

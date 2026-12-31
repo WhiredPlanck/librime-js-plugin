@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <rime/candidate.h>
 #include <rime/common.h>
+#include <rime/config.h>
 #include <rime/dict/vocabulary.h>
 #include <rime/engine.h>
 #include <rime/gear/translator_commons.h>
@@ -78,6 +79,12 @@ private:
 };
 
 inline int GearTest::counter_ = 0;
+
+// Config::SetBool is not exported by rime.dll on Windows. The string setter
+// stores the same scalar and stays on the exported Windows ABI boundary.
+inline bool SetConfigBool(Config* config, const std::string& path, bool value) {
+    return config->SetString(path, value ? "true" : "false");
+}
 
 inline std::vector<std::string> Texts(an<Translation> translation) {
     std::vector<std::string> texts;

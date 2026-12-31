@@ -672,12 +672,13 @@ TEST_F(GearTest, DictionaryCandidateBuildsNativePhrase) {
                                   "metadata_candidate_dict"));
     ASSERT_TRUE(config->SetString("candidate_disabled/prism",
                                   "metadata_candidate_dict"));
-    ASSERT_TRUE(config->SetBool("candidate_disabled/enable_user_dict", false));
+    ASSERT_TRUE(
+        SetConfigBool(config, "candidate_disabled/enable_user_dict", false));
     ASSERT_TRUE(config->SetString("candidate_user/dictionary",
                                   "metadata_candidate_dict"));
     ASSERT_TRUE(
         config->SetString("candidate_user/prism", "metadata_candidate_dict"));
-    ASSERT_TRUE(config->SetBool("candidate_user/enable_user_dict", true));
+    ASSERT_TRUE(SetConfigBool(config, "candidate_user/enable_user_dict", true));
     ASSERT_TRUE(
         config->SetString("candidate_user/user_dict", "custom_meta_language"));
 
@@ -892,7 +893,7 @@ TEST_F(GearTest, CandidateKindPhraseAndDecodeMetadata) {
     Config* config = engine_->schema()->config();
     ASSERT_TRUE(config->SetString("view_meta/dictionary", "view_meta_dict"));
     ASSERT_TRUE(config->SetString("view_meta/prism", "view_meta_dict"));
-    ASSERT_TRUE(config->SetBool("view_meta/enable_user_dict", false));
+    ASSERT_TRUE(SetConfigBool(config, "view_meta/enable_user_dict", false));
 
     WriteModule("view_meta_candidate", R"(
         import { dictionary } from "rime";
@@ -1005,7 +1006,7 @@ TEST_F(GearTest, DictionaryCandidateLearnsThroughNativeMemory) {
     ASSERT_TRUE(config->SetString("english/dictionary", "script_meta_dict"));
     ASSERT_TRUE(config->SetString("english/prism", "script_meta_dict"));
     ASSERT_TRUE(config->SetString("english/user_dict", "script_meta_user"));
-    ASSERT_TRUE(config->SetBool("english/enable_user_dict", true));
+    ASSERT_TRUE(SetConfigBool(config, "english/enable_user_dict", true));
 
     WriteModule("dictionary_learnable_translator", R"(
         import { dictionary, userDictionary } from "rime";
@@ -1532,7 +1533,7 @@ TEST_F(GearTest, UserDictionaryCandidateValidatesItsSpec) {
 
 TEST_F(GearTest, UserDictionaryCandidateBecomesNativePhrase) {
     Config* config = engine_->schema()->config();
-    ASSERT_TRUE(config->SetBool("phrase_probe/enable_user_dict", true));
+    ASSERT_TRUE(SetConfigBool(config, "phrase_probe/enable_user_dict", true));
     ASSERT_TRUE(config->SetString("phrase_probe/dictionary", "phrase_probe"));
     ASSERT_TRUE(config->SetString("phrase_probe/user_dict", "phrase_probe"));
 
@@ -1636,11 +1637,11 @@ TEST_F(GearTest, UserDictionaryCandidateRangeRejectsSplitSurrogateAtYield) {
 
 TEST_F(GearTest, UserDictionaryCandidateIsLearnedAndForgottenByNativeMemory) {
     Config* config = engine_->schema()->config();
-    ASSERT_TRUE(config->SetBool("english/enable_user_dict", true));
+    ASSERT_TRUE(SetConfigBool(config, "english/enable_user_dict", true));
     ASSERT_TRUE(config->SetString("english/dictionary", ""));
     ASSERT_TRUE(config->SetString("english/user_dict", "learn_probe_user"));
-    ASSERT_TRUE(config->SetBool("english/enable_completion", false));
-    ASSERT_TRUE(config->SetBool("english/enable_sentence", false));
+    ASSERT_TRUE(SetConfigBool(config, "english/enable_completion", false));
+    ASSERT_TRUE(SetConfigBool(config, "english/enable_sentence", false));
 
     WriteModule("learnable_translator", R"(
         import { userDictionary } from "rime";
@@ -1747,7 +1748,7 @@ TEST_F(GearTest, UserDictionaryCandidateLearnsThroughScriptTranslator) {
     ASSERT_TRUE(config->SetString("english/dictionary", "script_learn_dict"));
     ASSERT_TRUE(config->SetString("english/prism", "script_learn_dict"));
     ASSERT_TRUE(config->SetString("english/user_dict", "script_learn_user"));
-    ASSERT_TRUE(config->SetBool("english/enable_user_dict", true));
+    ASSERT_TRUE(SetConfigBool(config, "english/enable_user_dict", true));
 
     WriteModule("script_learnable_translator", R"(
         import { userDictionary } from "rime";
