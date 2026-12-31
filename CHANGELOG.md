@@ -4,7 +4,7 @@ All notable changes to the plugin. The package version, the git tag and
 `rime.apiVersion` are separate: `apiVersion` changes only when a script written
 for the previous contract breaks.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-31
 
 ### Added
 
