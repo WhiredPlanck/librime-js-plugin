@@ -95,7 +95,7 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
 
 ### 词典、文件和文本转换
 
-- **读取原生翻译器。** `engine.translator(name, { namespace })` 提供惰性迭代 `iterate(input, segment?, limit?)`，以及返回生成快照的 `query(input, segment?, limit?)`（默认最多 1,000 项）。Lua 翻译器循环如果会提前退出，或只预读少量候选项，应改用 `iterate()`：每次 `next()` 只取一个候选项，跳出循环或调用 `return()` 时立即关闭原生翻译对象；省略 `limit` 时一直运行到耗尽。结果很小，或者脚本本来就需要全部候选项时，用 `query()`。基准用例见 [性能与内存基线](benchmark.zh-CN.md)。
+- **读取原生翻译器。** `engine.translator(name, { namespace })` 提供惰性迭代 `iterate(input, segment?, limit?)`，以及返回生成快照的 `query(input, segment?, limit?)`（默认最多 1000 项）。Lua 翻译器循环如果会提前退出，或只预读少量候选项，应改用 `iterate()`：每次 `next()` 只取一个候选项，跳出循环或调用 `return()` 时立即关闭原生翻译对象；省略 `limit` 时一直运行到耗尽。结果很小，或者脚本本来就需要全部候选项时，用 `query()`。基准用例见 [性能与内存基线](benchmark.zh-CN.md)。
 - **处理代理查询坐标。** 用变换后或更长的代理输入调用原生翻译器时，`candidate.start`、`candidate.end` 仍是 `context.input` 索引，供 Rime 安排位置。用 `candidate.queryRange` 配合查询字符串读取消耗的编码或填充字符，并在输出 `candidate.with({ quality })` 前自己计算质量补偿；原生质量统计的是代理输入，不会自动修正。`with()` 会保留 `queryRange`。
 - **用 OpenCC 转换文本。** 在 `create()` 中用 `opencc("t2s.json")`（或其他 OpenCC 1.0 JSON 配置）打开一次并复用句柄。相对名称先查用户目录，再查共享目录下的 `opencc/`；绝对路径按原样使用，`.ini` 或缺失文件会抛错。文本没有变化时 `convertText()` 返回原文，整词没有匹配时 `convertWord()` 返回 `null`。转换器是可选功能时捕获打开错误；Lua 移植里缺少配置时通常也这样做。
 - **读取另一个方案或保存 YAML 文件。** 用 `schema(id)` 获取已部署方案配置的独立快照，`schema(".default")` 读取 `default.yaml` 等顶层文件。方案不可用时返回 `null`，也不影响引擎。组件自己的 YAML 文件用 `configFile(file)` 打开，修改后显式调用 `save()`，以原子替换方式写回。相对路径只在 `<userDataDir>/` 下解析，绝对路径按原样使用；文件不存在时从空配置开始，已有文件是非法 YAML 时抛错。其他写入者改过文件后要重新打开。`installation.yaml` 仍用只读的 `getInstallationId()`。
@@ -127,7 +127,7 @@ API v2 来自对真实方案中 Lua/qjs 组件的移植。特定方案的完整�
 
 本地文件和同步数据要分开考虑：`store()` 和 `componentData()` 只留在当前设备；记录如果类似词条、需要跟随用户通过 Rime 同步，应通过 `userDictionary()` 存入专门的用户词典（例如预测历史）。userdb 的格式和合并规则由 Rime 管理，设计键、编码和计数时要适合这种合并方式，不能把它当作任意 JSON 存储。
 
-不要把大型静态表放进 `store` 或用户词典。一个约 40,000 行的辅助码表就是典型例子：数据用紧凑 typed-array 索引即可；用代码数组组成的 `Map` 会占用更多内存。具体数字和边界见 [设计说明](design.zh-CN.md)。
+不要把大型静态表放进 `store` 或用户词典。一个约 4 万行的辅助码表就是典型例子：数据用紧凑 typed-array 索引即可；用代码数组组成的 `Map` 会占用更多内存。具体数字和边界见 [设计说明](design.zh-CN.md)。
 
 原始读取方式可以这样对应：
 

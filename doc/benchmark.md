@@ -54,21 +54,21 @@ directly with `--case NAME` and `--repeat N`.
 Each case reports `load_ms`, `op_us` and the RSS delta.
 
 The filter and translator cases cover the two common paths: reading and
-rewriting a whole menu, and answering one query. `filter/identity` isolates the
-cost of wrapping candidates for a filter that does not inspect them, so bridge
-overhead is measured separately from script work. `runtime` gives the floor
-both are compared with. The auxiliary-code case guards the static table
-representation: the source file is about `298 KiB`, but a `Map` of 40,000 code
-arrays exceeds a several-megabyte RSS budget.
+rewriting a whole menu, and answering one query. `filter/identity` measures
+bridge overhead separately from script logic: the filter passes candidates
+through without inspecting them, so the cost of wrapping them stays visible.
+`runtime` gives the floor both are compared with. The auxiliary-code case
+guards the static table representation: the source file is about `298 KiB`, but
+a `Map` of 40,000 code arrays exceeds a several-megabyte RSS budget.
 
 The native query cases guard the cost of wrapping a built-in translator.
 `query()` returns a snapshot, so leaving its default `limit` in place
-materializes up to 1,000 candidates before JavaScript sees them. Passing a
-limit stops that work early; pass one that matches what the script actually
-consumes. Ordinary table and script queries usually return only a small menu,
-where the default is cheap. When a component consumes only a prefix or loops
-over candidates, `translator.iterate()` pulls one candidate per `next()` and
-has no default cap; closing the iterator releases the native translation.
+materializes up to 1,000 candidates before JavaScript sees them. Pass a `limit`
+that matches what the script actually consumes to stop the work early. Ordinary
+table and script queries usually return only a small menu, where the default is
+cheap. When a component consumes only a prefix or loops over candidates,
+`translator.iterate()` pulls one candidate per `next()` and has no default cap;
+closing the iterator releases the native translation.
 
 ## Regression budgets
 
@@ -106,7 +106,13 @@ To check whether the JavaScript host has a noticeable latency or memory penalty 
 | `translator/native_query_limited` / `_lazy` (5 candidates) | 6.8 / 7.8 µs | 15.7 / 15.8 µs | 11.1 / 10.6 µs |
 | Full 1,200-candidate native query | 1123 µs | 1582 µs | 1427 µs |
 
-The Lua plugin has no eager query-with-limit equivalent, so both Lua columns use the lazy five-candidate path for the limited/lazy row. The `filter/identity`, `filter/single_char`, `filter/sort_by_pinyin` and `filter/aux_lookup` rows use equivalent modules written for this comparison; the date row uses each plugin's sample component. `filter/identity` also exists in `benchmark/baseline.json` as a bridge-overhead guard; `filter/single_char` is an extra comparison case and is not checked in there.
+The Lua plugin has no eager query-with-limit equivalent, so both Lua columns
+use the lazy five-candidate path for the limited/lazy row. The
+`filter/identity`, `filter/single_char`, `filter/sort_by_pinyin` and
+`filter/aux_lookup` rows use equivalent modules written for this comparison;
+the date row uses each plugin's sample component. `filter/identity` is also in
+`benchmark/baseline.json` as a bridge-overhead guard. `filter/single_char` is
+an extra comparison case and is not checked in.
 
 | Metric | JS | LuaJIT 2.1 | Lua 5.5.1 |
 | --- | ---: | ---: | ---: |
@@ -119,8 +125,8 @@ The Lua plugin has no eager query-with-limit equivalent, so both Lua columns use
 
 What the numbers show:
 
-- Wrapping a native translator is still where JavaScript wins: JS is about 1.3–1.4x faster than both Lua builds for the full 1,200-candidate query and about 1.4–2.3x faster for five-candidate queries. The Lua path creates a coroutine per call, wraps each candidate as userdata and runs an extra extraction call.
-- Script-heavy filters keep Lua's edge mainly on `single_char`: LuaJIT is about 1.5x faster and Lua 5.5.1 about 1.8x faster. `sort_by_pinyin` is now close on both Lua builds (within about 7%), and `aux_lookup` is faster on JS (about 1.1x faster than LuaJIT, 1.4x faster than Lua 5.5.1). On plain pass-through (`filter/identity`), JS is faster than LuaJIT (about 1.5x) and level with Lua 5.5.1.
-- Idle RSS is close between JS and LuaJIT (11.77 versus 11.67 MiB); Lua 5.5.1 is about 1 MiB lower because its runtime library is about half the size. JS adds roughly 0.2–0.3 MiB per small component, versus almost nothing for Lua. For the large table, JS's typed arrays and packed string keep its RSS delta at 2.80 MiB against 6.48–6.92 MiB for Lua's table, keeping total process RSS about 3.1–3.5 MiB lower; the trade-off is a slower first load (53.3 ms versus 33 ms) because JS sorts and packs the table.
+- JavaScript still wins when wrapping a native translator: it is about 1.3–1.4x faster than both Lua builds for the full 1,200-candidate query and about 1.4–2.3x faster for five-candidate queries. The Lua path creates a coroutine per call, wraps each candidate as userdata and runs an extra extraction call.
+- Script-heavy filters now favor Lua mainly on `single_char`, where LuaJIT is about 1.5x faster than JS and Lua 5.5.1 about 1.8x faster. `sort_by_pinyin` is close on both Lua builds (within about 7%), and JS is faster on `aux_lookup` (about 1.1x faster than LuaJIT and 1.4x faster than Lua 5.5.1). On plain pass-through (`filter/identity`), JS is about 1.5x faster than LuaJIT and level with Lua 5.5.1.
+- Idle RSS is close between JS and LuaJIT (11.77 versus 11.67 MiB); Lua 5.5.1 is about 1 MiB lower because its runtime library is about half the size. JS adds roughly 0.2–0.3 MiB per small component, versus almost nothing for Lua. For the large table, JS's typed arrays and packed string keep its RSS delta at 2.80 MiB against 6.48–6.92 MiB for Lua's table, making total process RSS about 3.1–3.5 MiB lower. The trade-off is a slower first load (53.3 ms versus 33 ms) because JS sorts and packs the table.
 - Lua no longer takes one GC step after every translation. Its current GC pacer instead runs incremental collection during binding calls, using heap size relative to the live-object estimate. That change matters on LuaJIT: the same cases measured 115 µs for `aux_lookup`, 23.9 µs for date and 34 µs for a five-candidate native query before it, and 6.8 µs, 4.5 µs and 14.7 µs after. Comparisons against an older Lua build therefore look much worse for Lua than against the current one.
-- Each host wins on a different path; neither is ahead across the board. JS now leads on native translator wrapping and `aux_lookup` and is level on `sort_by_pinyin`, while Lua still leads `single_char`, small module loading and idle memory. Both answer the common filter and translator paths in well under a millisecond. The `native_query` guidance above is still the biggest single win on the JS side and matters more than the difference between the runtimes. Treat these numbers as a one-machine snapshot; `benchmark/baseline.json` remains the only checked-in budget.
+- Each host wins on a different path; neither is ahead across the board. JS now leads on native translator wrapping and `aux_lookup` and is level on `sort_by_pinyin`, while Lua still leads on `single_char`, small module loading and idle memory. Both answer the common filter and translator paths in well under a millisecond. The `native_query` guidance above is still the biggest single win on the JS side and matters more than the difference between the runtimes. Treat these numbers as a one-machine snapshot; `benchmark/baseline.json` remains the only checked-in budget.

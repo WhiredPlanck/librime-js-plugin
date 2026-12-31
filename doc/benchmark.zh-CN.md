@@ -37,17 +37,17 @@ python3 plugins/js-plugin/tools/run-benchmark.py \
 | `load/sort_by_pinyin` | 小型过滤器的模块加载和处理对象初始化 |
 | `filter/sort_by_pinyin` | 对 100 个候选项执行一次过滤 |
 | `filter/identity` | 对 100 个候选项执行一次原样透传 `filter(translation)` |
-| `filter/aux_lookup` | 加载 40,502 行辅助码表并执行一次查询 |
+| `filter/aux_lookup` | 加载 40502 行辅助码表并执行一次查询 |
 | `translator/date` | 执行一次日期翻译查询 |
-| `translator/native_query` | 在生成的 1,200 条同码表上调用原生 `translator.query()`，使用默认的 1,000 条快照上限 |
+| `translator/native_query` | 在生成的 1200 条同码表上调用原生 `translator.query()`，使用默认的 1000 条快照上限 |
 | `translator/native_query_limited` | 同一查询，显式传入 `limit: 5` |
 | `translator/native_query_lazy` | 用原生 `translator.iterate()` 拉取五个候选项后跳出循环 |
 
 每个用例报告 `load_ms`、`op_us` 和 RSS 差值。
 
-过滤器和翻译器用例覆盖两条常见路径：遍历并改写整个菜单，以及回答一次查询。`filter/identity` 把候选包装成本从脚本逻辑中单独隔离出来，用于测量不读取候选项的过滤器桥接开销。`runtime` 给出比较用的内存下限。辅助码用例用来守住静态表的表示方式：源文件只有约 `298 KiB`，但由 40,000 个代码数组组成的 `Map` 会超过几兆字节的 RSS 预算。
+过滤器和翻译器用例覆盖两条常见路径：遍历并改写整个菜单，以及回答一次查询。`filter/identity` 用来测过滤器的桥接开销：它不检查候选项，从而把包装候选项的成本和脚本逻辑分开。`runtime` 给出比较用的内存下限。辅助码用例用来约束静态表的表示方式：源文件只有约 `298 KiB`，但由 4 万个代码数组组成的 `Map` 会超过几兆字节的 RSS 预算。
 
-原生查询用例测量包装内置翻译器的开销。`query()` 返回快照，不传 `limit` 时会在 JavaScript 看到结果前生成最多 1,000 个候选项。传入和脚本实际使用量相符的 `limit` 可以提前停下来。普通表项和脚本翻译查询通常只返回少量候选项，默认上限的开销很小。组件只消费前缀，或者本来就在循环读取候选项时，改用 `translator.iterate()`：每次 `next()` 只取一个候选项，没有默认上限，关闭迭代器就会释放原生翻译对象。
+原生查询用例测量包装内置翻译器的开销。`query()` 返回快照，不传 `limit` 时会在 JavaScript 看到结果前生成最多 1000 个候选项。传入与脚本实际使用量相符的 `limit`，查询会提前结束。普通表项和脚本翻译查询通常只返回少量候选项，默认上限的开销很小。如果组件只消费前缀，或者本来就在循环读取候选项，应改用 `translator.iterate()`：每次 `next()` 只取一个候选项，没有默认上限，关闭迭代器就会释放原生翻译对象。
 
 ## 回归阈值
 
@@ -75,9 +75,9 @@ JSON 结果中的 `rss_total_mib` 是进程总内存，`rss_delta_mib` 只是该
 | `filter/aux_lookup` | 6.6 µs | 7.2 µs | 8.8 µs |
 | `translator/date` | 5.4 µs | 4.8 µs | 5.3 µs |
 | `translator/native_query_limited` / `_lazy`，5 个候选项 | 6.8 / 7.8 µs | 15.7 / 15.8 µs | 11.1 / 10.6 µs |
-| 原生查询，完整取回 1,200 个候选项 | 1123 µs | 1582 µs | 1427 µs |
+| 原生查询，完整取回 1200 个候选项 | 1123 µs | 1582 µs | 1427 µs |
 
-Lua 插件没有带 `limit` 的即时查询接口，所以 limited/lazy 这一行里，两种 Lua 构建都走惰性取 5 个候选项的路径。`filter/identity`、`filter/single_char`、`filter/sort_by_pinyin` 和 `filter/aux_lookup` 这几行使用为这次对比编写的等价模块；date 行使用两个插件各自的示例组件。`filter/identity` 也已加入 `benchmark/baseline.json` 作为桥接开销的回归保护；`filter/single_char` 是额外补充的对比用例，不在仓库基线中。
+Lua 插件没有带 `limit` 的即时查询接口，所以 limited/lazy 这一行里，两种 Lua 构建都走惰性取 5 个候选项的路径。`filter/identity`、`filter/single_char`、`filter/sort_by_pinyin` 和 `filter/aux_lookup` 这几行使用为这次对比编写的等价模块；date 行使用两个插件各自的示例组件。`filter/identity` 也已写进 `benchmark/baseline.json`，用来保护桥接开销；`filter/single_char` 只是额外补充的对比用例，不在仓库基线中。
 
 | 指标 | JS | LuaJIT 2.1 | Lua 5.5.1 |
 | --- | ---: | ---: | ---: |
@@ -90,8 +90,8 @@ Lua 插件没有带 `limit` 的即时查询接口，所以 limited/lazy 这一�
 
 从数据看：
 
-- 包装原生翻译器时，JavaScript 仍然更快：对 1,200 个候选项的完整查询，JS 比两种 Lua 构建快约 1.3–1.4 倍；5 个候选项的小查询快约 1.4–2.3 倍。Lua 路径每次调用都要新建协程、把每个候选项包装成 userdata，还会多一次提取调用。
-- 脚本逻辑一重，Lua 目前主要在 `single_char` 上保持优势：LuaJIT 快约 1.5 倍，Lua 5.5.1 快约 1.8 倍。`sort_by_pinyin` 在两种 Lua 构建上都已接近（约 7% 以内），`aux_lookup` 则是 JS 更快（比 LuaJIT 快约 1.1 倍，比 Lua 5.5.1 快约 1.4 倍）。简单透传（`filter/identity`）在 JS 上比 LuaJIT 快约 1.5 倍，与 Lua 5.5.1 基本持平。
-- JS 和 LuaJIT 的空闲 RSS 接近（11.77 对 11.67 MiB）；Lua 5.5.1 低约 1 MiB，因为它的运行时库只有约一半大小。JS 每多一个小模块约增加 0.2–0.3 MiB，Lua 几乎没有增量。对大表来说，JS 的 typed array 加打包字符串只增加 2.80 MiB，Lua table 增加 6.48–6.92 MiB，所以 JS 的进程总 RSS 低约 3.1–3.5 MiB；代价是首次加载更慢（53.3 ms 对 33 ms），因为 JS 要排序并打包这张表。
+- 包装原生翻译器时，JavaScript 仍然更快：对 1200 个候选项的完整查询，JS 比两种 Lua 构建快约 1.3–1.4 倍；5 个候选项的小查询快约 1.4–2.3 倍。Lua 路径每次调用都要新建协程、把每个候选项包装成 userdata，还会多一次提取调用。
+- 脚本逻辑较重的过滤器里，Lua 现在主要靠 `single_char` 领先：LuaJIT 比 JS 快约 1.5 倍，Lua 5.5.1 比 JS 快约 1.8 倍。`sort_by_pinyin` 两边已经接近，差距在约 7% 以内；`aux_lookup` 则是 JS 更快，比 LuaJIT 快约 1.1 倍，比 Lua 5.5.1 快约 1.4 倍。简单透传（`filter/identity`）方面，JS 比 LuaJIT 快约 1.5 倍，与 Lua 5.5.1 基本持平。
+- JS 和 LuaJIT 的空闲 RSS 差不多，分别是 11.77 MiB 和 11.67 MiB；Lua 5.5.1 低约 1 MiB，因为它的运行时库只有约一半大小。JS 每多一个小模块约增加 0.2–0.3 MiB，Lua 几乎没有增量。对大表来说，JS 的 typed array 加打包字符串只增加 2.80 MiB，Lua table 增加 6.48–6.92 MiB，所以 JS 的进程总 RSS 低约 3.1–3.5 MiB；代价是首次加载更慢（53.3 ms 对 33 ms），因为 JS 要排序并打包这张表。
 - Lua 不再在每次翻译后固定执行一步 GC，而是在绑定调用时根据堆大小和存活对象估算来推进增量回收（pacer）。这个改动对 LuaJIT 影响很大：同一批用例中，`aux_lookup` 从 115 µs 降到 6.8 µs，date 从 23.9 µs 降到 4.5 µs，5 个候选项的原生查询从 34 µs 降到 14.7 µs。拿更早的 Lua 构建来比，Lua 会显得比现在差很多。
-- 两边各有快慢，没有哪一方全面占优：JS 现在在原生翻译器包装和 `aux_lookup` 上占优，`sort_by_pinyin` 基本持平；Lua 仍在 `single_char`、小模块加载和空闲内存上领先。常见过滤器和翻译器路径都在 1 ms 以内。相比宿主本身的速度差异，前面关于 `native_query` 的用法建议更值得关注，它是 JS 侧单项收益最大的地方。这些数字只是一台机器上的快照，仓库里作为阈值的仍然只有 `benchmark/baseline.json`。
+- 两边各有快慢，没有哪一方全面占优：JS 现在在原生翻译器包装和 `aux_lookup` 上更快，`sort_by_pinyin` 基本持平；Lua 仍在 `single_char`、小模块加载和空闲内存上领先。常见过滤器和翻译器路径都在 1 ms 以内。相比宿主本身的速度差异，前面关于 `native_query` 的用法建议更值得关注，它是 JS 侧单项收益最大的地方。这些数字只是一台机器上的快照，仓库里作为阈值的仍然只有 `benchmark/baseline.json`。

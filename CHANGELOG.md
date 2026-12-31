@@ -8,14 +8,14 @@ for the previous contract breaks.
 
 ### Changed
 
-- Hot bindings reuse pre-interned property atoms, native query snapshots build
-  directly into a JS array, candidate views borrow the shared lease, and
-  composition input is shared instead of copied per view. Per-candidate call
-  scopes also avoid lease locks; the new `filter/identity` benchmark guards
-  the pass-through bridge overhead.
-- `sample/js/sort_by_pinyin.js` parses readings without per-candidate regexps
-  or temporary arrays, and `sample/js/aux_lookup_filter.js` uses a
-  typed-array index with allocation-light matching and variant lookups.
+- Hot bindings reuse pre-interned property atoms, native query snapshots are
+  built directly into a JS array, candidate views borrow the shared lease, and
+  composition input is shared rather than copied per view. Per-candidate call
+  scopes also avoid lease locks. A new `filter/identity` benchmark guards the
+  pass-through bridge overhead.
+- `sample/js/sort_by_pinyin.js` parses readings without a regexp or temporary
+  array per candidate. `sample/js/aux_lookup_filter.js` uses a typed-array
+  index and avoids unnecessary allocations during matching and variant lookup.
 
 ## [0.5.0] - 2026-12-31
 

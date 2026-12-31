@@ -35,7 +35,7 @@
 | `js/en_spacer.js` | 读取上屏历史 |
 | `js/cn_en_spacer.js` | 为中英文混排候选项加空格 |
 | `js/v_filter.js` | 把单字候选项前移 |
-| `js/sort_by_pinyin.js` | 按注释中的读音排序，避免为每个候选生成正则和临时数组 |
+| `js/sort_by_pinyin.js` | 按注释中的读音排序，不逐个候选创建正则表达式和临时数组 |
 | `js/aux_lookup_filter.js` | rime-frost 的 `char → code` 辅助码过滤 |
 | `js/corrector.js` | 按拼音注释查询纠错表 |
 | `js/reduce_english_filter.js` | 降低配置词表中英文单词的位置 |
@@ -180,7 +180,7 @@
 
 `file` 会直接追加到 `userDataDir` 或 `sharedDataDir` 后面，所以自定义值必须以 `/` 开头。例如，不要写成 `lua/aux_code/moqi_aux_code.txt`，否则可能拼成 `.../rimelua/...`。
 
-文件采用 `char=code` 格式，首次辅助码查询时才读取。查询时直接扫描已排序的 typed array，不为每个候选生成临时数组；同一码少于两个条目时也不建立变体表。示例移植了词组和句子过滤器，没有移植原项目的 `char_processor`。使用时还要把 `lua/aux_code/moqi_aux_code.txt` 放进用户或共享数据目录。
+文件采用 `char=code` 格式，首次辅助码查询时才读取。查询直接扫描已排序的 typed array，匹配和变体查找尽量减少临时分配；同一长度的候选分组少于两条时，也会跳过变体表。示例移植了词组和句子过滤器，没有移植原项目的 `char_processor`。使用时还要把 `lua/aux_code/moqi_aux_code.txt` 放进用户或共享数据目录。
 
 ### 其他示例
 
