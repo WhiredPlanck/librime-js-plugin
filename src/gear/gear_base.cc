@@ -8,6 +8,7 @@
 
 #include "bindings/rime_module.h"
 #include "host.h"
+#include "lib/js/atoms.h"
 #include "lib/js/runtime.h"
 
 namespace rime {
@@ -18,23 +19,29 @@ namespace {
 // Every handler name the host may look for, across the four gears. Listing the
 // ones a script does provide makes a typo visible, because a misspelled
 // handler is indistinguishable from an omitted one at call time.
-constexpr const char* kHandlerNames[] = {"translate", "filter",  "tagsMatch",
-                                         "process",   "segment", "dispose"};
-
 void LogHandlers(JSContext* ctx,
+                 const Atoms& atoms,
                  JSAtom dispose_atom,
                  const std::string& identity,
                  JSValueConst handlers) {
+    const struct {
+        const char* name;
+        JSAtom atom;
+    } kHandlers[] = {
+        {"translate", atoms.translate},  {"filter", atoms.filter},
+        {"tagsMatch", atoms.tags_match}, {"process", atoms.process},
+        {"segment", atoms.segment},      {"dispose", atoms.dispose},
+    };
     std::string provided;
-    for (const char* name : kHandlerNames) {
-        Value handler = GetProperty(ctx, handlers, name);
+    for (const auto& entry : kHandlers) {
+        Value handler = GetProperty(ctx, handlers, entry.atom);
         if (!JS_IsFunction(ctx, handler.get())) {
             continue;
         }
         if (!provided.empty()) {
             provided += ", ";
         }
-        provided += name;
+        provided += entry.name;
     }
     // Symbol.dispose is the other way to name the teardown handler.
     if (dispose_atom != JS_ATOM_NULL) {
@@ -166,13 +173,15 @@ void GearBase::Load(const Ticket& ticket) {
     // What a component cannot derive for itself: the engine that owns it, and
     // the name the schema gave it. Everything else hangs off the engine; there
     // are no aliases, so there is one way to reach the context and the schema.
+    const Atoms& atoms = runtime()->atoms();
     Value info = NewObject(ctx);
     Value engine(ctx, MakeEngine(ctx, classes, ticket.engine, runtime(),
                                  LeaseRef(component_lease_)));
-    SetProperty(ctx, info.get(), "engine", engine.get());
-    SetProperty(ctx, info.get(), "name", NewString(ctx, identity_).get());
-    SetProperty(ctx, info.get(), "namespace", NewString(ctx, namespace_).get());
-    SetProperty(ctx, info.get(), "kind",
+    SetProperty(ctx, info.get(), atoms.engine, engine.get());
+    SetProperty(ctx, info.get(), atoms.name, NewString(ctx, identity_).get());
+    SetProperty(ctx, info.get(), atoms.namespace_,
+                NewString(ctx, namespace_).get());
+    SetProperty(ctx, info.get(), atoms.kind,
                 NewString(ctx, KindName(entry_kind_)).get());
 
     Frame frame(*this, EntryKind::setup, {}, component_lease_);
@@ -189,7 +198,7 @@ void GearBase::Load(const Ticket& ticket) {
 
     Value create = JS_IsFunction(ctx, namespace_value.get())
                        ? Value::Borrow(ctx, namespace_value.get())
-                       : GetProperty(ctx, namespace_value.get(), "create");
+                       : GetProperty(ctx, namespace_value.get(), atoms.create);
     if (JS_IsFunction(ctx, create.get())) {
         JSValueConst argument = info.get();
         handlers_ =
@@ -202,7 +211,8 @@ void GearBase::Load(const Ticket& ticket) {
             "component '" + identity_ + "' did not produce a handler object",
             "");
     }
-    LogHandlers(ctx, runtime()->dispose_atom(), identity_, handlers_.get());
+    LogHandlers(ctx, atoms, runtime()->dispose_atom(), identity_,
+                handlers_.get());
 }
 
 void GearBase::Dispose() {
@@ -214,7 +224,8 @@ void GearBase::Dispose() {
             Frame frame(*this, EntryKind::setup, {}, component_lease_);
             // A plain dispose() wins; Symbol.dispose is the other accepted
             // name.
-            Value dispose = GetProperty(ctx, handlers_.get(), "dispose");
+            Value dispose =
+                GetProperty(ctx, handlers_.get(), runtime()->atoms().dispose);
             JSAtom dispose_atom = runtime()->dispose_atom();
             if (!JS_IsFunction(ctx, dispose.get()) &&
                 dispose_atom != JS_ATOM_NULL) {
@@ -239,7 +250,7 @@ void GearBase::Dispose() {
     shared_token_ = 0;
 }
 
-bool GearBase::HasHandler(const char* name) const {
+bool GearBase::HasHandler(JSAtom name) const {
     if (!ready()) {
         return false;
     }
@@ -251,7 +262,7 @@ bool GearBase::HasHandler(const char* name) const {
     return JS_IsFunction(context(), handler.get());
 }
 
-Value GearBase::CallHandler(const char* name, int argc, JSValueConst* argv) {
+Value GearBase::CallHandler(JSAtom name, int argc, JSValueConst* argv) {
     if (!ready()) {
         return {};
     }

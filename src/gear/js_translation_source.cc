@@ -5,6 +5,7 @@
 
 #include "bindings/candidate_view.h"
 #include "bindings/rime_module.h"
+#include "lib/js/atoms.h"
 #include "lib/js/class.h"
 
 namespace rime {
@@ -33,7 +34,7 @@ void DestroyIteratorState(JSRuntime* runtime, JSValue object) {
 
 JSValue Done(JSContext* ctx) {
     Value result = NewObject(ctx);
-    SetProperty(ctx, result.get(), "done", NewBool(ctx, true).get());
+    SetProperty(ctx, result.get(), AtomsOf(ctx).done, NewBool(ctx, true).get());
     return result.release();
 }
 
@@ -53,9 +54,10 @@ JSValue NextCandidate(JSContext* ctx,
         if (!candidate) {
             return Done(ctx);
         }
+        const Atoms& atoms = AtomsOf(ctx);
         Value result = NewObject(ctx);
-        SetProperty(ctx, result.get(), "done", NewBool(ctx, false).get());
-        SetProperty(ctx, result.get(), "value",
+        SetProperty(ctx, result.get(), atoms.done, NewBool(ctx, false).get());
+        SetProperty(ctx, result.get(), atoms.value,
                     CandidateToView(ctx, Bindings(ctx).candidate_view,
                                     candidate, state->lease, state->tee->input)
                         .get());

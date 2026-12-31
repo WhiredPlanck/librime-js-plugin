@@ -184,9 +184,7 @@ Runtime::Runtime() {
 
     context_ = JS_NewContext(runtime_);
     if (!context_) {
-        js_std_free_handlers(runtime_);
-        JS_FreeRuntime(runtime_);
-        runtime_ = nullptr;
+        ReleaseRuntime();
         throw Exception("cannot create JavaScript context", "");
     }
     js_init_module_std(context_, "std");
@@ -202,6 +200,12 @@ Runtime::Runtime() {
     dispose_atom_ = SymbolAtom(context_, symbol, "dispose");
     JS_FreeValue(context_, symbol);
     JS_FreeValue(context_, global);
+    try {
+        InitAtoms();
+    } catch (...) {
+        ReleaseRuntime();
+        throw;
+    }
 }
 
 Runtime::~Runtime() {
@@ -213,22 +217,61 @@ Runtime::~Runtime() {
         }
     }
     shared_objects_.clear();
+    ReleaseRuntime();
+}
+
+namespace {
+
+void FreeAtom(JSContext* ctx, JSAtom& atom) {
+    if (atom != JS_ATOM_NULL) {
+        JS_FreeAtom(ctx, atom);
+        atom = JS_ATOM_NULL;
+    }
+}
+
+}  // namespace
+
+const Atoms& AtomsOf(JSContext* ctx) {
+    return Runtime::From(ctx)->atoms();
+}
+
+void Runtime::InitAtoms() {
+    const auto intern = [this](const char* name) {
+        JSAtom atom = JS_NewAtom(context_, name);
+        if (atom == JS_ATOM_NULL) {
+            JS_FreeValue(context_, JS_GetException(context_));
+            throw Exception(
+                std::string("cannot intern property '") + name + "'", "");
+        }
+        return atom;
+    };
+#define RIME_JS_ATOM_INIT(field, name) atoms_.field = intern(name);
+    RIME_JS_ATOMS(RIME_JS_ATOM_INIT)
+#undef RIME_JS_ATOM_INIT
+}
+
+void Runtime::FreeAtoms() {
+    FreeAtom(context_, iterator_atom_);
+    FreeAtom(context_, dispose_atom_);
+#define RIME_JS_ATOM_FREE(field, name) FreeAtom(context_, atoms_.field);
+    RIME_JS_ATOMS(RIME_JS_ATOM_FREE)
+#undef RIME_JS_ATOM_FREE
+}
+
+void Runtime::ReleaseRuntime() {
     if (runtime_) {
         // The libc handlers hold values of their own and go before the context
         // they were made in, the order quickjs-libc itself uses.
         js_std_free_handlers(runtime_);
     }
     if (context_) {
-        if (iterator_atom_ != JS_ATOM_NULL) {
-            JS_FreeAtom(context_, iterator_atom_);
-        }
-        if (dispose_atom_ != JS_ATOM_NULL) {
-            JS_FreeAtom(context_, dispose_atom_);
-        }
+        FreeAtoms();
         JS_FreeContext(context_);
+        context_ = nullptr;
     }
     if (runtime_) {
         JS_FreeRuntime(runtime_);
+        runtime_ = nullptr;
     }
 }
 

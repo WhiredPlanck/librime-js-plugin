@@ -47,7 +47,7 @@ ProcessResult JsProcessor::ProcessKeyEvent(const KeyEvent& key_event) {
         Frame frame(*this, EntryKind::processor);
         Value key_value = KeyEventToValue(ctx, key_event);
         JSValueConst argv[] = {key_value.get()};
-        Value result = CallHandler("process", 1, argv);
+        Value result = CallHandler(runtime()->atoms().process, 1, argv);
         if (result.empty()) {
             return kNoop;
         }

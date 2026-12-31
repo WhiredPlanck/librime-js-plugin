@@ -273,6 +273,17 @@ void SetProperty(JSContext* ctx,
 
 void SetProperty(JSContext* ctx,
                  JSValueConst object,
+                 JSAtom name,
+                 JSValue value) {
+    // JS_SetProperty takes ownership only when it succeeds.
+    JSValue copy = JS_DupValue(ctx, value);
+    if (JS_SetProperty(ctx, object, name, copy) < 0) {
+        ThrowPending(ctx);
+    }
+}
+
+void SetProperty(JSContext* ctx,
+                 JSValueConst object,
                  const std::string& name,
                  JSValue value) {
     JSAtom atom = JS_NewAtomLen(ctx, name.c_str(), name.size());

@@ -4,15 +4,14 @@
 #include "bindings/learnable_candidate.h"
 #include "bindings/offsets.h"
 #include "bindings/rime_module.h"
+#include "lib/js/atoms.h"
 
 namespace rime {
 namespace js {
 
 namespace {
 
-std::string OptionalString(JSContext* ctx,
-                           JSValueConst object,
-                           const char* name) {
+std::string OptionalString(JSContext* ctx, JSValueConst object, JSAtom name) {
     Value value = GetProperty(ctx, object, name);
     if (JS_IsUndefined(value.get()) || JS_IsNull(value.get())) {
         return {};
@@ -22,7 +21,7 @@ std::string OptionalString(JSContext* ctx,
 
 double OptionalNumber(JSContext* ctx,
                       JSValueConst object,
-                      const char* name,
+                      JSAtom name,
                       double fallback) {
     Value value = GetProperty(ctx, object, name);
     if (JS_IsUndefined(value.get()) || JS_IsNull(value.get())) {
@@ -36,22 +35,23 @@ double OptionalNumber(JSContext* ctx,
 Value CandidateToValue(JSContext* ctx,
                        const an<Candidate>& candidate,
                        const std::string& input) {
+    const Atoms& atoms = AtomsOf(ctx);
     Value object = NewObject(ctx);
-    SetProperty(ctx, object.get(), "text",
+    SetProperty(ctx, object.get(), atoms.text,
                 NewString(ctx, candidate->text()).get());
-    SetProperty(ctx, object.get(), "comment",
+    SetProperty(ctx, object.get(), atoms.comment,
                 NewString(ctx, candidate->comment()).get());
-    SetProperty(ctx, object.get(), "preedit",
+    SetProperty(ctx, object.get(), atoms.preedit,
                 NewString(ctx, candidate->preedit()).get());
-    SetProperty(ctx, object.get(), "quality",
+    SetProperty(ctx, object.get(), atoms.quality,
                 NewNumber(ctx, candidate->quality()).get());
-    SetProperty(ctx, object.get(), "type",
+    SetProperty(ctx, object.get(), atoms.type,
                 NewString(ctx, candidate->type()).get());
-    SetProperty(ctx, object.get(), "start",
+    SetProperty(ctx, object.get(), atoms.start,
                 NewNumber(ctx, static_cast<double>(
                                    Utf8ToJsIndex(input, candidate->start())))
                     .get());
-    SetProperty(ctx, object.get(), "end",
+    SetProperty(ctx, object.get(), atoms.end,
                 NewNumber(ctx, static_cast<double>(
                                    Utf8ToJsIndex(input, candidate->end())))
                     .get());
@@ -79,16 +79,17 @@ an<Candidate> CandidateFromValue(JSContext* ctx,
         throw Exception("candidate must be a string or an object", "");
     }
 
-    Value text = GetProperty(ctx, value, "text");
+    const Atoms& atoms = AtomsOf(ctx);
+    Value text = GetProperty(ctx, value, atoms.text);
     if (!JS_IsString(text.get())) {
         throw Exception(
             "candidate has no text; a spread view loses its fields, use "
             "candidate.with({ ... })",
             "");
     }
-    const std::string type = OptionalString(ctx, value, "type");
-    const Value start = GetProperty(ctx, value, "start");
-    const Value end = GetProperty(ctx, value, "end");
+    const std::string type = OptionalString(ctx, value, atoms.type);
+    const Value start = GetProperty(ctx, value, atoms.start);
+    const Value end = GetProperty(ctx, value, atoms.end);
     size_t byte_start = defaults.start;
     size_t byte_end = defaults.end;
     if (!JS_IsUndefined(start.get()) || !JS_IsUndefined(end.get())) {
@@ -110,9 +111,9 @@ an<Candidate> CandidateFromValue(JSContext* ctx,
     }
     auto candidate = New<SimpleCandidate>(
         type.empty() ? defaults.type : type, byte_start, byte_end,
-        ToString(ctx, text.get()), OptionalString(ctx, value, "comment"),
-        OptionalString(ctx, value, "preedit"));
-    candidate->set_quality(OptionalNumber(ctx, value, "quality", 0.0));
+        ToString(ctx, text.get()), OptionalString(ctx, value, atoms.comment),
+        OptionalString(ctx, value, atoms.preedit));
+    candidate->set_quality(OptionalNumber(ctx, value, atoms.quality, 0.0));
     return candidate;
 }
 

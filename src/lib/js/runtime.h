@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "lib/js/atoms.h"
 #include "lib/js/call.h"
 #include "lib/js/value.h"
 
@@ -38,6 +39,7 @@ public:
     JSAtom iterator_atom() const { return iterator_atom_; }
     // Symbol.dispose; JS_ATOM_NULL when the engine has none.
     JSAtom dispose_atom() const { return dispose_atom_; }
+    const Atoms& atoms() const { return atoms_; }
 
     // Directories searched for bare module specifiers, in order. Each is
     // expected to hold `<root>/<name>.js` or `<root>/<name>/index.js`.
@@ -137,6 +139,9 @@ private:
                                 JSValueConst* argv,
                                 int magic);
     void InstallConsole();
+    void InitAtoms();
+    void FreeAtoms();
+    void ReleaseRuntime();
     void WriteConsole(ConsoleLevel level, const std::string& text);
 
     static JSModuleDef* ModuleLoader(JSContext* ctx,
@@ -161,6 +166,7 @@ private:
     JSContext* context_ = nullptr;
     JSAtom iterator_atom_ = JS_ATOM_NULL;
     JSAtom dispose_atom_ = JS_ATOM_NULL;
+    Atoms atoms_;
     std::vector<std::filesystem::path> search_paths_;
     struct SharedState {
         JSValue object = JS_UNDEFINED;

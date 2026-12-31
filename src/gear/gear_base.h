@@ -53,11 +53,11 @@ protected:
 
     // True when the component loaded and produced a handler object.
     bool ready() const { return !handlers_.empty(); }
-    bool HasHandler(const char* name) const;
+    bool HasHandler(JSAtom name) const;
 
     // Calls handlers[name]. The caller holds Runtime::Access. An empty value
     // means the handler is absent.
-    Value CallHandler(const char* name, int argc, JSValueConst* argv);
+    Value CallHandler(JSAtom name, int argc, JSValueConst* argv);
 
     // Logs a handler failure with the label of the gear that produced it
     // ("processor", "filter", ...).

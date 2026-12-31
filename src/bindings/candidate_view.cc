@@ -14,6 +14,7 @@
 #include "bindings/syllables.h"
 #include "compat/candidate.h"
 #include "compat/spans.h"
+#include "lib/js/atoms.h"
 #include "lib/js/class.h"
 
 namespace rime {
@@ -226,14 +227,15 @@ JSValue Phrase(JSContext* ctx,
         if (!info) {
             return JS_NULL;
         }
+        const Atoms& atoms = AtomsOf(ctx);
         Value object = NewObject(ctx);
         Value language = info->has_language ? NewString(ctx, info->language)
                                             : Value(ctx, JS_NULL);
-        SetProperty(ctx, object.get(), "language", language.get());
-        SetProperty(ctx, object.get(), "weight",
+        SetProperty(ctx, object.get(), atoms.language, language.get());
+        SetProperty(ctx, object.get(), atoms.weight,
                     NewNumber(ctx, info->weight).get());
         SetProperty(
-            ctx, object.get(), "commitCount",
+            ctx, object.get(), atoms.commit_count,
             NewNumber(ctx, static_cast<double>(info->commit_count)).get());
         Freeze(ctx, object.get());
         return object.release();
@@ -295,13 +297,14 @@ JSValue ReadQueryRange(JSContext* ctx,
         if (!view->query_range) {
             return JS_NULL;
         }
+        const Atoms& atoms = AtomsOf(ctx);
         Value range = NewObject(ctx);
         SetProperty(
-            ctx, range.get(), "start",
+            ctx, range.get(), atoms.start,
             NewNumber(ctx, static_cast<double>(view->query_range->start))
                 .get());
         SetProperty(
-            ctx, range.get(), "end",
+            ctx, range.get(), atoms.end,
             NewNumber(ctx, static_cast<double>(view->query_range->end)).get());
         Freeze(ctx, range.get());
         return range.release();
@@ -338,7 +341,7 @@ JSValue ToJSON(JSContext* ctx,
 
 // Reads an overridable field. Absent or undefined leaves the value alone.
 void ReadQualityOverride(JSContext* ctx, JSValueConst object, double* value) {
-    Value property = GetProperty(ctx, object, "quality");
+    Value property = GetProperty(ctx, object, AtomsOf(ctx).quality);
     if (JS_IsUndefined(property.get())) {
         return;
     }

@@ -7,6 +7,7 @@ namespace js {
 
 Iterator::Iterator(Runtime* runtime, JSValueConst iterable)
     : runtime_(runtime), ctx_(runtime->context()) {
+    const Atoms& atoms = runtime->atoms();
     Value method = GetProperty(ctx_, iterable, runtime->iterator_atom());
     if (!JS_IsFunction(ctx_, method.get())) {
         throw Exception("value is not iterable", "");
@@ -15,7 +16,7 @@ Iterator::Iterator(Runtime* runtime, JSValueConst iterable)
     if (!JS_IsObject(iterator_.get())) {
         throw Exception("iterator method did not return an object", "");
     }
-    next_ = GetProperty(ctx_, iterator_.get(), "next");
+    next_ = GetProperty(ctx_, iterator_.get(), atoms.next);
     if (!JS_IsFunction(ctx_, next_.get())) {
         throw Exception("iterator has no next() method", "");
     }
@@ -27,7 +28,8 @@ Iterator::~Iterator() {
     }
     try {
         Runtime::Access access(runtime_);
-        Value method = GetProperty(ctx_, iterator_.get(), "return");
+        Value method =
+            GetProperty(ctx_, iterator_.get(), runtime_->atoms().return_);
         if (JS_IsFunction(ctx_, method.get())) {
             Call(ctx_, method.get(), iterator_.get(), 0, nullptr);
         }
@@ -44,11 +46,12 @@ bool Iterator::Next(Value* item) {
         if (!JS_IsObject(result.get())) {
             throw Exception("iterator result is not an object", "");
         }
-        if (ToBool(ctx_, GetProperty(ctx_, result.get(), "done").get())) {
+        const Atoms& atoms = runtime_->atoms();
+        if (ToBool(ctx_, GetProperty(ctx_, result.get(), atoms.done).get())) {
             done_ = true;
             return false;
         }
-        *item = GetProperty(ctx_, result.get(), "value");
+        *item = GetProperty(ctx_, result.get(), atoms.value);
         return true;
     } catch (...) {
         // A throwing next() leaves nothing to close, and attempting to would

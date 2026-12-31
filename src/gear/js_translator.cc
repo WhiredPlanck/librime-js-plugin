@@ -35,7 +35,7 @@ an<Translation> JsTranslator::Query(const string& input,
             SegmentToView(ctx, host_->classes().segment_view, anchor,
                           LeaseRef(round), engine_->context()->input());
         JSValueConst argv[] = {input_value.get(), segment_value.get()};
-        Value iterable = CallHandler("translate", 2, argv);
+        Value iterable = CallHandler(runtime()->atoms().translate, 2, argv);
         // An absent handler and a handler that declines both mean the same
         // thing: this translator has nothing to offer.
         if (iterable.empty() || JS_IsNull(iterable.get()) ||

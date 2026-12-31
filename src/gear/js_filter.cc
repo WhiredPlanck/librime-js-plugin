@@ -98,7 +98,7 @@ an<Translation> JsFilter::Apply(an<Translation> translation,
         Value source(
             ctx, MakeTranslationIterable(ctx, classes, tee, LeaseRef(round)));
         JSValueConst argv[] = {source.get()};
-        Value iterable = CallHandler("filter", 1, argv);
+        Value iterable = CallHandler(runtime()->atoms().filter, 1, argv);
         if (iterable.empty() || JS_IsNull(iterable.get()) ||
             JS_IsUndefined(iterable.get())) {
             round->Revoke();
@@ -120,7 +120,8 @@ bool JsFilter::AppliesToSegment(Segment* segment) {
         return TagsMatch(segment);
     }
     Runtime::Access access(runtime());
-    if (!HasHandler("tagsMatch")) {
+    const Atoms& atoms = runtime()->atoms();
+    if (!HasHandler(atoms.tags_match)) {
         return TagsMatch(segment);
     }
     JSContext* ctx = access.context();
@@ -130,7 +131,7 @@ bool JsFilter::AppliesToSegment(Segment* segment) {
             ctx, host_->classes().segment_view, anchor_,
             runtime()->calls().FrameLease(), engine_->context()->input());
         JSValueConst argv[] = {segment_value.get()};
-        Value result = CallHandler("tagsMatch", 1, argv);
+        Value result = CallHandler(atoms.tags_match, 1, argv);
         return ToBool(ctx, result.get());
     } catch (const std::exception& error) {
         ReportFailure("tagsMatch of", error);

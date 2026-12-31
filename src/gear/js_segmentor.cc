@@ -85,7 +85,7 @@ bool JsSegmentor::Proceed(Segmentation* segmentation) {
                                          runtime()->calls().FrameLease(),
                                          segmentation->input());
         JSValueConst argv[] = {info.get()};
-        Value result = CallHandler("segment", 1, argv);
+        Value result = CallHandler(runtime()->atoms().segment, 1, argv);
         if (result.empty() || JS_IsUndefined(result.get())) {
             return true;
         }

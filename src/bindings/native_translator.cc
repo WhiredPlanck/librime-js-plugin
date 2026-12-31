@@ -18,6 +18,7 @@
 #include "bindings/handle.h"
 #include "bindings/rime_module.h"
 #include "bindings/segment_view.h"
+#include "lib/js/atoms.h"
 #include "lib/js/class.h"
 #include "lib/js/lease.h"
 #include "lib/js/runtime.h"
@@ -148,7 +149,7 @@ QueryIterator* IteratorSelf(JSContext* ctx, JSValueConst this_value) {
 
 JSValue Done(JSContext* ctx) {
     Value result = NewObject(ctx);
-    SetProperty(ctx, result.get(), "done", NewBool(ctx, true).get());
+    SetProperty(ctx, result.get(), AtomsOf(ctx).done, NewBool(ctx, true).get());
     return result.release();
 }
 
@@ -316,10 +317,11 @@ JSValue Next(JSContext* ctx,
         if (!candidate) {
             return Done(ctx);
         }
+        const Atoms& atoms = AtomsOf(ctx);
         Value result = NewObject(ctx);
-        SetProperty(ctx, result.get(), "done", NewBool(ctx, false).get());
+        SetProperty(ctx, result.get(), atoms.done, NewBool(ctx, false).get());
         SetProperty(
-            ctx, result.get(), "value",
+            ctx, result.get(), atoms.value,
             CandidateViewFromQuery(ctx, iterator->origin,
                                    iterator->composition_input, candidate)
                 .get());

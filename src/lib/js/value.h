@@ -140,6 +140,10 @@ void SetProperty(JSContext* ctx,
                  JSValueConst object,
                  const char* name,
                  JSValue value);
+void SetProperty(JSContext* ctx,
+                 JSValueConst object,
+                 JSAtom name,
+                 JSValue value);
 // For names that may contain a NUL byte, which the char* form would cut.
 void SetProperty(JSContext* ctx,
                  JSValueConst object,
