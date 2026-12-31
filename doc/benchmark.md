@@ -44,6 +44,7 @@ directly with `--case NAME` and `--repeat N`.
 | `runtime` | total RSS of Rime and the JavaScript host before any component |
 | `load/sort_by_pinyin` | module load and handler setup for a small filter |
 | `filter/sort_by_pinyin` | one filter call over 100 candidates |
+| `filter/identity` | one pass-through `filter(translation)` call over 100 candidates |
 | `filter/aux_lookup` | load a 40,502-row auxiliary table and run one lookup |
 | `translator/date` | one date translator query |
 | `translator/native_query` | a native `translator.query()` with the default 1000-candidate snapshot over a generated 1,200-entry table |
@@ -53,8 +54,10 @@ directly with `--case NAME` and `--repeat N`.
 Each case reports `load_ms`, `op_us` and the RSS delta.
 
 The filter and translator cases cover the two common paths: reading and
-rewriting a whole menu, and answering one query. `runtime` gives the floor both
-are compared with. The auxiliary-code case guards the static table
+rewriting a whole menu, and answering one query. `filter/identity` isolates the
+cost of wrapping candidates for a filter that does not inspect them, so bridge
+overhead is measured separately from script work. `runtime` gives the floor
+both are compared with. The auxiliary-code case guards the static table
 representation: the source file is about `298 KiB`, but a `Map` of 40,000 code
 arrays exceeds a several-megabyte RSS budget.
 
@@ -103,7 +106,7 @@ To check whether the JavaScript host has a noticeable latency or memory penalty 
 | `translator/native_query_limited` / `_lazy` (5 candidates) | 6.8 / 7.8 µs | 14.6 / 14.7 µs | 9.5 / 9.8 µs |
 | Full 1,200-candidate native query | 1118 µs | 1483 µs | 1411 µs |
 
-The Lua plugin has no eager query-with-limit equivalent, so both Lua columns use the lazy five-candidate path for the limited/lazy row. The `filter/identity`, `filter/single_char`, `filter/sort_by_pinyin` and `filter/aux_lookup` rows use equivalent modules written for this comparison; the date row uses each plugin's sample component. `filter/identity` and `filter/single_char` are extra comparison cases and are not in `benchmark/baseline.json`.
+The Lua plugin has no eager query-with-limit equivalent, so both Lua columns use the lazy five-candidate path for the limited/lazy row. The `filter/identity`, `filter/single_char`, `filter/sort_by_pinyin` and `filter/aux_lookup` rows use equivalent modules written for this comparison; the date row uses each plugin's sample component. `filter/identity` also exists in `benchmark/baseline.json` as a bridge-overhead guard; `filter/single_char` is an extra comparison case and is not checked in there.
 
 | Metric | JS | LuaJIT 2.1 | Lua 5.5.1 |
 | --- | ---: | ---: | ---: |

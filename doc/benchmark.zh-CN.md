@@ -36,6 +36,7 @@ python3 plugins/js-plugin/tools/run-benchmark.py \
 | `runtime` | 加载任何组件之前，Rime 与 JavaScript 宿主的总 RSS |
 | `load/sort_by_pinyin` | 小型过滤器的模块加载和处理对象初始化 |
 | `filter/sort_by_pinyin` | 对 100 个候选项执行一次过滤 |
+| `filter/identity` | 对 100 个候选项执行一次原样透传 `filter(translation)` |
 | `filter/aux_lookup` | 加载 40,502 行辅助码表并执行一次查询 |
 | `translator/date` | 执行一次日期翻译查询 |
 | `translator/native_query` | 在生成的 1,200 条同码表上调用原生 `translator.query()`，使用默认的 1,000 条快照上限 |
@@ -44,7 +45,7 @@ python3 plugins/js-plugin/tools/run-benchmark.py \
 
 每个用例报告 `load_ms`、`op_us` 和 RSS 差值。
 
-过滤器和翻译器用例覆盖两条常见路径：遍历并改写整个菜单，以及回答一次查询。`runtime` 给出比较用的内存下限。辅助码用例用来守住静态表的表示方式：源文件只有约 `298 KiB`，但由 40,000 个代码数组组成的 `Map` 会超过几兆字节的 RSS 预算。
+过滤器和翻译器用例覆盖两条常见路径：遍历并改写整个菜单，以及回答一次查询。`filter/identity` 把候选包装成本从脚本逻辑中单独隔离出来，用于测量不读取候选项的过滤器桥接开销。`runtime` 给出比较用的内存下限。辅助码用例用来守住静态表的表示方式：源文件只有约 `298 KiB`，但由 40,000 个代码数组组成的 `Map` 会超过几兆字节的 RSS 预算。
 
 原生查询用例测量包装内置翻译器的开销。`query()` 返回快照，不传 `limit` 时会在 JavaScript 看到结果前生成最多 1,000 个候选项。传入和脚本实际使用量相符的 `limit` 可以提前停下来。普通表项和脚本翻译查询通常只返回少量候选项，默认上限的开销很小。组件只消费前缀，或者本来就在循环读取候选项时，改用 `translator.iterate()`：每次 `next()` 只取一个候选项，没有默认上限，关闭迭代器就会释放原生翻译对象。
 
@@ -76,7 +77,7 @@ JSON 结果中的 `rss_total_mib` 是进程总内存，`rss_delta_mib` 只是该
 | `translator/native_query_limited` / `_lazy`，5 个候选项 | 6.8 / 7.8 µs | 14.6 / 14.7 µs | 9.5 / 9.8 µs |
 | 原生查询，完整取回 1,200 个候选项 | 1118 µs | 1483 µs | 1411 µs |
 
-Lua 插件没有带 `limit` 的即时查询接口，所以 limited/lazy 这一行里，两种 Lua 构建都走惰性取 5 个候选项的路径。`filter/identity`、`filter/single_char`、`filter/sort_by_pinyin` 和 `filter/aux_lookup` 这几行使用为这次对比编写的等价模块；date 行使用两个插件各自的示例组件。`filter/identity` 和 `filter/single_char` 是额外补充的用例，不在 `benchmark/baseline.json` 中。
+Lua 插件没有带 `limit` 的即时查询接口，所以 limited/lazy 这一行里，两种 Lua 构建都走惰性取 5 个候选项的路径。`filter/identity`、`filter/single_char`、`filter/sort_by_pinyin` 和 `filter/aux_lookup` 这几行使用为这次对比编写的等价模块；date 行使用两个插件各自的示例组件。`filter/identity` 也已加入 `benchmark/baseline.json` 作为桥接开销的回归保护；`filter/single_char` 是额外补充的对比用例，不在仓库基线中。
 
 | 指标 | JS | LuaJIT 2.1 | Lua 5.5.1 |
 | --- | ---: | ---: | ---: |

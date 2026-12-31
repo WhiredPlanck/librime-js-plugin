@@ -254,6 +254,50 @@ Result RunLoadSortByPinyin(Bench& bench) {
     return result;
 }
 
+constexpr const char* kIdentityFilterSource = R"(
+export function create() {
+    return {
+        *filter(translation) {
+            yield* translation;
+        },
+    };
+}
+)";
+
+Result RunFilterIdentity(Bench& bench, int repeat) {
+    Result result;
+    result.name = "filter/identity";
+    result.repeat = repeat;
+
+    if (!WriteText(bench.dir / "js" / "identity_filter.js",
+                   kIdentityFilterSource)) {
+        std::cerr << "cannot write the identity filter module\n";
+        result.failed = true;
+        return result;
+    }
+
+    const double before = RssMiB();
+    const auto load_started = std::chrono::steady_clock::now();
+    JsFilter filter(bench.TicketFor("identity_filter"), bench.host);
+    result.load_ms = SinceMs(load_started);
+    result.rss_total_mib = RssMiB();
+    result.rss_delta_mib = std::max(0.0, result.rss_total_mib - before);
+
+    bench.engine->context()->set_input("nihao");
+    for (int i = 0; i < 10; ++i) {
+        CandidateList candidates;
+        Drain(filter.Apply(MakeSource(100, "［ni］"), &candidates));
+    }
+
+    const auto started = std::chrono::steady_clock::now();
+    for (int i = 0; i < repeat; ++i) {
+        CandidateList candidates;
+        Drain(filter.Apply(MakeSource(100, "［ni］"), &candidates));
+    }
+    result.op_us = SinceUs(started) / repeat;
+    return result;
+}
+
 Result RunFilterSortByPinyin(Bench& bench, int repeat) {
     Result result;
     result.name = "filter/sort_by_pinyin";
@@ -443,7 +487,7 @@ int Usage() {
     std::cerr
         << "usage: rime-js-benchmark --case NAME [--repeat N]\n"
         << "cases: runtime, load/sort_by_pinyin, filter/sort_by_pinyin,\n"
-        << "       filter/aux_lookup, translator/date,\n"
+        << "       filter/identity, filter/aux_lookup, translator/date,\n"
         << "       translator/native_query, translator/native_query_limited,\n"
         << "       translator/native_query_lazy\n";
     return 2;
@@ -493,6 +537,8 @@ int main(int argc, char** argv) {
             result = rime::js::RunLoadSortByPinyin(bench);
         } else if (case_name == "filter/sort_by_pinyin") {
             result = rime::js::RunFilterSortByPinyin(bench, repeat);
+        } else if (case_name == "filter/identity") {
+            result = rime::js::RunFilterIdentity(bench, repeat);
         } else if (case_name == "filter/aux_lookup") {
             result = rime::js::RunFilterAux(bench, repeat);
         } else if (case_name == "translator/date") {
